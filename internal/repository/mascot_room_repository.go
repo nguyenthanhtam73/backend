@@ -366,6 +366,39 @@ type RoomMember struct {
 	JoinedAt time.Time
 }
 
+// ListLobbyMateIDs returns other accounts in the viewer's active mascot room.
+// When the viewer has no active room, the slice is empty.
+func (r *MascotRoomRepository) ListLobbyMateIDs(ctx context.Context, viewer uuid.UUID) ([]uuid.UUID, error) {
+	if viewer == uuid.Nil {
+		return nil, fmt.Errorf("user required")
+	}
+	db, err := r.dbOrErr()
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	var seat domain.MascotRoomActiveSeat
+	err = db.WithContext(ctx).Where("user_id = ? AND ends_at > ?", viewer, now).Take(&seat).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return []uuid.UUID{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var ids []uuid.UUID
+	err = db.WithContext(ctx).
+		Model(&domain.MascotRoomMember{}).
+		Where("room_code = ? AND user_id <> ?", seat.RoomCode, viewer).
+		Pluck("user_id", &ids).Error
+	if err != nil {
+		return nil, err
+	}
+	if ids == nil {
+		return []uuid.UUID{}, nil
+	}
+	return ids, nil
+}
+
 // ListMembers returns the roster in join order. The code must already be canonical.
 func (r *MascotRoomRepository) ListMembers(ctx context.Context, code string) ([]RoomMember, error) {
 	db, err := r.dbOrErr()
