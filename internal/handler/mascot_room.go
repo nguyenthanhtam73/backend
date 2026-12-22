@@ -350,6 +350,30 @@ func newMascotRoomGate(repo *repository.MascotRoomRepository) lobby.RoomGate {
 	return mascotRoomGate{repo: repo}
 }
 
+func mascotLobbyMateLookup(repo *repository.MascotRoomRepository) lobby.MateLookup {
+	if repo == nil {
+		return nil
+	}
+	return func(ctx context.Context, viewer uuid.UUID) map[uuid.UUID]struct{} {
+		ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		ids, err := repo.ListLobbyMateIDs(ctx, viewer)
+		if err != nil || len(ids) == 0 {
+			return nil
+		}
+		out := make(map[uuid.UUID]struct{}, len(ids))
+		for _, id := range ids {
+			if id != viewer {
+				out[id] = struct{}{}
+			}
+		}
+		if len(out) == 0 {
+			return nil
+		}
+		return out
+	}
+}
+
 func (g mascotRoomGate) Enter(userID uuid.UUID, code string) error {
 	if g.repo == nil {
 		return errors.New("room store unavailable")

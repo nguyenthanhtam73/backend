@@ -38,12 +38,75 @@ func NewLobbyHandler(hub *lobby.Hub, tokens *token.Service, cfg *config.Config, 
 	return &LobbyHandler{hub: hub, tokens: tokens, cfg: cfg, lookup: lookup}
 }
 
-// Register attaches the upgrade route. Authorize runs before the upgrade.
+// Register attaches the lobby WebSocket and halls list routes.
 func (h *LobbyHandler) Register(r fiber.Router) {
 	r.Get(lobby.Route, h.Authorize, websocket.New(h.Serve, websocket.Config{
 		ReadBufferSize:  1024,
 		WriteBufferSize: 8192,
 	}))
+	r.Get(lobby.HallsRoute, h.AuthorizeHTTP, h.Halls)
+}
+
+// Halls is GET /api/v1/mascot/lobby/halls — open Sảnh occupancy for the switcher.
+func (h *LobbyHandler) Halls(c *fiber.Ctx) error {
+	if h == nil || h.hub == nil {
+		return response.Error(c, fiber.StatusServiceUnavailable, "unavailable", "lobby not available")
+	}
+	userID, _ := c.Locals(middleware.LocalsUserID).(uuid.UUID)
+	if userID == uuid.Nil {
+		return response.Error(c, fiber.StatusUnauthorized, "unauthorized", "missing user")
+	}
+	halls := h.hub.OpenHalls(c.UserContext(), userID)
+	if halls == nil {
+		halls = []lobby.Count{}
+	}
+	return response.JSON(c, fiber.StatusOK, fiber.Map{"halls": halls})
+}
+
+// AuthorizeHTTP is the REST gate for /mascot/lobby/halls (same rules as the socket).
+func (h *LobbyHandler) AuthorizeHTTP(c *fiber.Ctx) error {
+	var cfg *config.Config
+	if h != nil {
+		cfg = h.cfg
+	}
+	origin := strings.TrimSpace(c.Get("Origin"))
+	if origin != "" && !lobbyOriginAllowed(cfg, origin) {
+		return response.Error(c, fiber.StatusForbidden, "forbidden", "origin not allowed")
+	}
+	if origin != "" && strings.TrimSpace(c.Query("access_token")) != "" {
+		return response.Error(c, fiber.StatusForbidden, "forbidden", "query token not allowed")
+	}
+	raw, bad := accessToken(c, origin == "")
+	if origin == "" && !bad && raw == "" && hasBrowserAccessCookie(c) {
+		return response.Error(c, fiber.StatusForbidden, "forbidden", "cookie requires origin")
+	}
+	if bad || raw == "" {
+		return response.Error(c, fiber.StatusUnauthorized, "unauthorized", "missing or invalid Authorization header")
+	}
+	if h == nil || h.tokens == nil {
+		return response.Error(c, fiber.StatusInternalServerError, "token_service_unavailable", "JWT service not configured")
+	}
+	userID, err := h.tokens.ParseAccessToken(raw)
+	if err != nil || userID == uuid.Nil {
+		return response.Error(c, fiber.StatusUnauthorized, "invalid_token", "access token invalid or expired")
+	}
+	if h.lookup == nil {
+		return response.Error(c, fiber.StatusServiceUnavailable, "database_unavailable", "database is not available")
+	}
+	user, err := h.lookup(c.UserContext(), userID)
+	if err != nil {
+		return response.Error(c, fiber.StatusServiceUnavailable, "database_unavailable", "database is not available")
+	}
+	if user == nil {
+		return response.Error(c, fiber.StatusUnauthorized, "invalid_token", "access token invalid or expired")
+	}
+	admin := h.cfg != nil && h.cfg.IsAdminEmail(user.Email)
+	if !domain.MascotVisibleFor(admin, androidTrialClient(c)) {
+		return response.Error(c, fiber.StatusNotFound, "not_found", "not found")
+	}
+	c.Locals(middleware.LocalsUserID, userID)
+	c.Locals(mascotClosetAdminKey, admin)
+	return c.Next()
 }
 
 // Authorize checks Origin before it reads a cookie or token, then the Bé Da gate.
