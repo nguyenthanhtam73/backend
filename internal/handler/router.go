@@ -264,6 +264,7 @@ func Router(app *fiber.App, cfg *config.Config, db *gorm.DB, tok *token.Service,
 			care := roomcare.NewCache(routineRepo)
 			lobbyHub.SetRoomGate(newMascotRoomGate(roomRepo))
 			lobbyHub.SetRoomCare(roomRepo.SaveNickname, care.Refresh)
+			lobbyHub.SetMateLookup(mascotLobbyMateLookup(roomRepo))
 			questSvc = roomquest.NewService(repository.NewRoomQuestRepository(db), lobbyHub)
 			roomH := NewMascotRoomHandler(roomRepo, cfg, lobbyHub, care)
 			roomH.AttachQuest(questSvc)

@@ -25,6 +25,18 @@ const (
 	// Route is the path registered on the /api/v1 group.
 	Route = "/mascot/lobby/ws"
 
+	// HallsRoute is GET open Sảnh occupancy for the hall switcher.
+	HallsRoute = "/mascot/lobby/halls"
+
+	// HallsPath is the full REST path on the API origin.
+	HallsPath = "/api/v1/mascot/lobby/halls"
+
+	// SwitchCooldown is the minimum gap between successful hall switches.
+	SwitchCooldown = 3 * time.Second
+
+	// MateCacheTTL is how long room-mate ids stay in memory between lookups.
+	MateCacheTTL = 20 * time.Second
+
 	// AccessCookie is the browser cookie that carries the same access JWT
 	// Android sends as Authorization: Bearer. The access_token cookie name
 	// is accepted too. Browsers do not pass the token on the query string.
@@ -120,6 +132,7 @@ const (
 	CodeNotAvailable       = "not_available"
 	CodeUnsupportedVersion = "unsupported_version"
 	CodeInvalidLobby       = "invalid_lobby"
+	CodeSwitchCooldown     = "switch_cooldown"
 	CodeUnknownTarget      = "unknown_target"
 	CodeRoomFull           = "room_full"
 	CodeRoomNotFound       = "room_not_found"
@@ -155,10 +168,11 @@ type Person struct {
 
 // Count is one Sảnh occupancy line, e.g. label "Sảnh 1 · 12/28".
 type Count struct {
-	Lobby int    `json:"lobby"`
-	Count int    `json:"count"`
-	Cap   int    `json:"cap"`
-	Label string `json:"label"`
+	Lobby     int    `json:"lobby"`
+	Count     int    `json:"count"`
+	Cap       int    `json:"cap"`
+	Label     string `json:"label"`
+	HasFriend bool   `json:"has_friend"`
 }
 
 // Rooms describes invite rooms on a lobby hello.
