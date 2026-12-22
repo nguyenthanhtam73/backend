@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"runtime"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -80,9 +81,11 @@ type Hub struct {
 	byPeer     map[Peer]*connState
 	byID       map[string]*session
 	byUser     map[uuid.UUID]*session
-	halls      []*hall
+	halls      map[int]*hall
 	rooms      map[string]*hall
 	gate       RoomGate
+	mates      MateLookup
+	mateCache  map[uuid.UUID]mateCacheEntry
 	saveNick   func(context.Context, uuid.UUID, string, string) error
 	careFn     func(context.Context, []uuid.UUID) map[uuid.UUID]int
 	gestures   map[uuid.UUID]*gestureBudget
@@ -117,10 +120,12 @@ type session struct {
 	conn       *connState
 	lobby      int
 	roomCode   string
-	person     Person
-	careStreak int
-	hide       map[string]struct{}
-	drop       Stopper
+	person       Person
+	careStreak   int
+	hide         map[string]struct{}
+	drop         Stopper
+	lastSwitchAt time.Time
+	lastCounts   []Count
 }
 
 type hall struct {
@@ -128,6 +133,11 @@ type hall struct {
 	upserts map[string]struct{}
 	left    []string
 	events  []Event
+}
+
+type mateCacheEntry struct {
+	mates map[uuid.UUID]struct{}
+	until time.Time
 }
 
 type limiter struct {
@@ -184,9 +194,22 @@ func NewHub(cfg Config) *Hub {
 		byPeer:     map[Peer]*connState{},
 		byID:       map[string]*session{},
 		byUser:     map[uuid.UUID]*session{},
+		halls:      map[int]*hall{},
 		rooms:      map[string]*hall{},
+		mateCache:  map[uuid.UUID]mateCacheEntry{},
 		gestures:   map[uuid.UUID]*gestureBudget{},
 	}
+}
+
+// SetMateLookup enables has_friend on hall counts. The lookup runs without
+// the hub lock. Nil leaves has_friend false.
+func (h *Hub) SetMateLookup(fn MateLookup) {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	h.mates = fn
+	h.mu.Unlock()
 }
 
 // SetRoomGate enables channel "room". Without a gate those frames stay
@@ -515,6 +538,7 @@ type clientMsg struct {
 	Facing    string    `json:"facing"`
 	Action    string    `json:"action"`
 	Lobby     *int      `json:"lobby"`
+	Mode      string    `json:"mode"`
 	Target    string    `json:"target"`
 	Hide      *[]string `json:"hide"`
 	Code      string    `json:"code"`
@@ -532,6 +556,7 @@ func parseClient(raw []byte) (clientMsg, error) {
 	}
 	msg.Channel = trim(msg.Channel)
 	msg.Op = trim(msg.Op)
+	msg.Mode = trim(msg.Mode)
 	msg.Target = trim(msg.Target)
 	msg.Facing = trim(msg.Facing)
 	msg.Action = trim(msg.Action)
@@ -587,8 +612,10 @@ func (h *Hub) joinLocked(c *connState, msg clientMsg) Outcome {
 	}
 
 	req := requestedLobby(msg.Lobby)
-	if req != 0 && !h.lobbyIndexOK(req) {
-		return h.err(ChannelLobby, CodeInvalidLobby)
+	if req != 0 {
+		if _, _, invalid := h.lobbyAdmissionLocked(req); invalid {
+			return h.err(ChannelLobby, CodeInvalidLobby)
+		}
 	}
 	// A lobby join leaves an invite room first, then takes a new session id.
 	if c.session != nil && c.session.roomCode != "" {
@@ -660,7 +687,7 @@ func (h *Hub) joinLocked(c *connState, msg clientMsg) Outcome {
 }
 
 func (h *Hub) lobbyIndexOK(n int) bool {
-	return n >= 1 && n <= h.maxHalls && n <= len(h.halls)+1
+	return n >= 1 && n <= h.maxHalls
 }
 
 func requestedLobby(n *int) int {
@@ -676,7 +703,7 @@ func requestedLobby(n *int) int {
 func (h *Hub) placeNewLocked(s *session, requested int) (int, []byte, bool) {
 	var full []byte
 	if requested == 0 {
-		if len(h.halls) > 0 && len(h.halls[0].members) >= h.cap {
+		if hall := h.hallAt(1); hall != nil && len(hall.members) >= h.cap {
 			full = h.fullLocked(1)
 		}
 		n := h.lowestOpenLocked()
@@ -686,10 +713,16 @@ func (h *Hub) placeNewLocked(s *session, requested int) (int, []byte, bool) {
 		h.addToHallLocked(s, n, true)
 		return n, full, true
 	}
-	if requested < 1 || requested > len(h.halls)+1 || requested > h.maxHalls {
+	if !h.lobbyIndexOK(requested) {
 		return 0, nil, false
 	}
-	if requested <= len(h.halls) && len(h.halls[requested-1].members) >= h.cap {
+	admit, fullHall, invalid := h.lobbyAdmissionLocked(requested)
+	if !admit {
+		if invalid {
+			return 0, nil, false
+		}
+	}
+	if fullHall {
 		full = h.fullLocked(requested)
 		n := h.lowestOpenLocked()
 		if n == 0 {
@@ -698,18 +731,12 @@ func (h *Hub) placeNewLocked(s *session, requested int) (int, []byte, bool) {
 		h.addToHallLocked(s, n, true)
 		return n, full, true
 	}
-	if requested == len(h.halls)+1 {
-		h.halls = append(h.halls, newHall())
-	}
 	h.addToHallLocked(s, requested, true)
-	return requested, nil, true
+	return requested, full, true
 }
 
 func (h *Hub) addToHallLocked(s *session, n int, asJoin bool) {
-	for len(h.halls) < n {
-		h.halls = append(h.halls, newHall())
-	}
-	hall := h.halls[n-1]
+	hall := h.ensureHallLocked(n)
 	s.lobby = n
 	hall.members[s.id] = s
 	h.byID[s.id] = s
@@ -797,39 +824,96 @@ func (h *Hub) switchLocked(c *connState, msg clientMsg) Outcome {
 	if c.session == nil {
 		return h.err(ChannelLobby, CodeNotJoined)
 	}
+	mode := strings.TrimSpace(msg.Mode)
+	if mode == "least_full" {
+		s := c.session
+		target, openNew := h.leastFullTargetLocked(s.lobby)
+		if target == 0 && !openNew {
+			return Outcome{Self: [][]byte{h.helloLocked(s)}}
+		}
+		now := h.clock.Now()
+		if ms, blocked := switchCooldownRemainingMs(now, s); blocked {
+			return h.switchCooldownErr(ms)
+		}
+		if openNew {
+			target = h.lowestOpenLocked()
+			if target == 0 {
+				return h.err(ChannelLobby, CodeInvalidLobby)
+			}
+		}
+		if target == s.lobby {
+			return Outcome{Self: [][]byte{h.helloLocked(s)}}
+		}
+		if _, _, invalid := h.lobbyAdmissionLocked(target); invalid {
+			return h.err(ChannelLobby, CodeInvalidLobby)
+		}
+		return h.relocateHallLocked(s, target, now)
+	}
+	if mode != "" {
+		return h.err(ChannelLobby, CodeBadMessage)
+	}
 	if msg.Lobby == nil || *msg.Lobby <= 0 {
 		return h.err(ChannelLobby, CodeInvalidLobby)
 	}
-	return h.moveToLocked(c.session, *msg.Lobby, true)
+	return h.switchToLocked(c.session, *msg.Lobby)
 }
 
-// moveToLocked relocates an existing session. auto is false for switch:
-// a full hall returns lobby_full and the person stays.
-func (h *Hub) moveToLocked(s *session, n int, strict bool) Outcome {
-	if n < 1 || n > len(h.halls)+1 || n > h.maxHalls {
-		return h.err(ChannelLobby, CodeInvalidLobby)
-	}
+func (h *Hub) switchToLocked(s *session, n int) Outcome {
 	if n == s.lobby {
 		return Outcome{Self: [][]byte{h.helloLocked(s)}}
 	}
-	if n <= len(h.halls) && len(h.halls[n-1].members) >= h.cap {
+	_, full, invalid := h.lobbyAdmissionLocked(n)
+	if invalid {
+		return h.err(ChannelLobby, CodeInvalidLobby)
+	}
+	if full {
+		return Outcome{Self: [][]byte{h.fullLocked(n)}}
+	}
+	now := h.clock.Now()
+	if ms, blocked := switchCooldownRemainingMs(now, s); blocked {
+		return h.switchCooldownErr(ms)
+	}
+	return h.relocateHallLocked(s, n, now)
+}
+
+func (h *Hub) relocateHallLocked(s *session, n int, now time.Time) Outcome {
+	h.detachHallLocked(s)
+	h.pruneLocked()
+	h.addToHallLocked(s, n, true)
+	s.lastSwitchAt = now
+	h.pruneLocked()
+	return Outcome{Self: [][]byte{h.helloLocked(s)}}
+}
+
+// moveToLocked relocates an existing session. strict is false on join when a
+// requested hall is full: auto-pick the lowest open hall instead of staying.
+func (h *Hub) moveToLocked(s *session, n int, strict bool) Outcome {
+	if n == s.lobby {
+		return Outcome{Self: [][]byte{h.helloLocked(s)}}
+	}
+	_, full, invalid := h.lobbyAdmissionLocked(n)
+	if invalid {
+		return h.err(ChannelLobby, CodeInvalidLobby)
+	}
+	if full {
 		if strict {
 			return Outcome{Self: [][]byte{h.fullLocked(n)}}
 		}
-		full := h.fullLocked(n)
+		fullMsg := h.fullLocked(n)
 		next := h.lowestOpenLocked()
 		if next == 0 || next == s.lobby {
-			return Outcome{Self: [][]byte{full}}
+			return Outcome{Self: [][]byte{fullMsg}}
 		}
 		h.detachHallLocked(s)
+		h.pruneLocked()
 		h.addToHallLocked(s, next, true)
-		return Outcome{Self: [][]byte{full, h.helloLocked(s)}}
+		h.pruneLocked()
+		return Outcome{Self: [][]byte{fullMsg, h.helloLocked(s)}}
 	}
 	h.detachHallLocked(s)
-	if n == len(h.halls)+1 {
-		h.halls = append(h.halls, newHall())
-	}
+	h.pruneLocked()
 	h.addToHallLocked(s, n, true)
+	h.pruneLocked()
 	return Outcome{Self: [][]byte{h.helloLocked(s)}}
 }
 
@@ -911,52 +995,290 @@ func (h *Hub) removeLocked(s *session, queueLeave, dropPeer bool) {
 		}
 		s.conn.session = nil
 	}
+	if s.roomCode == "" {
+		h.pruneLocked()
+	}
+	h.evictMateCacheLocked(s.userID)
 }
 
 func (h *Hub) lowestOpenLocked() int {
-	for i, hall := range h.halls {
+	for n := 1; n <= h.maxHalls; n++ {
+		hall := h.halls[n]
+		if hall == nil {
+			h.halls[n] = newHall()
+			return n
+		}
 		if len(hall.members) < h.cap {
-			return i + 1
+			return n
 		}
 	}
-	if len(h.halls) >= h.maxHalls {
-		return 0
+	return 0
+}
+
+// leastFullTargetLocked picks a strictly less-crowded open hall, or flags
+// opening a new one when the current hall is full. Zero target means stay.
+func (h *Hub) leastFullTargetLocked(current int) (target int, openNew bool) {
+	curCount := h.cap
+	if hall := h.hallAt(current); hall != nil {
+		curCount = len(hall.members)
 	}
-	h.halls = append(h.halls, newHall())
-	return len(h.halls)
+	best := 0
+	bestCount := curCount
+	for n := 1; n <= h.maxHalls; n++ {
+		if n == current {
+			continue
+		}
+		hall := h.halls[n]
+		if hall == nil {
+			continue
+		}
+		count := len(hall.members)
+		if count >= h.cap || count >= bestCount {
+			continue
+		}
+		if count < bestCount || (count == bestCount && (best == 0 || n < best)) {
+			best = n
+			bestCount = count
+		}
+	}
+	if best != 0 {
+		return best, false
+	}
+	if curCount >= h.cap {
+		return 0, true
+	}
+	return 0, false
+}
+
+// lobbyAdmissionLocked reports whether n may be entered. invalid is true when
+// the client skips to an unopened hall while another open hall still has space.
+func (h *Hub) lobbyAdmissionLocked(n int) (admit, full, invalid bool) {
+	if !h.lobbyIndexOK(n) {
+		return false, false, true
+	}
+	hall := h.halls[n]
+	if hall != nil {
+		if len(hall.members) >= h.cap {
+			return true, true, false
+		}
+		return true, false, false
+	}
+	if h.anyOpenHallWithSpaceLocked() {
+		return false, false, true
+	}
+	if n == h.lowestUnusedHallNumberLocked() {
+		return true, false, false
+	}
+	return false, false, true
+}
+
+func (h *Hub) anyOpenHallWithSpaceLocked() bool {
+	for n := 1; n <= h.maxHalls; n++ {
+		if hall := h.halls[n]; hall != nil && len(hall.members) < h.cap {
+			return true
+		}
+	}
+	return false
+}
+
+func (h *Hub) lowestUnusedHallNumberLocked() int {
+	for n := 1; n <= h.maxHalls; n++ {
+		if h.halls[n] == nil {
+			return n
+		}
+	}
+	return 0
+}
+
+func switchCooldownRemainingMs(now time.Time, s *session) (int, bool) {
+	if s == nil || s.lastSwitchAt.IsZero() {
+		return 0, false
+	}
+	rem := SwitchCooldown - now.Sub(s.lastSwitchAt)
+	if rem <= 0 {
+		return 0, false
+	}
+	ms := int((rem + time.Millisecond - 1) / time.Millisecond)
+	if ms < 1 {
+		ms = 1
+	}
+	maxMs := int(SwitchCooldown / time.Millisecond)
+	if ms > maxMs {
+		ms = maxMs
+	}
+	return ms, true
 }
 
 func (h *Hub) hallAt(n int) *hall {
-	if n < 1 || n > len(h.halls) {
+	if !h.lobbyIndexOK(n) {
 		return nil
 	}
-	return h.halls[n-1]
+	return h.halls[n]
+}
+
+func (h *Hub) ensureHallLocked(n int) *hall {
+	if hall := h.halls[n]; hall != nil {
+		return hall
+	}
+	hall := newHall()
+	h.halls[n] = hall
+	return hall
+}
+
+func (h *Hub) openHallNumbersLocked() []int {
+	if len(h.halls) == 0 {
+		return nil
+	}
+	out := make([]int, 0, len(h.halls))
+	for n := range h.halls {
+		out = append(out, n)
+	}
+	sort.Ints(out)
+	return out
 }
 
 func (h *Hub) pruneLocked() {
-	for _, hall := range h.halls {
+	for n, hall := range h.halls {
 		if len(hall.members) == 0 {
 			hall.left = nil
 			hall.events = nil
 			hall.upserts = map[string]struct{}{}
+			delete(h.halls, n)
 		}
-	}
-	for len(h.halls) > 0 && len(h.halls[len(h.halls)-1].members) == 0 {
-		h.halls = h.halls[:len(h.halls)-1]
 	}
 }
 
 func (h *Hub) countsLocked() []Count {
-	if len(h.halls) == 0 {
+	nums := h.openHallNumbersLocked()
+	if len(nums) == 0 {
 		return []Count{}
 	}
-	out := make([]Count, 0, len(h.halls))
-	for i, hall := range h.halls {
-		n := i + 1
+	out := make([]Count, 0, len(nums))
+	for _, n := range nums {
+		hall := h.halls[n]
 		c := len(hall.members)
 		out = append(out, Count{Lobby: n, Count: c, Cap: h.cap, Label: LobbyLabel(n, c, h.cap)})
 	}
 	return out
+}
+
+func (h *Hub) countsLockedFor(viewer uuid.UUID, mates map[uuid.UUID]struct{}) []Count {
+	nums := h.openHallNumbersLocked()
+	if len(nums) == 0 {
+		return []Count{}
+	}
+	out := make([]Count, 0, len(nums))
+	for _, n := range nums {
+		hall := h.halls[n]
+		c := len(hall.members)
+		out = append(out, Count{
+			Lobby: n, Count: c, Cap: h.cap, Label: LobbyLabel(n, c, h.cap),
+			HasFriend: h.hallHasMate(hall, viewer, mates),
+		})
+	}
+	return out
+}
+
+func (h *Hub) hallHasMate(hall *hall, viewer uuid.UUID, mates map[uuid.UUID]struct{}) bool {
+	if hall == nil || len(mates) == 0 {
+		return false
+	}
+	for _, m := range hall.members {
+		if m.userID == viewer {
+			continue
+		}
+		if _, ok := mates[m.userID]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+// OpenHalls returns open Sảnh lines for viewer, including has_friend.
+func (h *Hub) OpenHalls(ctx context.Context, viewer uuid.UUID) []Count {
+	if h == nil || viewer == uuid.Nil {
+		return []Count{}
+	}
+	mates := h.matesCached(ctx, viewer)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.pruneLocked()
+	return h.countsLockedFor(viewer, mates)
+}
+
+func (h *Hub) matesCached(ctx context.Context, userID uuid.UUID) map[uuid.UUID]struct{} {
+	if userID == uuid.Nil {
+		return nil
+	}
+	h.mu.Lock()
+	fn := h.mates
+	if fn == nil {
+		h.mu.Unlock()
+		return nil
+	}
+	now := h.clock.Now()
+	if e, ok := h.mateCache[userID]; ok && now.Before(e.until) {
+		mates := e.mates
+		h.mu.Unlock()
+		return mates
+	}
+	h.mu.Unlock()
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	mates := fn(ctx, userID)
+	h.mu.Lock()
+	h.storeMateCacheLocked(userID, mates)
+	h.mu.Unlock()
+	return mates
+}
+
+// matesForSessionLocked must run with the hub lock held.
+func (h *Hub) matesForSessionLocked(userID uuid.UUID) map[uuid.UUID]struct{} {
+	fn := h.mates
+	if fn == nil || userID == uuid.Nil {
+		return nil
+	}
+	now := h.clock.Now()
+	if e, ok := h.mateCache[userID]; ok && now.Before(e.until) {
+		return e.mates
+	}
+	h.mu.Unlock()
+	mates := fn(context.Background(), userID)
+	h.mu.Lock()
+	h.storeMateCacheLocked(userID, mates)
+	return mates
+}
+
+func (h *Hub) storeMateCacheLocked(userID uuid.UUID, mates map[uuid.UUID]struct{}) {
+	if h.mateCache == nil {
+		h.mateCache = map[uuid.UUID]mateCacheEntry{}
+	}
+	h.mateCache[userID] = mateCacheEntry{mates: mates, until: h.clock.Now().Add(MateCacheTTL)}
+}
+
+func (h *Hub) evictMateCacheLocked(userID uuid.UUID) {
+	if h.mateCache != nil && userID != uuid.Nil {
+		delete(h.mateCache, userID)
+	}
+}
+
+func (h *Hub) pruneExpiredMateCacheLocked(now time.Time) {
+	for id, e := range h.mateCache {
+		if !now.Before(e.until) {
+			delete(h.mateCache, id)
+		}
+	}
+}
+
+func (h *Hub) switchCooldownErr(retryAfterMs int) Outcome {
+	return Outcome{Self: [][]byte{h.track(mustJSON(struct {
+		V            int    `json:"v"`
+		Channel      string `json:"channel"`
+		Op           string `json:"op"`
+		Code         string `json:"code"`
+		RetryAfterMs int    `json:"retry_after_ms"`
+	}{ProtocolVersion, ChannelLobby, OpError, CodeSwitchCooldown, retryAfterMs}))}}
 }
 
 func (h *Hub) fullLocked(n int) []byte {
@@ -988,6 +1310,7 @@ func (h *Hub) helloLocked(s *session) []byte {
 		}
 		sort.Slice(people, func(i, j int) bool { return people[i].ID < people[j].ID })
 	}
+	mates := h.matesForSessionLocked(s.userID)
 	return h.track(mustJSON(struct {
 		V         int      `json:"v"`
 		Channel   string   `json:"channel"`
@@ -998,7 +1321,7 @@ func (h *Hub) helloLocked(s *session) []byte {
 		Counts    []Count  `json:"counts"`
 		People    []Person `json:"people"`
 		Rooms     Rooms    `json:"rooms"`
-	}{ProtocolVersion, ChannelLobby, OpHello, s.id, s.lobby, h.cap, h.countsLocked(), people, h.roomsFieldLocked()}))
+	}{ProtocolVersion, ChannelLobby, OpHello, s.id, s.lobby, h.cap, h.countsLockedFor(s.userID, mates), people, h.roomsFieldLocked()}))
 }
 
 func (h *Hub) err(channel, code string) Outcome {
@@ -1059,6 +1382,7 @@ func (h *Hub) collect() []delivery {
 	// Drop events on empty halls (nobody there still needs them) and remove
 	// trailing empty halls so counts in this tick match what clients should show.
 	h.pruneLocked()
+	h.pruneExpiredMateCacheLocked(h.clock.Now())
 
 	type delta struct {
 		upserts []Person
@@ -1066,9 +1390,9 @@ func (h *Hub) collect() []delivery {
 		events  []Event
 		active  bool
 	}
-	deltas := make([]delta, len(h.halls))
+	deltas := make(map[int]delta)
 	any := false
-	for i, hall := range h.halls {
+	for n, hall := range h.halls {
 		if len(hall.upserts) == 0 && len(hall.left) == 0 && len(hall.events) == 0 {
 			continue
 		}
@@ -1090,41 +1414,46 @@ func (h *Hub) collect() []delivery {
 		hall.upserts = map[string]struct{}{}
 		hall.left = nil
 		hall.events = nil
-		deltas[i] = d
+		deltas[n] = d
 	}
 	counts := h.countsLocked()
-	countsChanged := !sameCounts(h.lastCounts, counts)
-	if !any && !countsChanged {
-		return h.collectRoomsLocked()
+	countsChanged := !sameCountsBase(h.lastCounts, counts)
+	if countsChanged {
+		h.lastCounts = append([]Count(nil), counts...)
 	}
-	h.lastCounts = append([]Count(nil), counts...)
 
 	jobs := make([]delivery, 0, len(h.byPeer))
+	lobbyJobs := false
 	for _, c := range h.byPeer {
-		if c.peer == nil || c.session == nil {
+		if c.peer == nil || c.session == nil || c.session.roomCode != "" {
 			continue
 		}
-		idx := c.session.lobby - 1
-		if idx < 0 || idx >= len(deltas) {
-			continue
+		d, ok := deltas[c.session.lobby]
+		if !ok {
+			d = delta{}
 		}
-		d := deltas[idx]
 		ev := filterEvents(d.events, c.session.id, c.session.hide)
-		if !d.active && !countsChanged {
+		mates := h.matesForSessionLocked(c.userID)
+		peerCounts := h.countsLockedFor(c.userID, mates)
+		peerCountsChanged := countsChanged || !sameCounts(c.session.lastCounts, peerCounts)
+		if !d.active && !peerCountsChanged {
 			continue
 		}
-		if len(d.upserts) == 0 && len(d.left) == 0 && len(ev) == 0 && !countsChanged {
+		if len(d.upserts) == 0 && len(d.left) == 0 && len(ev) == 0 && !peerCountsChanged {
 			continue
 		}
-		if d.upserts == nil {
-			d.upserts = []Person{}
+		upserts := d.upserts
+		if upserts == nil {
+			upserts = []Person{}
 		}
-		if d.left == nil {
-			d.left = []string{}
+		left := d.left
+		if left == nil {
+			left = []string{}
 		}
 		if ev == nil {
 			ev = []Event{}
 		}
+		c.session.lastCounts = append([]Count(nil), peerCounts...)
 		body := h.track(mustJSON(struct {
 			V       int      `json:"v"`
 			Channel string   `json:"channel"`
@@ -1134,8 +1463,12 @@ func (h *Hub) collect() []delivery {
 			Upserts []Person `json:"upserts"`
 			Left    []string `json:"left"`
 			Events  []Event  `json:"events"`
-		}{ProtocolVersion, ChannelLobby, OpTick, c.session.lobby, counts, d.upserts, d.left, ev}))
+		}{ProtocolVersion, ChannelLobby, OpTick, c.session.lobby, peerCounts, upserts, left, ev}))
 		jobs = append(jobs, delivery{peer: c.peer, body: body})
+		lobbyJobs = true
+	}
+	if !lobbyJobs && !any && !countsChanged {
+		return h.collectRoomsLocked()
 	}
 	return append(jobs, h.collectRoomsLocked()...)
 }
@@ -1174,6 +1507,18 @@ func sameCounts(a, b []Count) bool {
 	}
 	for i := range a {
 		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func sameCountsBase(a, b []Count) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].Lobby != b[i].Lobby || a[i].Count != b[i].Count || a[i].Cap != b[i].Cap || a[i].Label != b[i].Label {
 			return false
 		}
 	}
