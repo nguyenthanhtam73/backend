@@ -34,6 +34,9 @@ const (
 	// SwitchCooldown is the minimum gap between successful hall switches.
 	SwitchCooldown = 3 * time.Second
 
+	// MateCacheTTL is how long room-mate ids stay in memory between lookups.
+	MateCacheTTL = 20 * time.Second
+
 	// AccessCookie is the browser cookie that carries the same access JWT
 	// Android sends as Authorization: Bearer. The access_token cookie name
 	// is accepted too. Browsers do not pass the token on the query string.

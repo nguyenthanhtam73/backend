@@ -326,8 +326,13 @@ func TestStatsLineHasNoPII(t *testing.T) {
 
 func testHub(t *testing.T) (*Hub, *fakeClock) {
 	t.Helper()
+	return testHubCap(t, LobbyCap)
+}
+
+func testHubCap(t *testing.T, cap int) (*Hub, *fakeClock) {
+	t.Helper()
 	clock := newFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-	return NewHub(Config{Clock: clock}), clock
+	return NewHub(Config{Cap: cap, Clock: clock}), clock
 }
 
 type memPeer struct {

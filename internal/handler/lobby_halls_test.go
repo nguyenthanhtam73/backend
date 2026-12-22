@@ -11,6 +11,16 @@ import (
 	"github.com/google/uuid"
 )
 
+func TestLobbyHallsUnauthorized(t *testing.T) {
+	admin := &domain.User{ID: uuid.New(), Email: "admin@example.com", IsActive: true}
+	_, httpBase, _, _ := startLobbyServer(t, false, admin)
+	hallsURL := strings.Replace(httpBase, lobby.PublicPath, lobby.HallsPath, 1)
+	status, _ := lobbyHTTP(t, hallsURL, nil)
+	if status != http.StatusUnauthorized {
+		t.Fatalf("status %d want 401", status)
+	}
+}
+
 func TestLobbyHallsREST(t *testing.T) {
 	admin := &domain.User{ID: uuid.New(), Email: "admin@example.com", IsActive: true}
 	_, httpBase, tok, hub := startLobbyServer(t, false, admin)
