@@ -1,6 +1,7 @@
 package mascot
 
 import (
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -21,8 +22,9 @@ const (
 	improveDelta     = 0.03
 )
 
-// Step is one checklist row. A finished session is every morning step or every
-// evening step completed. One tick does not finish a session.
+// Step is one checklist row. One ticked step makes the day a care day. A
+// finished session, which the routine streak counts, is every morning step or
+// every evening step completed.
 type Step struct {
 	ID        string
 	Completed bool
@@ -63,17 +65,19 @@ type CheckView struct {
 //
 // LastCheckInDay is the Vietnam civil day of the newest skin check. Zero
 // means there is none. It is not Latest.At (that timestamp stays last_checkin_at).
-// LastCareDay is the Vietnam civil day of the newest routine whose every
-// stored step is ticked. Zero means there is none. A partial checklist does
-// not set it.
+// PriorCheckInDay is the newest skin check day before Today, so a check-in
+// today does not hide that yesterday was covered.
+// LastCareDay is the Vietnam civil day of the newest routine with at least one
+// ticked step, for days older than the Routines window. Zero means none.
 type Input struct {
-	Today          time.Time
-	Routines       []RoutineDay
-	Latest         *CheckView
-	Previous       *CheckView
-	StreakFromRow  *int
-	LastCheckInDay time.Time
-	LastCareDay    time.Time
+	Today           time.Time
+	Routines        []RoutineDay
+	Latest          *CheckView
+	Previous        *CheckView
+	StreakFromRow   *int
+	LastCheckInDay  time.Time
+	PriorCheckInDay time.Time
+	LastCareDay     time.Time
 }
 
 // Mark is one concern. Level is light, medium, or heavy.
@@ -108,8 +112,8 @@ type Result struct {
 
 // Derive picks mood, lines, marks, and missed days.
 // Missed days are the Vietnam civil days since the later of LastCheckInDay
-// and LastCareDay. Both absent means 0. A full routine today or a check-in
-// today makes that gap 0. Coming back by finishing every step today, after
+// and the newest care day. Both absent means 0. One ticked step today or a
+// check-in today makes that gap 0. Coming back by ticking a step today, after
 // yesterday was not already covered, is hug_return. Otherwise a miss uses
 // the stage table. Skin marks always come from the latest check-in. Glow
 // points are not an input and must not add or remove a mark. StreakDays
@@ -120,8 +124,9 @@ func Derive(in Input) Result {
 	prev := marksFrom(in.Previous)
 	counts, lastStep := routineToday(in.Routines, today)
 
-	missed := daysSinceCare(today, in.LastCheckInDay, in.LastCareDay)
-	careToday := sameCivil(in.LastCareDay, today)
+	careDay := latestCareDay(today, in)
+	missed := daysSinceCare(today, in.LastCheckInDay, careDay)
+	careToday := sameCivil(careDay, today)
 	gap := 0
 	if careToday {
 		gap = gapBeforeToday(today, in)
@@ -136,9 +141,8 @@ func Derive(in Input) Result {
 		MissedDays:   missed,
 		MessyLevel:   MessyLevel(missed),
 	}
-	if !in.LastCareDay.IsZero() {
-		d := civil(in.LastCareDay)
-		res.LastCare = &d
+	if !careDay.IsZero() {
+		res.LastCare = &careDay
 	}
 	if in.Latest != nil && !in.Latest.At.IsZero() {
 		at := in.Latest.At.UTC()
@@ -578,7 +582,7 @@ func lastDone(day RoutineDay) string {
 
 // daysSinceCare is the civil-day gap from the later of the two anchors to
 // today. A missing anchor is ignored. No anchor means the user has not
-// checked in and has not finished a routine, so the gap is 0.
+// checked in and has not ticked a routine step, so the gap is 0.
 func daysSinceCare(today, checkDay, careDay time.Time) int {
 	anchor, ok := laterCivil(checkDay, careDay)
 	if !ok {
@@ -627,10 +631,23 @@ func sameCivil(a, b time.Time) bool {
 	return dateKey(a) == dateKey(b)
 }
 
+// latestCareDay is the newest day with a ticked step, from the checklist
+// window or the older lookup. Zero means there is none.
+func latestCareDay(today time.Time, in Input) time.Time {
+	best := civilOrZero(in.LastCareDay)
+	for _, row := range in.Routines {
+		d := civilOrZero(row.Date)
+		if !d.After(today) && d.After(best) && routineDayTouched(row) {
+			best = d
+		}
+	}
+	return best
+}
+
 // gapBeforeToday is how many days immediately before today were not covered
-// by a check-in or a full routine. Zero when yesterday itself was covered,
-// or when there is no earlier anchor. One or more means finishing every
-// step today is a return.
+// by a check-in or a ticked step. Zero when yesterday itself was covered,
+// or when there is no earlier anchor. One or more means ticking a step today
+// is a return.
 func gapBeforeToday(today time.Time, in Input) int {
 	prior, ok := priorAnchor(today, in)
 	if !ok {
@@ -658,30 +675,19 @@ func priorAnchor(today time.Time, in Input) (time.Time, bool) {
 		}
 	}
 	consider(in.LastCheckInDay)
+	consider(in.PriorCheckInDay)
 	consider(in.LastCareDay)
 	for _, row := range in.Routines {
-		if routineDayFullyDone(row) {
+		if routineDayTouched(row) {
 			consider(row.Date)
 		}
 	}
 	return best, found
 }
 
-func routineDayFullyDone(day RoutineDay) bool {
-	n := 0
-	for _, step := range day.Morning {
-		n++
-		if !step.Completed {
-			return false
-		}
-	}
-	for _, step := range day.Evening {
-		n++
-		if !step.Completed {
-			return false
-		}
-	}
-	return n > 0
+func routineDayTouched(day RoutineDay) bool {
+	ticked := func(s Step) bool { return s.Completed }
+	return slices.ContainsFunc(day.Morning, ticked) || slices.ContainsFunc(day.Evening, ticked)
 }
 
 func routineStreak(rows []RoutineDay, today time.Time) int {

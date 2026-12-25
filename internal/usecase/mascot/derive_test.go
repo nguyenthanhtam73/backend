@@ -6,10 +6,6 @@ import (
 )
 
 func TestMissedStageTable(t *testing.T) {
-	if len(missedStages) != 9 {
-		t.Fatalf("stages: %d", len(missedStages))
-	}
-	seen := map[string]struct{}{}
 	prev := 0
 	for _, s := range missedStages {
 		if s.MinDay <= prev {
@@ -19,64 +15,67 @@ func TestMissedStageTable(t *testing.T) {
 		if s.Mood == "" || s.LineVI == "" || s.LineEN == "" {
 			t.Fatalf("empty stage: %+v", s)
 		}
-		if _, dup := seen[s.Mood]; dup {
-			t.Fatalf("duplicate mood %s", s.Mood)
-		}
-		seen[s.Mood] = struct{}{}
 	}
-
-	today := time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC)
-	cases := []struct {
-		days   int
-		mood   string
-		lineVI string
-		lineEN string
-		messy  int
-	}{
-		{1, "normal", "Nay chăm da chưa nè?", "Skincare today yet?", 0},
-		{2, "sleepy", "Hôm qua quên chăm da rồi nè", "You forgot your skincare yesterday", 0},
-		{3, "sleepy", "Hôm qua quên chăm da rồi nè", "You forgot your skincare yesterday", 0},
-		{4, "sad_pillow", "", "", 0},
-		{5, "sad_pillow", "", "", 0},
-		{6, "pouty_arms_crossed", "", "", 1},
-		{8, "pouty_arms_crossed", "", "", 1},
-		{9, "back_turned", "", "", 1},
-		{11, "back_turned", "", "", 1},
-		{12, "note_on_mirror", "Giận rồi đó!", "I'm sulking!", 2},
-		{14, "note_on_mirror", "", "", 2},
-		{15, "pot_on_head_corner", "", "", 3},
-		{17, "pot_on_head_corner", "", "", 3},
-		{18, "suitcase_leaving", "", "", 3},
-		{20, "suitcase_leaving", "", "", 3},
-		{21, "waiting_door_sign", "Tôi đã bị bỏ rơi ở đây", "I was abandoned here", 4},
-		{40, "waiting_door_sign", "Tôi đã bị bỏ rơi ở đây", "I was abandoned here", 4},
-	}
-	for _, tc := range cases {
-		got := Derive(Input{Today: today, LastCheckInDay: today.AddDate(0, 0, -tc.days)})
-		if got.Mood != tc.mood || got.MissedDays != tc.days || got.MessyLevel != tc.messy {
-			t.Fatalf("day %d: mood=%s missed=%d messy=%d", tc.days, got.Mood, got.MissedDays, got.MessyLevel)
-		}
-		if tc.lineVI != "" && (got.LineVI != tc.lineVI || got.LineEN != tc.lineEN) {
-			t.Fatalf("day %d lines: %q / %q", tc.days, got.LineVI, got.LineEN)
-		}
+	if len(missedStages) != 10 {
+		t.Fatalf("stages: %d", len(missedStages))
 	}
 }
 
-func TestMessyLevelBands(t *testing.T) {
-	if MessyLevel(0) != 0 || MessyLevel(5) != 0 {
-		t.Fatal("below 6")
+func TestMissedScheduleEveryBoundary(t *testing.T) {
+	var (
+		normal   = stage{Mood: "normal", LineVI: "Nay chăm da chưa nè?", LineEN: "Skincare today yet?"}
+		sleepy   = stage{Mood: "sleepy", LineVI: "Hôm qua quên chăm da rồi nè", LineEN: "You forgot your skincare yesterday"}
+		pillow   = stage{Mood: "sad_pillow", LineVI: "Bé Da ôm gối nằm, nhớ routine một chút.", LineEN: "Bé Da is hugging a pillow and missing the routine a little."}
+		pouty    = stage{Mood: "pouty_arms_crossed", LineVI: "Bé Da khoanh tay, chưa giận đâu.", LineEN: "Arms crossed. Not really mad — just pouty."}
+		turned   = stage{Mood: "back_turned", LineVI: "Bé Da quay mặt vào tường một chút.", LineEN: "Bé Da turned to the wall for a moment."}
+		note     = stage{Mood: "note_on_mirror", LineVI: "Giận rồi đó!", LineEN: "I'm sulking!"}
+		pot      = stage{Mood: "pot_on_head_corner", LineVI: "Bé Da đội nồi ngồi góc, vẫn chờ.", LineEN: "Pot on head, in the corner. Still waiting."}
+		suitcase = stage{Mood: "suitcase_leaving", LineVI: "Bé Da kéo vali ra cửa, đi thật chậm.", LineEN: "Suitcase at the door. Bé Da is leaving very slowly."}
+		comeBack = stage{Mood: "waiting_door_sign", LineVI: "Về chăm da đi mà", LineEN: "Come back and take care of your skin"}
+		gone     = stage{Mood: "waiting_door_sign", LineVI: "Tôi đã bị bỏ rơi ở đây", LineEN: "I was abandoned here"}
+	)
+	cases := []struct {
+		days  int
+		want  stage
+		messy int
+	}{
+		{0, stage{}, 0},
+		{1, normal, 0},
+		{2, sleepy, 0},
+		{3, pillow, 0},
+		{4, pouty, 1},
+		{5, pouty, 1},
+		{6, turned, 1},
+		{7, turned, 1},
+		{8, note, 2},
+		{9, note, 2},
+		{10, pot, 3},
+		{11, pot, 3},
+		{12, suitcase, 3},
+		{13, comeBack, 3},
+		{14, gone, 4},
+		{40, gone, 4},
 	}
-	if MessyLevel(6) != 1 || MessyLevel(11) != 1 {
-		t.Fatal("from 6")
-	}
-	if MessyLevel(12) != 2 || MessyLevel(14) != 2 {
-		t.Fatal("from 12")
-	}
-	if MessyLevel(15) != 3 || MessyLevel(20) != 3 {
-		t.Fatal("from 15")
-	}
-	if MessyLevel(21) != 4 || MessyLevel(80) != 4 {
-		t.Fatal("from 21")
+	today := time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC)
+	for _, tc := range cases {
+		st, ok := stageFor(tc.days)
+		if ok != (tc.days > 0) || st.Mood != tc.want.Mood || st.LineVI != tc.want.LineVI || st.LineEN != tc.want.LineEN {
+			t.Fatalf("stageFor(%d) = %+v %v", tc.days, st, ok)
+		}
+		if got := MessyLevel(tc.days); got != tc.messy {
+			t.Fatalf("MessyLevel(%d) = %d", tc.days, got)
+		}
+		got := Derive(Input{Today: today, LastCheckInDay: today.AddDate(0, 0, -tc.days)})
+		if got.MissedDays != tc.days || got.MessyLevel != tc.messy {
+			t.Fatalf("day %d: missed=%d messy=%d", tc.days, got.MissedDays, got.MessyLevel)
+		}
+		want := tc.want
+		if tc.days == 0 {
+			want = stage{Mood: moodHappy, LineVI: "Hôm nay da ổn.", LineEN: "Skin looks okay today."}
+		}
+		if got.Mood != want.Mood || got.LineVI != want.LineVI || got.LineEN != want.LineEN {
+			t.Fatalf("day %d: %s %q / %q", tc.days, got.Mood, got.LineVI, got.LineEN)
+		}
 	}
 }
 
@@ -102,39 +101,66 @@ func TestFinishedSessionResetsMissAndMessy(t *testing.T) {
 	}
 }
 
-func TestPartialTickDoesNotReset(t *testing.T) {
-	today := time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC)
-	care := today.AddDate(0, 0, -2)
-	got := Derive(Input{
-		Today:       today,
-		LastCareDay: care,
-		Routines: []RoutineDay{
-			{Date: care, Morning: []Step{{ID: "wash", Completed: true}}},
-			{Date: today, Morning: []Step{{ID: "wash", Completed: true}, {ID: "spf", Completed: false}}},
-		},
-	})
-	if got.Mood != "sleepy" || got.MissedDays != 2 || got.MessyLevel != 0 {
-		t.Fatalf("partial: mood=%s missed=%d messy=%d", got.Mood, got.MissedDays, got.MessyLevel)
+func TestOneTickKeepsBeDaFromSulking(t *testing.T) {
+	today := time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)
+	day := func(offset int) time.Time { return today.AddDate(0, 0, offset) }
+	ticked := func(offset int) RoutineDay {
+		return RoutineDay{Date: day(offset), Morning: []Step{{ID: "wash", Completed: true}, {ID: "spf"}}, Evening: []Step{{ID: "cream"}}}
 	}
-	if got.LastCare == nil || !got.LastCare.Equal(care) {
-		t.Fatalf("care stayed on the full day: %v", got.LastCare)
+	eveningTick := RoutineDay{Date: today, Morning: []Step{{ID: "wash"}}, Evening: []Step{{ID: "cream", Completed: true}, {ID: "lip"}}}
+	full := RoutineDay{Date: today, Morning: []Step{{ID: "wash", Completed: true}}, Evening: []Step{{ID: "cream", Completed: true}}}
+	open := RoutineDay{Date: today, Morning: []Step{{ID: "wash"}, {ID: "spf"}}}
+
+	cases := []struct {
+		name   string
+		in     Input
+		mood   string
+		missed int
+		messy  int
+	}{
+		{"brand new", Input{}, moodHappy, 0, 0},
+		{"brand new, open checklist", Input{Routines: []RoutineDay{open}}, moodHappy, 0, 0},
+		{"first tick ever", Input{Routines: []RoutineDay{ticked(0)}}, moodHappy, 0, 0},
+		{"partial today, partial yesterday", Input{Routines: []RoutineDay{ticked(0), ticked(-1)}}, moodHappy, 0, 0},
+		{"partial today, checked in yesterday", Input{Routines: []RoutineDay{ticked(0)}, LastCheckInDay: day(-1)}, moodHappy, 0, 0},
+		{"partial today after missing yesterday", Input{Routines: []RoutineDay{ticked(0), ticked(-2)}}, moodHug, 0, 0},
+		{"evening tick after a long gap", Input{Routines: []RoutineDay{eveningTick}, LastCheckInDay: day(-30)}, moodHug, 0, 0},
+		{"full today after missing yesterday", Input{Routines: []RoutineDay{full, ticked(-2)}}, moodHug, 0, 0},
+		{"tick after a gap older than the window", Input{Routines: []RoutineDay{ticked(0)}, LastCareDay: day(-500)}, moodHug, 0, 0},
+		{"partial yesterday", Input{Routines: []RoutineDay{open, ticked(-1)}}, "normal", 1, 0},
+		{"open today after a partial day", Input{Routines: []RoutineDay{open, ticked(-4)}}, "pouty_arms_crossed", 4, 1},
+		{"care older than the window", Input{Routines: []RoutineDay{open}, LastCareDay: day(-500)}, "waiting_door_sign", 500, 4},
+		{"check-in today, no tick", Input{Routines: []RoutineDay{open}, LastCheckInDay: today, PriorCheckInDay: day(-9)}, moodHappy, 0, 0},
+		{"checked in yesterday and today, then ticked", Input{Routines: []RoutineDay{ticked(0), ticked(-5)}, LastCheckInDay: today, PriorCheckInDay: day(-1)}, moodHappy, 0, 0},
+		{"checked in today after a gap, then ticked", Input{Routines: []RoutineDay{ticked(0)}, LastCheckInDay: today, PriorCheckInDay: day(-3)}, moodHug, 0, 0},
+	}
+	for _, tc := range cases {
+		in := tc.in
+		in.Today = today
+		got := Derive(in)
+		if got.Mood != tc.mood || got.MissedDays != tc.missed || got.MessyLevel != tc.messy {
+			t.Errorf("%s: mood=%s missed=%d messy=%d", tc.name, got.Mood, got.MissedDays, got.MessyLevel)
+		}
 	}
 }
 
-func TestOpenEveningDoesNotCountAsFullRoutine(t *testing.T) {
+func TestPartialTickSetsLastCare(t *testing.T) {
 	today := time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC)
 	got := Derive(Input{
 		Today:          today,
 		LastCheckInDay: today.AddDate(0, 0, -2),
 		Routines: []RoutineDay{
-			{Date: today, Morning: []Step{{ID: "wash", Completed: true}, {ID: "spf", Completed: true}}, Evening: []Step{{ID: "cream", Completed: false}}},
+			{Date: today, Morning: []Step{{ID: "wash", Completed: true}, {ID: "spf"}}},
 		},
 	})
-	if got.Mood != "sleepy" || got.MissedDays != 2 || got.MessyLevel != 0 {
-		t.Fatalf("am session: %+v", got)
+	if got.LastCare == nil || !got.LastCare.Equal(today) {
+		t.Fatalf("care %v", got.LastCare)
 	}
-	if got.RoutineToday.AMDone != 2 || got.RoutineToday.PMDone != 0 || got.LastStepDone != "spf" {
+	if got.RoutineToday.AMDone != 1 || got.RoutineToday.AMTotal != 2 || got.LastStepDone != "wash" {
 		t.Fatalf("counts: %+v %s", got.RoutineToday, got.LastStepDone)
+	}
+	if got.StreakDays != 0 {
+		t.Fatalf("one tick is not a finished session, streak %d", got.StreakDays)
 	}
 }
 
@@ -159,30 +185,6 @@ func TestCareAnchorMissedDays(t *testing.T) {
 	}
 	if got.LastCare == nil || !got.LastCare.Equal(routineNewer) || got.LastCheckIn != nil {
 		t.Fatalf("routine newer care %v check %v", got.LastCare, got.LastCheckIn)
-	}
-
-	full := today.AddDate(0, 0, -3)
-	got = Derive(Input{
-		Today:       today,
-		LastCareDay: full,
-		Routines: []RoutineDay{{
-			Date:    today,
-			Morning: []Step{{ID: "wash", Completed: true}, {ID: "spf", Completed: false}},
-		}},
-	})
-	if got.MissedDays != 3 || got.Mood != "sleepy" {
-		t.Fatalf("partial: missed=%d mood=%s", got.MissedDays, got.Mood)
-	}
-	if got.LastCare == nil || !got.LastCare.Equal(full) {
-		t.Fatalf("partial moved care to %v", got.LastCare)
-	}
-
-	got = Derive(Input{Today: today, Routines: []RoutineDay{{
-		Date:    today.AddDate(0, 0, -1),
-		Morning: []Step{{ID: "wash", Completed: false}},
-	}}})
-	if got.MissedDays != 0 || got.LastCare != nil || got.Mood != moodHappy {
-		t.Fatalf("none: missed=%d mood=%s care=%v", got.MissedDays, got.Mood, got.LastCare)
 	}
 }
 
@@ -285,7 +287,7 @@ func TestMissedMoodKeepsMarks(t *testing.T) {
 	today := time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC)
 	got := Derive(Input{
 		Today:          today,
-		LastCheckInDay: today.AddDate(0, 0, -6),
+		LastCheckInDay: today.AddDate(0, 0, -4),
 		Latest:         &CheckView{Conditions: []string{"oily", "breakout", "pih"}},
 	})
 	if got.Mood != "pouty_arms_crossed" || got.MessyLevel != 1 {

@@ -271,6 +271,13 @@ func (s *Service) view(ctx context.Context, userID uuid.UUID, row *domain.UserMa
 		if len(rows) > 1 {
 			in.Previous = checkView(&rows[1])
 		}
+		prior, err := s.checks.LatestCheckDateBefore(ctx, userID, today)
+		if err != nil {
+			return zero, err
+		}
+		if prior != nil {
+			in.PriorCheckInDay = streaktime.DateOf(*prior)
+		}
 	}
 	if s.routines != nil {
 		since := today.AddDate(0, 0, -370)
@@ -279,9 +286,9 @@ func (s *Service) view(ctx context.Context, userID uuid.UUID, row *domain.UserMa
 			return zero, err
 		}
 		in.Routines = routineDays(rows, today)
-		// Newest full-routine day. Separate from the checklist window above:
-		// one indexed lookup, including days older than that window.
-		care, err := s.routines.LatestFullRoutineDate(ctx, userID)
+		// Newest day with a ticked step. Separate from the checklist window
+		// above: one indexed lookup, including days older than that window.
+		care, err := s.routines.LatestCareRoutineDate(ctx, userID, today)
 		if err != nil {
 			return zero, err
 		}

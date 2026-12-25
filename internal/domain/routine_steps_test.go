@@ -74,3 +74,22 @@ func TestRoutineSessionDone(t *testing.T) {
 		t.Fatal("one open session is not the both-sessions bonus")
 	}
 }
+
+func TestRoutineAnyStepDone(t *testing.T) {
+	partial := json.RawMessage(`[{"id":"wash","completed":false},{"id":"spf","completed":true}]`)
+	open := json.RawMessage(`[{"id":"wash","completed":false}]`)
+	if !RoutineAnyStepDone(partial, nil) || !RoutineAnyStepDone(open, partial) {
+		t.Fatal("one tick on either side is enough")
+	}
+	for name, raw := range map[string]json.RawMessage{
+		"nil":    nil,
+		"empty":  json.RawMessage(`[]`),
+		"open":   open,
+		"blank":  json.RawMessage(`[{"id":" ","title":"","completed":true}]`),
+		"legacy": json.RawMessage(`["Rửa mặt"]`),
+	} {
+		if RoutineAnyStepDone(raw, raw) {
+			t.Fatalf("%s counted", name)
+		}
+	}
+}

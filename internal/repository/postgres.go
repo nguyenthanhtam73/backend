@@ -126,7 +126,7 @@ func AutoMigrate(db *gorm.DB) error {
 	if err := applyShardBuyLedger(db); err != nil {
 		return err
 	}
-	if err := applyRoutineFullDay(db); err != nil {
+	if err := applyRoutineCareDay(db); err != nil {
 		return err
 	}
 	if err := applyCaptureReminderClaims(db); err != nil {
