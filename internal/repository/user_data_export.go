@@ -127,13 +127,19 @@ func (r *UserDataRepository) ExportBundle(
 	}
 	for _, p := range products {
 		item := dto.ExportWardrobeItem{
-			Name:     p.Name,
-			Brand:    p.Brand,
-			Category: p.Category,
-			Notes:    p.Notes,
+			Name:      p.Name,
+			Brand:     p.Brand,
+			Category:  p.Category,
+			Notes:     p.Notes,
+			PAOMonths: p.PAOMonths,
+			UsageTime: p.UsageTime,
+			UsageTip:  p.UsageTip,
 		}
 		if p.OpenedAt != nil {
 			item.OpenedAt = p.OpenedAt.UTC().Format("2006-01-02")
+		}
+		if p.ExpiresAt != nil {
+			item.ExpiresAt = p.ExpiresAt.UTC().Format("2006-01-02")
 		}
 		item.Insight = dto.MapStoredWardrobeInsight(p.Insight)
 		out.Wardrobe = append(out.Wardrobe, item)

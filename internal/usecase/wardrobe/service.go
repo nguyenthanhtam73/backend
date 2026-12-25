@@ -62,6 +62,9 @@ func (s *Service) Create(ctx context.Context, userID uuid.UUID, req dto.CreateWa
 		Notes:    notes,
 		OpenedAt: opened,
 	}
+	if err := applyShelfFields(p, req.PAOMonths, &req.ExpiresAt, &req.UsageTime, &req.UsageTip); err != nil {
+		return zero, err
+	}
 	if s.usage != nil {
 		paid, err := s.usage.IsPremium(ctx, userID)
 		if err != nil {
@@ -122,6 +125,9 @@ func (s *Service) Update(
 	p.Category = category
 	p.Notes = notes
 	p.OpenedAt = opened
+	if err := applyShelfFields(p, req.PAOMonths, req.ExpiresAt, req.UsageTime, req.UsageTip); err != nil {
+		return zero, err
+	}
 	if identityChanged {
 		p.Insight = nil
 		p.InsightAt = nil
@@ -271,14 +277,58 @@ func normalizeProductFields(
 	return name, brand, category, notes, opened, nil
 }
 
+// applyShelfFields validates and sets the optional shelf-life and usage fields.
+// A nil argument leaves the stored value alone; 0 or an empty string clears it.
+// On error p may be partly changed and must not be saved.
+func applyShelfFields(p *domain.SkincareProduct, paoMonths *int, expiresAt, usageTime, usageTip *string) error {
+	if paoMonths != nil {
+		switch months := *paoMonths; {
+		case months == 0:
+			p.PAOMonths = nil
+		case months < domain.MinPAOMonths || months > domain.MaxPAOMonths:
+			return fmt.Errorf("%w: pao_months must be between %d and %d",
+				ErrInvalidInput, domain.MinPAOMonths, domain.MaxPAOMonths)
+		default:
+			p.PAOMonths = &months
+		}
+	}
+	if expiresAt != nil {
+		expires, err := parseDate("expires_at", *expiresAt)
+		if err != nil {
+			return fmt.Errorf("%w: %v", ErrInvalidInput, err)
+		}
+		p.ExpiresAt = expires
+	}
+	if usageTime != nil {
+		switch v := strings.TrimSpace(*usageTime); v {
+		case "", domain.UsageTimeMorning, domain.UsageTimeEvening, domain.UsageTimeBoth:
+			p.UsageTime = v
+		default:
+			return fmt.Errorf("%w: usage_time must be morning, evening, or both", ErrInvalidInput)
+		}
+	}
+	if usageTip != nil {
+		tip := strings.TrimSpace(*usageTip)
+		if r := []rune(tip); len(r) > domain.MaxUsageTipRunes {
+			tip = strings.TrimSpace(string(r[:domain.MaxUsageTipRunes]))
+		}
+		p.UsageTip = tip
+	}
+	return nil
+}
+
 func parseOpenedAt(raw string) (*time.Time, error) {
+	return parseDate("opened_at", raw)
+}
+
+func parseDate(field, raw string) (*time.Time, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return nil, nil
 	}
 	t, err := time.Parse("2006-01-02", raw)
 	if err != nil {
-		return nil, fmt.Errorf("opened_at must be YYYY-MM-DD")
+		return nil, fmt.Errorf("%s must be YYYY-MM-DD", field)
 	}
 	utc := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
 	return &utc, nil
