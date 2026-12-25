@@ -59,10 +59,14 @@ type ExportRoutineDay struct {
 
 // ExportWardrobeItem is one shelf product.
 type ExportWardrobeItem struct {
-	Name     string                  `json:"name"`
-	Brand    string                  `json:"brand,omitempty"`
-	Category string                  `json:"category,omitempty"`
-	OpenedAt string                  `json:"opened_at,omitempty"`
-	Notes    string                  `json:"notes,omitempty"`
-	Insight  *WardrobeProductInsight `json:"insight,omitempty"`
+	Name      string                  `json:"name"`
+	Brand     string                  `json:"brand,omitempty"`
+	Category  string                  `json:"category,omitempty"`
+	OpenedAt  string                  `json:"opened_at,omitempty"`
+	PAOMonths *int                    `json:"pao_months,omitempty"`
+	ExpiresAt string                  `json:"expires_at,omitempty"`
+	UsageTime string                  `json:"usage_time,omitempty"`
+	UsageTip  string                  `json:"usage_tip,omitempty"`
+	Notes     string                  `json:"notes,omitempty"`
+	Insight   *WardrobeProductInsight `json:"insight,omitempty"`
 }

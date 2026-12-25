@@ -8,6 +8,20 @@ import (
 	"gorm.io/gorm"
 )
 
+// Accepted SkincareProduct.UsageTime values. Empty means not set.
+const (
+	UsageTimeMorning = "morning"
+	UsageTimeEvening = "evening"
+	UsageTimeBoth    = "both"
+)
+
+// Limits for the optional shelf-life and usage fields.
+const (
+	MinPAOMonths     = 1
+	MaxPAOMonths     = 60
+	MaxUsageTipRunes = 500
+)
+
 // SkincareProduct is an item in the user's skincare wardrobe (cabinet).
 type SkincareProduct struct {
 	ID     uuid.UUID `gorm:"type:uuid;primaryKey" json:"id"`
@@ -19,6 +33,13 @@ type SkincareProduct struct {
 	Notes    string `gorm:"type:text" json:"notes,omitempty"`
 
 	OpenedAt *time.Time `json:"opened_at,omitempty"`
+
+	// PAOMonths is the period after opening, in months.
+	PAOMonths *int `gorm:"column:pao_months;type:integer" json:"pao_months,omitempty"`
+	// ExpiresAt is the expiry date printed on the package.
+	ExpiresAt *time.Time `gorm:"type:date" json:"expires_at,omitempty"`
+	UsageTime string     `gorm:"size:16" json:"usage_time,omitempty"`
+	UsageTip  string     `gorm:"type:text" json:"usage_tip,omitempty"`
 
 	// Insight is the cabinet card (plain Vietnamese). Written by POST .../insight.
 	Insight   json.RawMessage `gorm:"column:insight;type:jsonb" json:"insight,omitempty"`
