@@ -348,37 +348,63 @@ func TestMascotMissedDaysFollowLatestCare(t *testing.T) {
 		}
 	})
 
-	t.Run("partial routine does not count", func(t *testing.T) {
+	t.Run("one tick is care but earns no glow", func(t *testing.T) {
 		app, db, userID := newMascotApp(t)
 		today := streaktime.Today()
-		careDay := today.AddDate(0, 0, -3)
-		insertMascotRoutine(t, db, userID, careDay, fullMorning, fullEvening)
-		insertMascotRoutine(t, db, userID, today.AddDate(0, 0, -1), partialMorning, `[]`)
-		insertMascotRoutine(t, db, userID, today, partialMorning, fullEvening)
+		insertMascotRoutine(t, db, userID, today.AddDate(0, 0, -20), partialMorning, `[]`)
+
+		get := func() map[string]any {
+			t.Helper()
+			status, env := mascotCall(t, app, http.MethodGet, "/api/v1/me/mascot", "")
+			if status != http.StatusOK {
+				t.Fatalf("%d %#v", status, env)
+			}
+			return mascotData(t, env)
+		}
+		data := get()
+		if data["missed_days"] != float64(20) || data["messy_level"] != float64(4) || data["line_vi"] != "Tôi đã bị bỏ rơi ở đây" {
+			t.Fatalf("away %#v", data)
+		}
+
+		insertMascotRoutine(t, db, userID, today, partialMorning, `[]`)
+		data = get()
+		if data["missed_days"] != float64(0) || data["messy_level"] != float64(0) || data["mood"] != "hug_return" {
+			t.Fatalf("partial %#v", data)
+		}
+		if data["last_care_at"] != today.Format("2006-01-02") || data["last_checkin_at"] != nil {
+			t.Fatalf("care %#v checkin %#v", data["last_care_at"], data["last_checkin_at"])
+		}
+		if data["glow_points"] != float64(0) {
+			t.Fatalf("partial must not add glow %#v", data["glow_points"])
+		}
+
+		if err := db.Where("user_id = ? AND routine_date = ?", userID, today).Delete(&domain.RoutineEntry{}).Error; err != nil {
+			t.Fatal(err)
+		}
+		insertMascotRoutine(t, db, userID, today, fullMorning, fullEvening)
+		data = get()
+		if data["missed_days"] != float64(0) || data["glow_points"] != float64(mascotuc.GlowConfig.RoutineBonus) {
+			t.Fatalf("full %#v", data)
+		}
+	})
+
+	t.Run("checked in yesterday and today is not a return", func(t *testing.T) {
+		app, db, userID := newMascotApp(t)
+		today := streaktime.Today()
+		insertMascotRoutine(t, db, userID, today.AddDate(0, 0, -5), partialMorning, `[]`)
+		for _, offset := range []int{-1, 0, 0} {
+			day := today.AddDate(0, 0, offset)
+			insertMascotCheck(t, db, userID, day, `[]`, day.Add(2*time.Hour))
+		}
+		insertMascotRoutine(t, db, userID, today, partialMorning, `[]`)
 
 		status, env := mascotCall(t, app, http.MethodGet, "/api/v1/me/mascot", "")
 		if status != http.StatusOK {
 			t.Fatalf("%d %#v", status, env)
 		}
 		data := mascotData(t, env)
-		if data["missed_days"] != float64(3) || data["mood"] != "sleepy" {
-			t.Fatalf("partial %#v", data)
-		}
-		if data["last_care_at"] != careDay.Format("2006-01-02") {
-			t.Fatalf("last_care_at %#v", data["last_care_at"])
-		}
-		if data["last_checkin_at"] != nil {
-			t.Fatalf("last_checkin_at %#v", data["last_checkin_at"])
-		}
-		if data["glow_points"] != float64(mascotuc.GlowConfig.RoutineBonus) {
-			t.Fatalf("partial must not add glow %#v", data["glow_points"])
-		}
-		var checks int64
-		if err := db.Model(&domain.SkinCheck{}).Where("user_id = ?", userID).Count(&checks).Error; err != nil {
-			t.Fatal(err)
-		}
-		if checks != 0 {
-			t.Fatalf("partial created %d checks", checks)
+		if data["missed_days"] != float64(0) || data["mood"] == "hug_return" {
+			t.Fatalf("%#v", data)
 		}
 	})
 

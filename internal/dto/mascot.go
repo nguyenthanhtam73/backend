@@ -17,8 +17,8 @@ type MascotResponse struct {
 	// routine does not set it.
 	LastCheckInAt *string `json:"last_checkin_at"`
 	// LastCareAt is the Vietnam civil date (YYYY-MM-DD) of the newest routine
-	// whose every stored step was ticked. Null when there is no such day.
-	// It is a calendar date, not a timestamp. A partial checklist does not set it.
+	// with at least one ticked step. Null when there is no such day.
+	// It is a calendar date, not a timestamp.
 	LastCareAt   *string            `json:"last_care_at"`
 	RoutineToday MascotRoutineToday `json:"routine_today"`
 	LastStepDone *string            `json:"last_step_done"`
