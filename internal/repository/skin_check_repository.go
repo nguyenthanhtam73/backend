@@ -295,6 +295,26 @@ func (r *GormSkinCheckRepository) ListDistinctCheckDates(
 	return dates, nil
 }
 
+// LatestCheckDateBefore returns the newest check_date earlier than day, or
+// (nil, nil) when there is none.
+func (r *GormSkinCheckRepository) LatestCheckDateBefore(ctx context.Context, userID uuid.UUID, day time.Time) (*time.Time, error) {
+	db, err := r.dbOrErr()
+	if err != nil {
+		return nil, err
+	}
+	var rows []domain.SkinCheck
+	err = DBFromContext(ctx, db).
+		Select("check_date").
+		Where("user_id = ? AND check_date < ?", userID, normalizeDay(day)).
+		Order("check_date DESC").
+		Limit(1).
+		Find(&rows).Error
+	if err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	return &rows[0].CheckDate, nil
+}
+
 // FirstCheckDate returns MIN(check_date) for the user, or (nil, nil) when they
 // have never checked in. Used as the "app start" boundary for streak mini-history.
 func (r *GormSkinCheckRepository) FirstCheckDate(
