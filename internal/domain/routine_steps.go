@@ -2,6 +2,7 @@ package domain
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 )
 
@@ -9,9 +10,9 @@ import (
 // is ticked. An empty checklist is not done. A legacy list of strings is not
 // done, because those rows have no completed flag. Blank steps (no id and no
 // title) are ignored. This is the glow routine bonus: finishing both sessions
-// adds that point once for the day. Bé Da missed days use the same predicate.
-// The room care streak uses RoutineSessionDone, so one finished session can
-// count there while this stays false.
+// adds that point once for the day. Bé Da missed days use RoutineAnyStepDone,
+// and the room care streak uses RoutineSessionDone, so a day can count there
+// while this stays false.
 func RoutineAllStepsDone(morning, evening json.RawMessage) bool {
 	steps := append(routineStoredSteps(morning), routineStoredSteps(evening)...)
 	if len(steps) == 0 {
@@ -23,6 +24,14 @@ func RoutineAllStepsDone(morning, evening json.RawMessage) bool {
 		}
 	}
 	return true
+}
+
+// RoutineAnyStepDone reports whether at least one stored morning or evening
+// step is ticked. This is the Bé Da care day: it keeps her from sulking and
+// earns no glow point.
+func RoutineAnyStepDone(morning, evening json.RawMessage) bool {
+	return slices.Contains(routineStoredSteps(morning), true) ||
+		slices.Contains(routineStoredSteps(evening), true)
 }
 
 // RoutineSessionDone reports whether at least one session is fully done.
