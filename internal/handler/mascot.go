@@ -16,13 +16,16 @@ import (
 
 // MascotHandler serves GET /api/v1/me/mascot, PUT /api/v1/me/mascot/loadout,
 // POST /api/v1/me/mascot/glow/seen, POST /api/v1/me/mascot/intro,
-// DELETE /api/v1/me/mascot/intro, and POST /api/v1/mascot/daily-quest/claim.
+// DELETE /api/v1/me/mascot/intro, POST /api/v1/mascot/daily-quest/claim, and
+// the /api/v1/mascot/ai-activities routes.
 type MascotHandler struct {
 	svc      *mascotuc.Service
 	cfg      *config.Config
 	shop     *repository.XuShopRepository
 	quests   *repository.DailyQuestRepository
 	questNow func() time.Time
+	ai       *repository.AIActivityRepository
+	aiNow    func() time.Time
 }
 
 // AttachShop sells regular pieces for xu. The same Bé Da gate covers it.

@@ -112,6 +112,10 @@ type Hub struct {
 	giftDay  string
 	giftSeen map[uuid.UUID]struct{}
 
+	friends    CompanionFriendGate
+	friendDay  string
+	friendSeen map[friendGreet]struct{}
+
 	buddyLookup  RoomBuddyLookup
 	buddyGen     uint64
 	buddyAnswers map[string]buddyAnswer
@@ -233,6 +237,7 @@ func NewHub(cfg Config) *Hub {
 		companions:   cfg.Companions,
 		greeted:      map[uuid.UUID]time.Time{},
 		giftSeen:     map[uuid.UUID]struct{}{},
+		friendSeen:   map[friendGreet]struct{}{},
 		buddyAnswers: map[string]buddyAnswer{},
 	}
 }
