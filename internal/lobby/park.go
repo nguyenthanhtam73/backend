@@ -172,6 +172,9 @@ func (g *walkGraph) shortestPath(from, to int) []int {
 	return path
 }
 
+// roundSlack is the most that rounding both ends can lengthen a step.
+const roundSlack = 0.00015
+
 // hopsAlong cuts a node path into steps no longer than maxHop. Every node is
 // one of the steps, so a straight glide between two of them never cuts a
 // corner.
@@ -179,7 +182,7 @@ func (g *walkGraph) hopsAlong(path []int, maxHop float64) []point {
 	var out []point
 	for i := 1; i < len(path); i++ {
 		a, b := g.nodes[path[i-1]], g.nodes[path[i]]
-		n := max(1, int(math.Ceil(distance(a, b)/maxHop)))
+		n := max(1, int(math.Ceil(distance(a, b)/(maxHop-roundSlack))))
 		for k := 1; k < n; k++ {
 			t := float64(k) / float64(n)
 			out = append(out, point{roundUnit(a.x + (b.x-a.x)*t), roundUnit(a.y + (b.y-a.y)*t)})

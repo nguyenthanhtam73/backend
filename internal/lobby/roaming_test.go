@@ -131,7 +131,7 @@ func TestParkGraphIsConnected(t *testing.T) {
 			}
 			prev := g.nodes[i]
 			for _, hop := range g.hopsAlong(path, companionMaxHop) {
-				if d := distance(prev, hop); d > companionMaxHop+0.0002 {
+				if d := distance(prev, hop); d > companionMaxHop+1e-9 {
 					t.Fatalf("hop %v-%v is %f", prev, hop, d)
 				}
 				prev = hop
@@ -285,22 +285,177 @@ func TestChooseDestinationWithNoFreeNodeTakesTheRoomiest(t *testing.T) {
 	}
 }
 
-func TestChooseDestinationPrefersFarAway(t *testing.T) {
+func TestChooseDestinationMixesTripLengths(t *testing.T) {
 	g := parkGraph
 	rng := mrand.New(mrand.NewPCG(5, 6))
-	from := 0
-	all := 0.0
-	for _, p := range g.nodes[1:] {
-		all += distance(p, g.nodes[from])
+	for _, others := range []int{0, 3} {
+		var short, medium, long int
+		const trials = 6000
+		for range trials {
+			from := rng.IntN(len(g.nodes))
+			var taken []point
+			for range others {
+				taken = append(taken, g.nodes[rng.IntN(len(g.nodes))], g.nodes[rng.IntN(len(g.nodes))])
+			}
+			got := chooseDestination(rng, g, from, taken)
+			if free := clearance(g.nodes[got], taken); free < companionSpacing {
+				t.Fatalf("%d others: chose %v only %f from them", others, g.nodes[got], free)
+			}
+			switch d := distance(g.nodes[got], g.nodes[from]); {
+			case d < companionTripMin:
+				t.Fatalf("%d others: trip of only %f", others, d)
+			case d < companionTripShort:
+				short++
+			case d < companionTripMedium:
+				medium++
+			default:
+				long++
+			}
+		}
+		if short < trials/4 || medium < trials/4 || long < trials/10 || long > trials*3/10 {
+			t.Fatalf("%d others: short %d medium %d long %d of %d", others, short, medium, long, trials)
+		}
 	}
-	all /= float64(len(g.nodes) - 1)
-	picked := 0.0
-	const trials = 4000
-	for range trials {
-		picked += distance(g.nodes[chooseDestination(rng, g, from, nil)], g.nodes[from])
+}
+
+func TestCompanionWalkSpeeds(t *testing.T) {
+	want := map[string]float64{
+		domain.AICompanionGio: 0.031, domain.AICompanionCam: 0.030,
+		domain.AICompanionMay: 0.028, domain.AICompanionMam: 0.027,
+		domain.AICompanionTra: 0.025, domain.AICompanionSuong: 0.024,
 	}
-	if picked /= trials; picked < all*1.3 {
-		t.Fatalf("mean pick %f, mean node %f", picked, all)
+	for _, def := range domain.AICompanions() {
+		if got := companionWalkSpeed(def.ID); got != want[def.ID] {
+			t.Errorf("%s walks at %f, want %f", def.ID, got, want[def.ID])
+		}
+	}
+	if got := companionWalkSpeed("be_nobody"); got != 0.028 {
+		t.Errorf("unknown persona walks at %f", got)
+	}
+}
+
+// Flushing every FlushEvery, the emitted moves are small and add up to the
+// persona's own pace.
+func TestResidentsKeepTheirPace(t *testing.T) {
+	if companionMaxHop < 0.012 || companionMaxHop > 0.014 {
+		t.Fatalf("max hop %f", companionMaxHop)
+	}
+	for _, def := range domain.AICompanions() {
+		h, clock := companionHub(t, wednesdayNoon)
+		enterHall(t, h)
+		h.mu.Lock()
+		place, r := h.halls[companionHall], h.residents[0]
+		r.persona = def
+		path := parkGraph.shortestPath(r.at, chooseDestination(h.rng, parkGraph, r.at, nil))
+		for len(path) < 8 {
+			path = parkGraph.shortestPath(r.at, chooseDestination(h.rng, parkGraph, r.at, nil))
+		}
+		r.goal = path[len(path)-1]
+		r.hops = parkGraph.hopsAlong(path, companionMaxHop)
+		r.hopAt = clock.Now()
+		start, walked := clock.Now(), 0.0
+		for len(r.hops) > 0 {
+			from := point{r.person.X, r.person.Y}
+			if !clock.Now().Before(r.hopAt) {
+				h.hopResidentLocked(place, r, clock.Now())
+			}
+			d := distance(from, point{r.person.X, r.person.Y})
+			if d > companionMaxHop {
+				t.Fatalf("%s hopped %f", def.ID, d)
+			}
+			walked += d
+			clock.Advance(FlushEvery)
+		}
+		pace := walked / r.hopAt.Sub(start).Seconds()
+		if want := companionWalkSpeed(def.ID); math.Abs(pace-want) > want*0.02 {
+			t.Errorf("%s paced %f, want %f", def.ID, pace, want)
+		}
+		h.mu.Unlock()
+	}
+}
+
+func TestResidentResumesFromWhereItPaused(t *testing.T) {
+	const stall = 20 * time.Second
+	type scene struct {
+		h     *Hub
+		clock *fakeClock
+		may   string
+		send  func([]byte)
+	}
+	for name, pause := range map[string]func(scene){
+		"wave and reply": func(s scene) { s.send(emoteRaw(OpWave, s.may)) },
+		"greets in passing": func(s scene) {
+			s.h.mu.Lock()
+			defer s.h.mu.Unlock()
+			r, other := s.h.residents[0], s.h.residents[1]
+			s.h.gestureByCompanionLocked(s.h.halls[companionHall], r, OpWave, other.person.ID, other.person.X, "", s.clock.Now())
+		},
+		"short stall": func(s scene) { s.clock.Advance(time.Second) },
+		"long stall":  func(s scene) { s.clock.Advance(stall) },
+		"empty hall": func(s scene) {
+			s.send(mustRaw(map[string]any{"v": 1, "channel": "lobby", "op": "leave"}))
+			s.clock.Advance(stall)
+			s.h.Flush()
+			s.send(joinRaw("Ban", nil))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, clock := companionHub(t, wednesdayNoon)
+			peer, user, hello := enterHall(t, h)
+			bot := func() companion {
+				h.mu.Lock()
+				defer h.mu.Unlock()
+				return *h.residents[0]
+			}
+			step := func() {
+				clock.Advance(FlushEvery)
+				h.Flush()
+				peer.drain()
+			}
+			for len(bot().hops) < 10 {
+				step()
+			}
+			before := bot()
+			at := point{before.person.X, before.person.Y}
+			pause(scene{
+				h: h, clock: clock,
+				may:  botByPersona(t, hello.People, domain.AICompanionMay).ID,
+				send: func(raw []byte) { h.Handle(peer, user, raw) },
+			})
+
+			// The next moves follow the queued waypoints one at a time, and never
+			// get ahead of the walking pace to make up the lost time.
+			var first time.Time
+			walked, speed := 0.0, companionWalkSpeed(domain.AICompanionMay)
+			for i, next := 0, 0; next < 8; i++ {
+				if i > 200 {
+					t.Fatalf("did not walk on: %+v", bot().person)
+				}
+				step()
+				got := bot()
+				to := point{got.person.X, got.person.Y}
+				if to == at {
+					continue
+				}
+				if to != before.hops[next] {
+					t.Fatalf("move %d went to %v, want %v", next, to, before.hops[next])
+				}
+				d := distance(at, to)
+				if d > companionMaxHop {
+					t.Fatalf("move %d jumped %f", next, d)
+				}
+				if next == 0 {
+					first = clock.Now()
+				}
+				due := time.Duration(walked / speed * float64(time.Second))
+				if took := clock.Now().Sub(first); took < due-time.Microsecond {
+					t.Fatalf("move %d after %s, pace allows it after %s", next, took, due)
+				}
+				walked += d
+				at = to
+				next++
+			}
+		})
 	}
 }
 
@@ -343,7 +498,7 @@ func TestResidentsRoamTheWholePark(t *testing.T) {
 				}
 				from, to := point{was.X, was.Y}, point{p.X, p.Y}
 				if from != to {
-					if d := distance(from, to); d > companionMaxHop+0.0002 {
+					if d := distance(from, to); d > companionMaxHop+1e-9 {
 						t.Fatalf("seed %d: %s jumped %f", seed, p.Persona, d)
 					}
 					mask.checkSegment(t, from, to)
