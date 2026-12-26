@@ -48,6 +48,32 @@ type CompanionGiftGate interface {
 	ClaimCompanionGift(userID uuid.UUID, now time.Time) (CompanionGift, error)
 }
 
+// CompanionFriendship is the answer to one friendship greeting.
+type CompanionFriendship struct {
+	// Counted is true only for the first greeting of that persona today.
+	Counted        bool
+	PointsAdded    int
+	Points         int
+	Level          int
+	LeveledUp      bool
+	MilestoneCoins int64
+	Balance        int64
+	// Day is the Asia/Ho_Chi_Minh date, "2006-01-02".
+	Day string
+}
+
+// CompanionFriendGate counts a greeting toward friendship. It must be
+// idempotent per account, persona, and Vietnam day, must not log the account
+// id, and is called without the hub lock.
+type CompanionFriendGate interface {
+	GreetCompanion(userID uuid.UUID, persona string, now time.Time) (CompanionFriendship, error)
+}
+
+type friendGreet struct {
+	userID  uuid.UUID
+	persona string
+}
+
 // RoomBuddyLookup returns the persona id of a room's AI buddy, or "" when the
 // room has none. It is called without the hub lock.
 type RoomBuddyLookup func(ctx context.Context, code string) (string, error)
@@ -127,6 +153,16 @@ func (h *Hub) SetCompanionGifts(g CompanionGiftGate) {
 	}
 	h.mu.Lock()
 	h.gifts = g
+	h.mu.Unlock()
+}
+
+// SetCompanionFriends lets a greeting to a companion grow friendship.
+func (h *Hub) SetCompanionFriends(g CompanionFriendGate) {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	h.friends = g
 	h.mu.Unlock()
 }
 
@@ -597,9 +633,62 @@ func (h *Hub) lobbyGestureLocked(c *connState, msg clientMsg) Outcome {
 		return out
 	}
 	if bot := h.companionNearLocked(c.session, msg.Target); bot != nil {
+		from, persona := bot.person.ID, bot.persona
 		h.claimGiftUnlocking(c.userID, bot, &out)
+		h.greetFriendUnlocking(c.userID, from, persona, &out)
 	}
 	return out
+}
+
+// greetFriendUnlocking asks the gate once per account and persona per Vietnam
+// day. A failed call is forgotten so the next gesture tries again.
+func (h *Hub) greetFriendUnlocking(userID uuid.UUID, from string, persona domain.AICompanion, out *Outcome) {
+	gate := h.friends
+	if gate == nil {
+		return
+	}
+	now := h.clock.Now()
+	day := streaktime.DateOf(now).Format("2006-01-02")
+	if h.friendDay != day {
+		h.friendDay = day
+		h.friendSeen = map[friendGreet]struct{}{}
+	}
+	key := friendGreet{userID: userID, persona: persona.ID}
+	if _, seen := h.friendSeen[key]; seen {
+		return
+	}
+	h.friendSeen[key] = struct{}{}
+
+	h.mu.Unlock()
+	got, err := gate.GreetCompanion(userID, persona.ID, now)
+	h.mu.Lock()
+
+	if err != nil {
+		if h.friendDay == day {
+			delete(h.friendSeen, key)
+		}
+		slog.Warn("lobby: companion friendship unavailable")
+		return
+	}
+	if !got.Counted || (got.PointsAdded == 0 && !got.LeveledUp) {
+		return
+	}
+	out.Self = append(out.Self, h.track(mustJSON(struct {
+		V              int    `json:"v"`
+		Channel        string `json:"channel"`
+		Op             string `json:"op"`
+		From           string `json:"from"`
+		Name           string `json:"name"`
+		Persona        string `json:"persona"`
+		PointsAdded    int    `json:"points_added"`
+		Points         int    `json:"points"`
+		Level          int    `json:"level"`
+		LeveledUp      bool   `json:"leveled_up"`
+		MilestoneCoins int64  `json:"milestone_coins_awarded"`
+		Balance        int64  `json:"balance"`
+		Day            string `json:"vn_date"`
+	}{ProtocolVersion, ChannelLobby, OpAIFriendship, from, persona.Name, persona.ID,
+		got.PointsAdded, got.Points, got.Level, got.LeveledUp, got.MilestoneCoins, got.Balance, got.Day})))
 }
 
 // claimGiftUnlocking asks the gate once per account per Vietnam day. A failed

@@ -162,6 +162,9 @@ const (
 
 	// OpAIGift tells one person, privately, that today's companion xu was paid.
 	OpAIGift = "ai_gift"
+	// OpAIFriendship tells one person, privately, that greeting a companion
+	// grew their friendship.
+	OpAIFriendship = "ai_friendship"
 )
 
 // Error codes on op "error".
