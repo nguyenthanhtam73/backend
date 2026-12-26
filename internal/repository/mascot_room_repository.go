@@ -23,6 +23,8 @@ var (
 	ErrMascotRoomNotMember = errors.New("mascot room not a member")
 	ErrMascotRoomBadCode   = errors.New("mascot room bad code")
 	ErrMascotRoomEnded     = errors.New("this room has ended")
+	// ErrMascotRoomAlreadyMember is returned by InviteRoom only.
+	ErrMascotRoomAlreadyMember = errors.New("mascot room already a member")
 )
 
 // MascotRoomView is a room the caller is allowed to see.
@@ -307,6 +309,62 @@ func (r *MascotRoomRepository) Join(ctx context.Context, userID uuid.UUID, rawCo
 		return zero, err
 	}
 	return view, nil
+}
+
+// InviteRoom returns the code of the room inviter can invite target into.
+// It reads only. Join still decides whether the invite can be taken.
+//
+// The inviter is checked first: ErrMascotRoomNotMember with no room at all,
+// ErrMascotRoomEnded when every room they belong to is over, and
+// ErrMascotRoomFull. A target already in that room is
+// ErrMascotRoomAlreadyMember, and one in any other active room is
+// AlreadyInRoomError. An inviter in several active rooms uses the one that
+// ends last.
+func (r *MascotRoomRepository) InviteRoom(ctx context.Context, inviter, target uuid.UUID) (string, error) {
+	if inviter == uuid.Nil || target == uuid.Nil {
+		return "", fmt.Errorf("user required")
+	}
+	db, err := r.dbOrErr()
+	if err != nil {
+		return "", err
+	}
+	db = db.WithContext(ctx)
+	now := time.Now().UTC()
+	rooms, err := activeRoomsFor(db, inviter, now)
+	if err != nil {
+		return "", err
+	}
+	if len(rooms) == 0 {
+		var n int64
+		if err := db.Model(&domain.MascotRoomMember{}).Where("user_id = ?", inviter).Count(&n).Error; err != nil {
+			return "", err
+		}
+		if n > 0 {
+			return "", ErrMascotRoomEnded
+		}
+		return "", ErrMascotRoomNotMember
+	}
+	room := rooms[0]
+	n, _, err := memberState(db, room.Code, uuid.Nil)
+	if err != nil {
+		return "", err
+	}
+	if n >= roomCap(room) {
+		return "", ErrMascotRoomFull
+	}
+	theirs, err := activeRoomsFor(db, target, now)
+	if err != nil {
+		return "", err
+	}
+	for _, other := range theirs {
+		if other.Code == room.Code {
+			return "", ErrMascotRoomAlreadyMember
+		}
+	}
+	if len(theirs) > 0 {
+		return "", &AlreadyInRoomError{Code: theirs[0].Code, EndsAt: theirs[0].EndsAt, Count: len(theirs)}
+	}
+	return room.Code, nil
 }
 
 // Leave removes userID only. The room creator cannot remove anyone else.

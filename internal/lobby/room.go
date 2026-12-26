@@ -9,18 +9,37 @@ import (
 	"github.com/google/uuid"
 )
 
-// RoomGate reports whether an account may enter a live invite room.
-// Enter must not log the account id. It is called without the hub lock.
+// RoomGate reports whether an account may enter a live invite room, and
+// applies the membership rules behind lobby invites. No method may log an
+// account id. All are called without the hub lock.
 type RoomGate interface {
 	Enter(userID uuid.UUID, code string) error
+
+	// InviteRoom returns the code of inviter's active room when target can be
+	// invited into it. It does not change membership. It returns
+	// ErrNoActiveRoom, ErrRoomEnded, or ErrRoomFull for the inviter's side,
+	// and ErrTargetInRoom or ErrTargetInSameRoom for the target's side. The
+	// inviter is checked first.
+	InviteRoom(inviter, target uuid.UUID) (string, error)
+
+	// AcceptInvite joins target to code through the normal room join. It
+	// returns ErrNotRoomMember when inviter has left that room, and
+	// ErrRoomNotFound, ErrRoomEnded, ErrRoomFull, or ErrAlreadyInRoom when
+	// the join is refused.
+	AcceptInvite(inviter, target uuid.UUID, code string) error
 }
 
-// ErrRoomNotFound, ErrRoomEnded, and ErrNotRoomMember are the membership
-// answers a RoomGate returns. Any other error is treated as a temporary failure.
+// These are the membership answers a RoomGate returns. Any other error is
+// treated as a temporary failure.
 var (
-	ErrRoomNotFound  = errors.New("room not found")
-	ErrRoomEnded     = errors.New("room ended")
-	ErrNotRoomMember = errors.New("not a room member")
+	ErrRoomNotFound     = errors.New("room not found")
+	ErrRoomEnded        = errors.New("room ended")
+	ErrNotRoomMember    = errors.New("not a room member")
+	ErrRoomFull         = errors.New("room full")
+	ErrNoActiveRoom     = errors.New("no active room")
+	ErrAlreadyInRoom    = errors.New("already in another room")
+	ErrTargetInRoom     = errors.New("target in another room")
+	ErrTargetInSameRoom = errors.New("target already in this room")
 )
 
 func (s *session) wireChannel() string {
