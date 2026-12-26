@@ -150,6 +150,7 @@ type AIMilestone struct {
 type AICompanionState struct {
 	Persona         string        `json:"persona"`
 	Name            string        `json:"name"`
+	Gender          string        `json:"gender"`
 	Look            AILook        `json:"look"`
 	Level           int           `json:"level"`
 	Points          int           `json:"points"`
@@ -169,6 +170,7 @@ type AIRoomVisitorView struct {
 	Day          string `json:"day"`
 	Persona      string `json:"persona"`
 	Name         string `json:"name"`
+	Gender       string `json:"gender"`
 	Look         AILook `json:"look"`
 	Level        int    `json:"level"`
 	Greeting     string `json:"greeting"`
@@ -180,6 +182,7 @@ type AIRoomGreetResponse struct {
 	Day            string       `json:"day"`
 	Persona        string       `json:"persona"`
 	Name           string       `json:"name"`
+	Gender         string       `json:"gender"`
 	AlreadyGreeted bool         `json:"already_greeted"`
 	ReplyMessage   string       `json:"reply_message"`
 	CoinsAwarded   int64        `json:"coins_awarded"`

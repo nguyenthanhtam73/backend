@@ -129,6 +129,8 @@ type AILostItem struct {
 	ID   string
 	Name string
 	hint string
+	// femaleOnly items are never dropped by a male companion.
+	femaleOnly bool
 }
 
 // HintFor is the cute hint for this item.
@@ -138,11 +140,11 @@ func (it AILostItem) HintFor(owner AICompanion, area string) string {
 
 var aiLostItems = []AILostItem{
 	{ID: "sunscreen_tube", Name: "Tuýp kem chống nắng", hint: "{name} để quên tuýp kem chống nắng đâu đó {area}. Nắng lên là cần ngay á!"},
-	{ID: "pink_headband", Name: "Băng đô hồng", hint: "Băng đô hồng của {name} bay đâu mất rồi, hình như {area} đó."},
+	{ID: "pink_headband", Name: "Băng đô hồng", hint: "Băng đô hồng của {name} bay đâu mất rồi, hình như {area} đó.", femaleOnly: true},
 	{ID: "pocket_mirror", Name: "Gương cầm tay", hint: "{name} soi gương xong quên cất. Bạn ngó thử {area} nha!"},
 	{ID: "facial_mist", Name: "Chai xịt khoáng", hint: "Chai xịt khoáng của {name} lăn đâu rồi, tìm giúp {area} nha."},
 	{ID: "lip_balm", Name: "Son dưỡng môi", hint: "Son dưỡng của {name} rơi mất tiêu, chắc là {area} thôi."},
-	{ID: "hair_clip", Name: "Kẹp tóc hoa", hint: "{name} làm rớt kẹp tóc hoa lúc dạo chơi {area} rồi nè."},
+	{ID: "hair_clip", Name: "Kẹp tóc hoa", hint: "{name} làm rớt kẹp tóc hoa lúc dạo chơi {area} rồi nè.", femaleOnly: true},
 }
 
 // ShortName is how a persona speaks of itself: "Mây" for "Bé Mây".
@@ -416,6 +418,106 @@ var aiVoices = map[string]aiVoice{
 			"Xoa thật khẽ thôi, da mỏng lắm đó.",
 			"Sắp xong rồi... đừng quên viền mặt nè.",
 			"Xả sạch và thấm nhẹ nha. Bạn làm được rồi!",
+		},
+	},
+	AICompanionGio: {
+		stories: []string{
+			"Gió chạy bộ xong là rửa mặt liền, mồ hôi để lâu khó chịu lắm.",
+			"Hôm nay đá banh ngoài nắng, may mà Gió thoa chống nắng loại mỏng từ trước.",
+			"Gió chỉ làm hai bước thôi: rửa mặt với dưỡng ẩm, sáng thì thêm chống nắng.",
+			"Tập gym về Gió lỡ quệt mặt bằng tay áo, lần sau nhớ mang khăn sạch.",
+			"Gió mới giặt khăn tập, phơi nắng thơm phức luôn.",
+			"Đội nón bảo hiểm cả buổi, trán hơi bí, Gió về rửa nhẹ cho thoáng.",
+			"Kem chống nắng Gió chọn loại thấm nhanh, không nhờn, chạy nhảy thoải mái.",
+			"Bơi xong Gió tắm tráng kỹ rồi dưỡng ẩm, da đỡ khô hẳn.",
+			"Gió từng nghĩ rửa thật mạnh mới sạch, giờ biết nhẹ tay là đủ rồi.",
+			"Trưa nắng gắt, Gió kéo mũ áo khoác rồi mới ra sân.",
+			"Hôm nay Gió uống đầy một bình nước lúc tập, người khỏe mà da cũng đỡ khô.",
+			"Chơi cầu lông xong, Gió rửa mặt nước mát, tỉnh cả người!",
+		},
+		greetings: []string{
+			"Ê, Gió ghé phòng bạn nè, nay vận động chưa?",
+			"Chào bạn nha! Gió vừa chạy một vòng công viên qua đây.",
+			"Gió qua chơi chút rồi đi tập tiếp nè.",
+			"Hôm nay nắng đó, bạn nhớ thoa chống nắng nha.",
+			"Nghỉ tay chút đi, ra vươn vai với Gió cái nào.",
+			"Gió mang năng lượng sân tập tới cho bạn đây!",
+			"Bạn uống nước chưa? Gió hỏi vậy thôi chứ Gió khát rồi.",
+		},
+		visitReply: []string{
+			"Chào bạn nha, đập tay cái nào!",
+			"Ok bạn, bữa nào chạy bộ chung nha.",
+			"Gió vui ghê, mai ghé nữa đó.",
+			"Cảm ơn nha, nghe chào là có thêm sức liền.",
+			"Hay quá, bạn cũng nhớ rửa mặt sau khi tập đó.",
+		},
+		thanks: []string{
+			"Trời, {item} của Gió! Cảm ơn bạn nha.",
+			"Chắc rớt lúc Gió chạy, may mà bạn nhặt được {item}.",
+			"Bạn xịn ghê, Gió đang lục tung túi tập tìm {item} đó.",
+			"Cảm ơn bạn đã đem {item} về, Gió nợ bạn một chai nước.",
+		},
+		washDone: []string{
+			"Xong! Mát mặt ghê, giống vừa tắm sau trận banh.",
+			"Ngon lành, một phút mà sạch bong.",
+			"Bạn làm chuẩn luôn, giờ thoa chút dưỡng ẩm nha.",
+			"Đỉnh đó, mai tập xong mình rửa tiếp!",
+		},
+		washCoaches: [4]string{
+			"Vô hiệp một! Làm ướt mặt bằng nước mát nha.",
+			"Xoa nhẹ thôi, không cần dùng sức như tập tạ đâu.",
+			"Chú ý trán, mũi với quai nón, chỗ đó hay đọng mồ hôi.",
+			"Về đích! Xả sạch rồi thấm khô nha.",
+		},
+	},
+	AICompanionMam: {
+		stories: []string{
+			"Tối qua Mầm thức học khuya, nay tranh thủ rửa mặt nhẹ rồi dưỡng ẩm cho đỡ khô.",
+			"Mầm ngồi máy tính lâu quá, nhắc mình chớp mắt và uống nước.",
+			"Mầm chỉ dùng vài món thôi, đều đặn là được.",
+			"Gõ code đến khuya, Mầm vẫn ráng rửa mặt trước khi lăn ra ngủ.",
+			"Hôm nay da hơi rát, Mầm cho da nghỉ, chỉ rửa dịu và dưỡng ẩm.",
+			"Mầm để chai nước ngay bàn học, uống từng chút một.",
+			"Mầm thay vỏ gối mới, tối nay chắc ngủ ngon lắm.",
+			"Trời âm u Mầm định bỏ chống nắng, rồi lại thoa cho chắc.",
+			"Mầm hay chống tay lên má lúc đọc bài, đang tập bỏ.",
+			"Sáng ngủ dậy, Mầm rửa nước mát cho tỉnh rồi thoa dưỡng mỏng.",
+			"Cuối tuần Mầm ở nhà tưới cây, chăm da cũng chậm rãi như chăm cây vậy.",
+			"Mầm hứa với mình tối nay tắt máy sớm một chút.",
+		},
+		greetings: []string{
+			"Mầm ghé chơi nè, bạn đang làm gì đó?",
+			"Chào bạn, Mầm nghỉ giải lao xíu rồi qua đây.",
+			"Mầm qua ngồi chơi, không làm ồn đâu nha.",
+			"Thức khuya thì nhớ rửa mặt rồi hãy ngủ nha bạn.",
+			"Nhìn màn hình lâu chưa? Nghỉ mắt chút với Mầm nè.",
+			"Phòng bạn chill ghê, Mầm thích.",
+			"Mầm mang theo một ly nước ấm cho bạn nè.",
+		},
+		visitReply: []string{
+			"Chào bạn nha, Mầm vui lắm.",
+			"Cảm ơn bạn, nghe chào xong hết buồn ngủ.",
+			"Ừm, mai Mầm lại ghé.",
+			"Bạn cũng ngủ sớm nha, da sẽ cảm ơn bạn đó.",
+			"Vui ghê, giờ Mầm quay lại làm tiếp đây.",
+		},
+		thanks: []string{
+			"Ơ, {item} của Mầm nè. Cảm ơn bạn nha.",
+			"Mầm để quên {item} mà không nhớ ở đâu, may có bạn.",
+			"Bạn tinh mắt ghê, Mầm cảm ơn vì {item} nha.",
+			"Có lại {item} rồi, Mầm yên tâm học tiếp.",
+		},
+		washDone: []string{
+			"Xong rồi, da êm hẳn.",
+			"Nhẹ nhàng vậy thôi mà dễ chịu ghê.",
+			"Bạn làm tốt lắm, giờ thêm chút dưỡng ẩm nha.",
+			"Một phút nghỉ mắt luôn, Mầm thích.",
+		},
+		washCoaches: [4]string{
+			"Tạm gác máy nha, làm ướt mặt bằng nước mát trước.",
+			"Xoa nhẹ vòng tròn thôi, thư giãn luôn.",
+			"Đừng quên hai bên mũi và đường chân tóc nè.",
+			"Xả sạch, thấm nhẹ. Xong, nhớ dưỡng ẩm nha.",
 		},
 	},
 }

@@ -23,6 +23,7 @@ type RoomAIBuddy struct {
 	Kind      string `json:"kind"`
 	IsBot     bool   `json:"is_bot"`
 	Persona   string `json:"persona"`
+	Gender    string `json:"gender"`
 	Outfit    string `json:"outfit"`
 	Hair      string `json:"hair"`
 	Accessory string `json:"accessory"`
