@@ -12,11 +12,18 @@ import (
 )
 
 func creditCoins(tx *gorm.DB, userID uuid.UUID, amount int64, key, reason string, now time.Time) (int64, error) {
+	balance, _, err := creditCoinsOnce(tx, userID, amount, key, reason, now)
+	return balance, err
+}
+
+// creditCoinsOnce also reports whether this call paid. A repeated key pays
+// nothing and returns false.
+func creditCoinsOnce(tx *gorm.DB, userID uuid.UUID, amount int64, key, reason string, now time.Time) (int64, bool, error) {
 	if tx == nil || userID == uuid.Nil {
-		return 0, fmt.Errorf("coin credit requires a user")
+		return 0, false, fmt.Errorf("coin credit requires a user")
 	}
 	if amount <= 0 || key == "" {
-		return 0, fmt.Errorf("coin credit requires a positive amount")
+		return 0, false, fmt.Errorf("coin credit requires a positive amount")
 	}
 	row := domain.UserCoinLedger{
 		ID:        key,
@@ -31,9 +38,10 @@ func creditCoins(tx *gorm.DB, userID uuid.UUID, amount int64, key, reason string
 		DoNothing: true,
 	}).Create(&row)
 	if res.Error != nil {
-		return 0, res.Error
+		return 0, false, res.Error
 	}
-	if res.RowsAffected > 0 {
+	paid := res.RowsAffected > 0
+	if paid {
 		wallet := domain.UserCoinWallet{
 			UserID: userID, Balance: amount, EarnedBalance: amount, UpdatedAt: now.UTC(),
 		}
@@ -46,10 +54,11 @@ func creditCoins(tx *gorm.DB, userID uuid.UUID, amount int64, key, reason string
 			}),
 		}).Create(&wallet).Error
 		if err != nil {
-			return 0, err
+			return 0, false, err
 		}
 	}
-	return coinBalance(tx, userID)
+	balance, err := coinBalance(tx, userID)
+	return balance, paid, err
 }
 
 // debitCoins spends earned xu only. Gift boxes, mystery pieces, and random

@@ -253,7 +253,7 @@ func Router(app *fiber.App, cfg *config.Config, db *gorm.DB, tok *token.Service,
 		// outside this process.
 		var questSvc *roomquest.Service
 		if tok != nil {
-			lobbyHub := lobby.NewHub(lobby.Config{})
+			lobbyHub := lobby.NewHub(lobby.Config{Companions: true})
 			lobbyHub.Start()
 			app.Hooks().OnShutdown(func() error {
 				lobbyHub.Stop()
@@ -265,6 +265,8 @@ func Router(app *fiber.App, cfg *config.Config, db *gorm.DB, tok *token.Service,
 			lobbyHub.SetRoomGate(newMascotRoomGate(roomRepo))
 			lobbyHub.SetRoomCare(roomRepo.SaveNickname, care.Refresh)
 			lobbyHub.SetMateLookup(mascotLobbyMateLookup(roomRepo))
+			lobbyHub.SetRoomBuddyLookup(roomRepo.AIBuddy)
+			lobbyHub.SetCompanionGifts(companionGiftGate{repo: repository.NewCompanionGiftRepository(db)})
 			questSvc = roomquest.NewService(repository.NewRoomQuestRepository(db), lobbyHub)
 			roomH := NewMascotRoomHandler(roomRepo, cfg, lobbyHub, care)
 			roomH.AttachQuest(questSvc)

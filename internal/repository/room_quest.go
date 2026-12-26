@@ -309,7 +309,7 @@ func loadSharedRoom(tx *gorm.DB, userID uuid.UUID, rawCode string, now time.Time
 		}
 	}
 	var rows []domain.MascotRoomMember
-	if err := tx.Where("room_code = ?", code).Order("joined_at ASC, user_id ASC").Find(&rows).Error; err != nil {
+	if err := realMembers(tx).Where("room_code = ?", code).Order("joined_at ASC, user_id ASC").Find(&rows).Error; err != nil {
 		return zero, err
 	}
 	callerIn := false
