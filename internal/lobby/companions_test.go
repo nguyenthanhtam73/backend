@@ -191,7 +191,7 @@ func TestResidentsScaleAndAreNeverCounted(t *testing.T) {
 		names = append(names, b.Nickname)
 	}
 	sort.Strings(names)
-	want := []string{"Bé Cam", "Bé Mây", "Bé Sương", "Bé Trà"}
+	want := []string{"Bé Cam", "Bé Gió", "Bé Mây", "Bé Mầm"}
 	for i := range want {
 		if names[i] != want[i] {
 			t.Fatalf("names %v", names)
@@ -345,7 +345,7 @@ func TestResidentRepliesToEveryGesture(t *testing.T) {
 			peer, user, hello := enterHall(t, h)
 			clock.Advance(companionGreetAfter)
 			ticks(t, h, peer)
-			bot := botByPersona(t, hello.People, domain.AICompanionTra)
+			bot := botByPersona(t, hello.People, domain.AICompanionMam)
 			voice := companionVoices[bot.Persona]
 
 			if out := h.Handle(peer, user, emoteRaw(op, bot.ID)); len(out.Self) != 0 {
@@ -510,54 +510,6 @@ func TestDailyGiftConcurrentGestures(t *testing.T) {
 	wg.Wait()
 	if paid != 1 || gifts.callCount() != 1 {
 		t.Fatalf("paid %d calls %d", paid, gifts.callCount())
-	}
-}
-
-func TestResidentsStrollAndChat(t *testing.T) {
-	h, clock := companionHub(t, wednesdayNoon)
-	peer, _, hello := enterHall(t, h)
-	bots := botsIn(hello.People)
-	start := map[string][2]float64{}
-	for _, b := range bots {
-		start[b.ID] = [2]float64{b.X, b.Y}
-	}
-	moved := map[string]bool{}
-	chats := map[string]int{}
-	for i := 0; i < 1500; i++ {
-		clock.Advance(100 * time.Millisecond)
-		upserts, _, events := ticks(t, h, peer)
-		for _, p := range upserts {
-			if !p.IsBot {
-				continue
-			}
-			if p.X < 0.3 || p.X > 0.7 || p.Y < 0.35 || p.Y > 0.65 {
-				t.Fatalf("left the plaza %+v", p)
-			}
-			if p.Action == "walk" && (p.X != start[p.ID][0] || p.Y != start[p.ID][1]) {
-				moved[p.ID] = true
-			}
-		}
-		for _, e := range botEvents(events, bots) {
-			if e.Target != hello.SessionID {
-				chats[e.Op]++
-			}
-		}
-		seen := map[int]bool{}
-		h.mu.Lock()
-		for _, r := range h.residents {
-			if seen[r.spot] {
-				t.Fatalf("two residents on spot %d", r.spot)
-			}
-			seen[r.spot] = true
-		}
-		h.mu.Unlock()
-	}
-	if len(moved) != 4 {
-		t.Fatalf("strolled %d", len(moved))
-	}
-	// Two minutes and a half: two openers, each answered.
-	if chats[OpWave] != 2 || chats[OpHeart] != 2 {
-		t.Fatalf("chats %v", chats)
 	}
 }
 

@@ -189,6 +189,38 @@ func TestRoomAIBuddyREST(t *testing.T) {
 	}
 }
 
+func TestRoomAIBuddyTakesEveryPersona(t *testing.T) {
+	r := newBuddyRig(t, 1)
+	code := r.store.room(t, r.users[0].ID, 1)
+	path := "/mascot/rooms/" + code + "/ai-buddy"
+	for _, c := range domain.AICompanions() {
+		status, body := r.call(t, 0, http.MethodPost, path, `{"persona":"`+c.ID+`"}`)
+		if status != http.StatusCreated {
+			t.Fatalf("add %s %d %s", c.ID, status, body)
+		}
+		data := roomData(t, body)
+		buddy, _ := data["ai_buddy"].(map[string]any)
+		bots := wireBots(data["members"])
+		if len(bots) != 1 {
+			t.Fatalf("members %s", body)
+		}
+		for _, got := range []map[string]any{bots[0], buddy} {
+			if got["persona"] != c.ID || got["nickname"] != c.Name || got["gender"] != c.Gender {
+				t.Fatalf("%s buddy %#v", c.ID, got)
+			}
+		}
+		conn, hello := r.dial(t, 0, roomFrame(code, "join"))
+		live := wireBots(hello["people"])
+		if len(live) != 1 || live[0]["persona"] != c.ID || live[0]["gender"] != c.Gender {
+			t.Fatalf("%s presence %#v", c.ID, hello)
+		}
+		_ = conn.Close()
+		if status, body = r.call(t, 0, http.MethodDelete, path, ""); status != http.StatusOK {
+			t.Fatalf("delete %s %d %s", c.ID, status, body)
+		}
+	}
+}
+
 func TestRoomAIBuddyYieldsOnRESTJoinAndRoomFull(t *testing.T) {
 	r := newBuddyRig(t, 2)
 	code := r.store.room(t, r.users[0].ID, 7)

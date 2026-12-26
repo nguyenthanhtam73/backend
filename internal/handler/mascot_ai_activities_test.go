@@ -350,14 +350,14 @@ func TestAIWashSessionBelongsToItsOwner(t *testing.T) {
 func TestAICompanionsRoomVisitorAndSummaryHTTP(t *testing.T) {
 	a := newAIApp(t)
 	list := a.get(t, "/companions")["companions"].([]any)
-	if len(list) != 4 {
+	if len(list) != 6 {
 		t.Fatalf("companions %d", len(list))
 	}
 	for i, c := range domain.AICompanions() {
 		got := list[i].(map[string]any)
 		look := c.LookAt(a.now)
 		aiExpect(t, got, map[string]any{
-			"persona": c.ID, "name": c.Name, "level": float64(1), "points": float64(0),
+			"persona": c.ID, "name": c.Name, "gender": c.Gender, "level": float64(1), "points": float64(0),
 			"next_level_points": float64(30), "daily_points": float64(0), "daily_points_cap": float64(30),
 			"today_story": domain.AIDailyStory(c, a.now),
 		})
@@ -379,14 +379,14 @@ func TestAICompanionsRoomVisitorAndSummaryHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	visitor := a.get(t, "/room-visitor")
-	aiExpect(t, visitor, map[string]any{"persona": "be_suong", "name": "Bé Sương", "level": float64(4), "greeted_today": false})
+	aiExpect(t, visitor, map[string]any{"persona": "be_suong", "name": "Bé Sương", "gender": "female", "level": float64(4), "greeted_today": false})
 	if _, ok := visitor["reply_message"]; ok || visitor["greeting"] == "" {
 		t.Fatalf("visitor %#v", visitor)
 	}
 
 	got := a.post(t, "/room-visitor/greet", "")
 	aiExpect(t, got, map[string]any{
-		"persona": "be_suong", "already_greeted": false, "coins_awarded": float64(30), "coin_balance": float64(30),
+		"persona": "be_suong", "gender": "female", "already_greeted": false, "coins_awarded": float64(30), "coin_balance": float64(30),
 	})
 	aiExpect(t, aiField(t, got, "friendship"), map[string]any{
 		"points": float64(283), "points_added": float64(5), "level": float64(5), "leveled_up": true,
@@ -411,8 +411,42 @@ func TestAICompanionsRoomVisitorAndSummaryHTTP(t *testing.T) {
 		"target_seconds": float64(60), "min_seconds": float64(55), "reward_coins": float64(5), "daily_reward_claimed": false,
 	})
 	aiExpect(t, aiField(t, summary, "room_visitor"), map[string]any{"persona": "be_suong", "greeted_today": true})
-	suong := summary["companions"].([]any)[3].(map[string]any)
-	aiExpect(t, suong, map[string]any{"level": float64(5), "next_level_points": nil, "daily_points": float64(5)})
+	suong := summary["companions"].([]any)[5].(map[string]any)
+	aiExpect(t, suong, map[string]any{"persona": "be_suong", "level": float64(5), "next_level_points": nil, "daily_points": float64(5)})
+}
+
+func TestMaleCompanionActivitiesHTTP(t *testing.T) {
+	for _, persona := range []string{domain.AICompanionGio, domain.AICompanionMam} {
+		t.Run(persona, func(t *testing.T) {
+			a := newAIApp(t)
+			c, _ := domain.AICompanionByID(persona)
+
+			start := a.post(t, "/wash-timer/start", `{"persona":"`+persona+`"}`)
+			aiExpect(t, start, map[string]any{"persona": persona, "persona_name": c.Name})
+			if lines := start["coaching_lines"].([]any); len(lines) != 4 {
+				t.Fatalf("coaching %#v", lines)
+			}
+			a.now = a.now.Add(time.Minute)
+			done := a.post(t, "/wash-timer/complete", `{"session_id":"`+start["session_id"].(string)+`"}`)
+			aiExpect(t, done, map[string]any{"persona": persona, "completed": true})
+			if done["reply_message"] == "" {
+				t.Fatalf("no completion line %#v", done)
+			}
+
+			if err := a.db.Model(&domain.UserAIFriendship{}).Where("user_id = ? AND persona = ?", a.user, persona).
+				Update("points", 100).Error; err != nil {
+				t.Fatal(err)
+			}
+			visitor := a.get(t, "/room-visitor")
+			aiExpect(t, visitor, map[string]any{"persona": persona, "name": c.Name, "gender": "male"})
+			aiExpect(t, aiField(t, visitor, "look"), map[string]any{"hair": c.Hair})
+			greet := a.post(t, "/room-visitor/greet", "")
+			aiExpect(t, greet, map[string]any{"persona": persona, "gender": "male", "already_greeted": false})
+			if visitor["greeting"] == "" || greet["reply_message"] == "" {
+				t.Fatalf("silent visit %#v %#v", visitor, greet)
+			}
+		})
+	}
 }
 
 func TestLobbyAIFriendshipOverWebSocket(t *testing.T) {

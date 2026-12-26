@@ -82,7 +82,7 @@ func TestAIDailyLostItemIsStablePerAccountAndDay(t *testing.T) {
 		}
 		items[item.ID], owners[owner.ID], spots[spot] = true, true, true
 	}
-	if len(items) != len(aiLostItems) || len(owners) != 4 || len(spots) != 25 {
+	if len(items) != len(aiLostItems) || len(owners) != len(aiCompanions) || len(spots) != 25 {
 		t.Fatalf("spread items %d owners %d spots %d", len(items), len(owners), len(spots))
 	}
 	for _, item := range aiLostItems {
@@ -90,6 +90,22 @@ func TestAIDailyLostItemIsStablePerAccountAndDay(t *testing.T) {
 		if strings.Contains(hint, "{") || item.Name == "" || len(item.ID) > 32 {
 			t.Fatalf("item %+v hint %q", item, hint)
 		}
+	}
+}
+
+func TestMaleCompanionsNeverLoseWomensItems(t *testing.T) {
+	seen := map[string]bool{}
+	for i := 0; i < 2000; i++ {
+		item, owner, _ := AIDailyLostItem(uuid.New(), vnAt(4, 9), 25)
+		if owner.Gender == MascotGenderMale {
+			if item.femaleOnly {
+				t.Fatalf("%s lost a %s", owner.ID, item.ID)
+			}
+			seen[owner.ID] = true
+		}
+	}
+	if !seen[AICompanionGio] || !seen[AICompanionMam] {
+		t.Fatalf("male owners %v", seen)
 	}
 }
 
@@ -168,7 +184,7 @@ func TestAIRoomVisitorPrefersTheBestFriend(t *testing.T) {
 	for i := 0; i < 200; i++ {
 		fresh[AIRoomVisitorFor(uuid.New(), vnAt(1, 9), nil).ID] = true
 	}
-	if len(fresh) != 4 {
+	if len(fresh) != len(aiCompanions) {
 		t.Fatalf("day one visitors %v", fresh)
 	}
 }

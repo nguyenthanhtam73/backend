@@ -136,12 +136,27 @@ func AIQuizByID(id string) (AIQuizQuestion, bool) {
 // park positions for now's day.
 func AIDailyLostItem(userID uuid.UUID, now time.Time, spots int) (item AILostItem, owner AICompanion, spot int) {
 	day := AIActivityDay(now)
-	item = aiLostItems[aiHash(userID, day, "lost-item")%uint64(len(aiLostItems))]
 	owner = aiCompanions[aiHash(userID, day, "lost-owner")%uint64(len(aiCompanions))]
+	items := aiLostItemsFor(owner)
+	item = items[aiHash(userID, day, "lost-item")%uint64(len(items))]
 	if spots > 0 {
 		spot = int(aiHash(userID, day, "lost-spot") % uint64(spots))
 	}
 	return item, owner, spot
+}
+
+// aiLostItemsFor is the part of the list owner could have dropped.
+func aiLostItemsFor(owner AICompanion) []AILostItem {
+	if owner.Gender != MascotGenderMale {
+		return aiLostItems
+	}
+	out := make([]AILostItem, 0, len(aiLostItems))
+	for _, it := range aiLostItems {
+		if !it.femaleOnly {
+			out = append(out, it)
+		}
+	}
+	return out
 }
 
 // AILostItemByID finds an item of the curated list.
