@@ -7,6 +7,10 @@
 // display name, level, or point total on the wire. Room hello and presence
 // add care_streak, the consecutive full-routine day count.
 //
+// AI companions (is_bot, kind "ai") are scripted Bé Da the server adds to
+// Hall 1 and to a room that has a buddy. They are never counted in counts,
+// count, or any cap.
+//
 // A lobby session may invite another session in the same hall into its own
 // shared tree room. The invite frames name people by session id and by the
 // public Person fields. The room code is sent only to the invitee, and only
@@ -155,6 +159,9 @@ const (
 	OpInviteJoined   = "invite_joined"
 	OpInviteAccepted = "invite_accepted"
 	OpInviteDeclined = "invite_declined"
+
+	// OpAIGift tells one person, privately, that today's companion xu was paid.
+	OpAIGift = "ai_gift"
 )
 
 // Error codes on op "error".
@@ -183,6 +190,9 @@ const (
 	CodeInviteCooldown    = "invite_cooldown"
 	CodeInviteRateLimited = "invite_rate_limited"
 	CodeInviteExpired     = "invite_expired"
+
+	// CodeCannotInviteBot refuses a room invite aimed at an AI companion.
+	CodeCannotInviteBot = "cannot_invite_bot"
 )
 
 // Channels. "room" is an 8-person invite room. With no RoomGate the hub
@@ -208,6 +218,10 @@ type Person struct {
 	Y      float64 `json:"y"`
 	Facing string  `json:"facing"`
 	Action string  `json:"action"`
+	// IsBot, Kind ("ai"), and Persona are set on AI companions only.
+	IsBot   bool   `json:"is_bot,omitempty"`
+	Kind    string `json:"kind,omitempty"`
+	Persona string `json:"persona,omitempty"`
 }
 
 // Count is one Sảnh occupancy line, e.g. label "Sảnh 1 · 12/28".
@@ -230,8 +244,9 @@ type Rooms struct {
 
 // Event is one thing that happened since the previous tick.
 // join and leave use id. wave, heart, cheer, poke, and compliment use from
-// and target. nudge adds message, the server-chosen sentence. Presence
-// frames still omit email, photo, level, and points.
+// and target. message is a server-chosen sentence: the nudge text, or an AI
+// companion's speech bubble. Presence frames still omit email, photo, level,
+// and points.
 type Event struct {
 	Op      string `json:"op"`
 	ID      string `json:"id,omitempty"`

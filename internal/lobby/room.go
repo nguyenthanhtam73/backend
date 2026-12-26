@@ -144,6 +144,11 @@ func (h *Hub) dispatchRoomLocked(c *connState, peer Peer, userID uuid.UUID, msg 
 	h.mu.Unlock()
 	gateErr := gate.Enter(userID, code)
 	h.mu.Lock()
+	if gateErr == nil {
+		if gen, persona, ok := h.lookupBuddyUnlocking(code); ok {
+			h.applyBuddyLocked(code, gen, persona)
+		}
+	}
 	c = h.byPeer[peer]
 	if c == nil {
 		return Outcome{}
@@ -194,7 +199,7 @@ func (h *Hub) gestureLocked(c *connState, msg clientMsg) Outcome {
 			return h.err(ChannelRoom, CodeUnknownTarget)
 		}
 		other := h.byID[msg.Target]
-		if other == nil || !samePlace(other, c.session) {
+		if h.companionNearLocked(c.session, msg.Target) == nil && (other == nil || !samePlace(other, c.session)) {
 			return h.err(ChannelRoom, CodeUnknownTarget)
 		}
 	}
@@ -511,14 +516,18 @@ func (h *Hub) addToRoomLocked(s *session, code string) {
 	h.byUser[s.userID] = s
 	room.upserts[s.id] = struct{}{}
 	h.pushEvent(room, Event{Op: OpJoin, ID: s.id})
+	h.reconcileBuddyLocked(code)
 }
 
 func (h *Hub) helloRoomLocked(s *session) []byte {
 	people := []roomPerson{}
 	if room := h.rooms[s.roomCode]; room != nil {
-		people = make([]roomPerson, 0, len(room.members))
+		people = make([]roomPerson, 0, len(room.members)+1)
 		for _, m := range room.members {
 			people = append(people, m.roomPerson())
+		}
+		if room.buddy != nil {
+			people = append(people, roomPerson{Person: room.buddy.person})
 		}
 		sort.Slice(people, func(i, j int) bool { return people[i].ID < people[j].ID })
 	}
@@ -531,7 +540,15 @@ func (h *Hub) helloRoomLocked(s *session) []byte {
 		Cap       int          `json:"cap"`
 		Count     int          `json:"count"`
 		People    []roomPerson `json:"people"`
-	}{ProtocolVersion, ChannelRoom, OpHello, s.id, s.roomCode, RoomCap, len(people), people}))
+	}{ProtocolVersion, ChannelRoom, OpHello, s.id, s.roomCode, RoomCap, h.roomSizeLocked(s.roomCode), people}))
+}
+
+// roomSizeLocked counts real live seats. The AI buddy is not one.
+func (h *Hub) roomSizeLocked(code string) int {
+	if room := h.rooms[code]; room != nil {
+		return len(room.members)
+	}
+	return 0
 }
 
 func (h *Hub) collectRoomsLocked() []delivery {
@@ -552,6 +569,8 @@ func (h *Hub) collectRoomsLocked() []delivery {
 		for id := range room.upserts {
 			if m := room.members[id]; m != nil {
 				upserts = append(upserts, m.roomPerson())
+			} else if room.buddy != nil && room.buddy.person.ID == id {
+				upserts = append(upserts, roomPerson{Person: room.buddy.person})
 			}
 		}
 		sort.Slice(upserts, func(a, b int) bool { return upserts[a].ID < upserts[b].ID })
