@@ -1440,7 +1440,9 @@ func validateCreatableTree(db *gorm.DB, key string) error {
 // recordMemberLeave stores one ended stint. A repeat of the same stint
 // does not insert a second row.
 func recordMemberLeave(tx *gorm.DB, member domain.MascotRoomMember, at time.Time) error {
-	if tx == nil || member.UserID == uuid.Nil || member.RoomCode == "" {
+	// An AI buddy has no stint: it never counts toward the tree, and its id is
+	// not an account.
+	if tx == nil || member.UserID == uuid.Nil || member.RoomCode == "" || !domain.RealRoomMember(member.Kind) {
 		return nil
 	}
 	kind := member.Kind

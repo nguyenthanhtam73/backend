@@ -158,6 +158,17 @@ func deleteOwnedMascotRooms(tx *gorm.DB, userID uuid.UUID) error {
 	if err := tx.Where("user_id = ?", userID).Delete(&domain.MascotRoomMember{}).Error; err != nil {
 		return err
 	}
+	for _, left := range mine {
+		var people int64
+		if err := realMembers(tx).Model(&domain.MascotRoomMember{}).Where("room_code = ?", left.RoomCode).Count(&people).Error; err != nil {
+			return err
+		}
+		if people == 0 {
+			if err := deleteAIBuddies(tx, left.RoomCode); err != nil {
+				return err
+			}
+		}
+	}
 	if len(codes) == 0 {
 		return nil
 	}

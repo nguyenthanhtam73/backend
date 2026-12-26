@@ -126,6 +126,9 @@ func AutoMigrate(db *gorm.DB) error {
 	if err := applyShardBuyLedger(db); err != nil {
 		return err
 	}
+	if err := applyMascotRoomAIBuddy(db); err != nil {
+		return err
+	}
 	if err := applyRoutineCareDay(db); err != nil {
 		return err
 	}
