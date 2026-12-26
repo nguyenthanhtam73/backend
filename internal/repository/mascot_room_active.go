@@ -177,7 +177,7 @@ func backfillSingleActiveSeats(db *gorm.DB, now time.Time) error {
 		return err
 	}
 	var members []domain.MascotRoomMember
-	if err := db.Find(&members).Error; err != nil {
+	if err := realMembers(db).Find(&members).Error; err != nil {
 		return err
 	}
 	type hit struct {
@@ -223,7 +223,7 @@ func activeMemberCounts(db *gorm.DB, now time.Time) (map[uuid.UUID]int, error) {
 		return nil, err
 	}
 	var members []domain.MascotRoomMember
-	if err := db.Find(&members).Error; err != nil {
+	if err := realMembers(db).Find(&members).Error; err != nil {
 		return nil, err
 	}
 	per := map[uuid.UUID]int{}
