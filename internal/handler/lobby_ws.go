@@ -296,6 +296,9 @@ func (h *LobbyHandler) Serve(conn *websocket.Conn) {
 			out.Kick.Send(out.KickBody)
 			out.Kick.Close()
 		}
+		if out.Notify != nil {
+			out.Notify.Send(out.NotifyBody)
+		}
 	}
 }
 

@@ -38,11 +38,14 @@ type Config struct {
 
 // Outcome is what Handle wants the socket loop to do after it releases no locks.
 // Self is written to the caller. Kick, when set, is the previous socket for this
-// account: write KickBody, then Close it.
+// account: write KickBody, then Close it. Notify, when set, is one other socket
+// that gets NotifyBody and stays open.
 type Outcome struct {
-	Self     [][]byte
-	Kick     Peer
-	KickBody []byte
+	Self       [][]byte
+	Kick       Peer
+	KickBody   []byte
+	Notify     Peer
+	NotifyBody []byte
 }
 
 // Counters are process-local traffic totals since the hub was created.
@@ -90,6 +93,10 @@ type Hub struct {
 	careFn     func(context.Context, []uuid.UUID) map[uuid.UUID]int
 	gestures   map[uuid.UUID]*gestureBudget
 	lastCounts []Count
+
+	invites        map[string]*invite
+	inviteCooldown map[invitePair]time.Time
+	inviteSent     map[uuid.UUID][]time.Time
 
 	in       atomic.Uint64
 	out      atomic.Uint64
@@ -198,6 +205,10 @@ func NewHub(cfg Config) *Hub {
 		rooms:      map[string]*hall{},
 		mateCache:  map[uuid.UUID]mateCacheEntry{},
 		gestures:   map[uuid.UUID]*gestureBudget{},
+
+		invites:        map[string]*invite{},
+		inviteCooldown: map[invitePair]time.Time{},
+		inviteSent:     map[uuid.UUID][]time.Time{},
 	}
 }
 
@@ -337,6 +348,7 @@ func (h *Hub) Disconnect(peer Peer) {
 		return
 	}
 	id := c.session.id
+	h.dropInvitesLocked(id)
 	c.session.drop = h.clock.AfterFunc(h.grace, func() { h.expire(id) })
 }
 
@@ -406,6 +418,10 @@ func (h *Hub) Handle(peer Peer, userID uuid.UUID, raw []byte) Outcome {
 		return h.hideLocked(c, msg)
 	case OpLeave:
 		return h.leaveLocked(c)
+	case OpInvite:
+		return h.inviteLocked(c, peer, msg)
+	case OpInviteReply:
+		return h.inviteReplyLocked(c, peer, msg)
 	default:
 		return h.err(ChannelLobby, CodeBadMessage)
 	}
@@ -542,6 +558,8 @@ type clientMsg struct {
 	Target    string    `json:"target"`
 	Hide      *[]string `json:"hide"`
 	Code      string    `json:"code"`
+	InviteID  string    `json:"invite_id"`
+	Decision  string    `json:"decision"`
 }
 
 func parseClient(raw []byte) (clientMsg, error) {
@@ -561,6 +579,8 @@ func parseClient(raw []byte) (clientMsg, error) {
 	msg.Facing = trim(msg.Facing)
 	msg.Action = trim(msg.Action)
 	msg.Bubble = trim(msg.Bubble)
+	msg.InviteID = trim(msg.InviteID)
+	msg.Decision = trim(msg.Decision)
 	return msg, nil
 }
 
@@ -922,6 +942,7 @@ func (h *Hub) detachHallLocked(s *session) {
 	if hall == nil {
 		return
 	}
+	h.dropInvitesLocked(s.id)
 	delete(hall.members, s.id)
 	delete(hall.upserts, s.id)
 	hall.left = appendCapped(hall.left, s.id)
@@ -973,6 +994,7 @@ func (h *Hub) removeLocked(s *session, queueLeave, dropPeer bool) {
 		s.drop.Stop()
 		s.drop = nil
 	}
+	h.dropInvitesLocked(s.id)
 	if place := h.placeOf(s); place != nil {
 		delete(place.members, s.id)
 		delete(place.upserts, s.id)
@@ -1383,6 +1405,7 @@ func (h *Hub) collect() []delivery {
 	// trailing empty halls so counts in this tick match what clients should show.
 	h.pruneLocked()
 	h.pruneExpiredMateCacheLocked(h.clock.Now())
+	h.pruneInviteLimitsLocked(h.clock.Now())
 
 	type delta struct {
 		upserts []Person
