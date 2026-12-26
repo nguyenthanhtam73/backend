@@ -9,18 +9,16 @@ import (
 // companionVoice is how one persona behaves. The speech is fixed text; there
 // is no model call.
 type companionVoice struct {
-	replyAfter  time.Duration
-	strollEvery time.Duration
-	spot        int
-	greetings   []string
-	replies     map[string][]string
-	gift        string
+	replyAfter time.Duration
+	greetings  []string
+	replies    map[string][]string
+	gift       string
 }
 
 var companionVoices = map[string]companionVoice{
 	domain.AICompanionMay: {
-		replyAfter: 1200 * time.Millisecond, strollEvery: 9 * time.Second, spot: 1,
-		greetings: []string{"Chào bạn mới ghé sảnh nè!", "Bạn tới rồi, Mây vui ghê!"},
+		replyAfter: 1200 * time.Millisecond,
+		greetings:  []string{"Chào bạn mới ghé sảnh nè!", "Bạn tới rồi, Mây vui ghê!"},
 		replies: map[string][]string{
 			OpWave:       {"Mây vẫy lại nè!", "Hi hi, chào bạn nha!"},
 			OpHeart:      {"Tim của Mây gửi bạn nè!", "Ấm lòng ghê á!"},
@@ -31,8 +29,8 @@ var companionVoices = map[string]companionVoice{
 		gift: "Bé Mây tặng bạn 5 xu nè!",
 	},
 	domain.AICompanionCam: {
-		replyAfter: time.Second, strollEvery: 7 * time.Second, spot: 4,
-		greetings: []string{"Hello bạn! Cam đang dạo nè!", "Vào chơi với Cam đi!"},
+		replyAfter: time.Second,
+		greetings:  []string{"Hello bạn! Cam đang dạo nè!", "Vào chơi với Cam đi!"},
 		replies: map[string][]string{
 			OpWave:       {"Yo! Chào bạn nha!", "Cam vẫy hai tay luôn!"},
 			OpHeart:      {"Tim bay vèo vèo!", "Cam thích lắm á!"},
@@ -43,8 +41,8 @@ var companionVoices = map[string]companionVoice{
 		gift: "Bé Cam tặng bạn 5 xu nè!",
 	},
 	domain.AICompanionTra: {
-		replyAfter: 1600 * time.Millisecond, strollEvery: 12 * time.Second, spot: 7,
-		greetings: []string{"Chào bạn, ngồi nghỉ xíu nha.", "Trà chào bạn nè, nhớ uống nước đó."},
+		replyAfter: 1600 * time.Millisecond,
+		greetings:  []string{"Chào bạn, ngồi nghỉ xíu nha.", "Trà chào bạn nè, nhớ uống nước đó."},
 		replies: map[string][]string{
 			OpWave:       {"Chào bạn nha, thong thả thôi.", "Trà thấy bạn rồi nè."},
 			OpHeart:      {"Gửi bạn một chút bình yên.", "Thương bạn ghê."},
@@ -55,8 +53,8 @@ var companionVoices = map[string]companionVoice{
 		gift: "Bé Trà tặng bạn 5 xu nè!",
 	},
 	domain.AICompanionSuong: {
-		replyAfter: 1800 * time.Millisecond, strollEvery: 15 * time.Second, spot: 9,
-		greetings: []string{"Chào bạn... Sương vui khi gặp bạn.", "Bạn ghé rồi nè, dạo cùng Sương nha."},
+		replyAfter: 1800 * time.Millisecond,
+		greetings:  []string{"Chào bạn... Sương vui khi gặp bạn.", "Bạn ghé rồi nè, dạo cùng Sương nha."},
 		replies: map[string][]string{
 			OpWave:       {"Sương chào bạn nè...", "Gặp bạn vui quá."},
 			OpHeart:      {"Sương giữ tim này nha.", "Tim nhỏ xíu cho bạn."},
@@ -65,6 +63,30 @@ var companionVoices = map[string]companionVoice{
 			OpCompliment: {"Sương đỏ mặt rồi nè.", "Bạn nói vậy Sương vui lắm."},
 		},
 		gift: "Bé Sương tặng bạn 5 xu nè!",
+	},
+	domain.AICompanionGio: {
+		replyAfter: 900 * time.Millisecond,
+		greetings:  []string{"Chào bạn! Gió đang khởi động nè.", "Ê bạn, đi dạo một vòng với Gió không?"},
+		replies: map[string][]string{
+			OpWave:       {"Chào bạn nha!", "Gió vẫy lại nè!"},
+			OpHeart:      {"Nhận tim nha, ấm ghê!", "Gửi lại bạn một tim nè."},
+			OpCheer:      {"Cố lên, thêm một hiệp nữa!", "Chiến thôi bạn ơi!"},
+			OpPoke:       {"Ui, chọc Gió hả, đuổi nè!", "Hết hồn, tưởng banh bay trúng."},
+			OpCompliment: {"Hì, Gió ngại đó nha.", "Cảm ơn bạn, nay tập hăng hơn luôn!"},
+		},
+		gift: "Bé Gió tặng bạn 5 xu nè!",
+	},
+	domain.AICompanionMam: {
+		replyAfter: 1400 * time.Millisecond,
+		greetings:  []string{"Chào bạn, Mầm ra hóng gió xíu.", "Bạn ghé chơi hả, Mầm chào nha."},
+		replies: map[string][]string{
+			OpWave:       {"Chào bạn nha.", "Mầm thấy bạn rồi nè."},
+			OpHeart:      {"Gửi lại bạn một tim nha.", "Dễ thương ghê, cảm ơn bạn."},
+			OpCheer:      {"Cố lên nha, từ từ cũng tới.", "Mầm cổ vũ bạn đó!"},
+			OpPoke:       {"Ơ, Mầm đang ngẩn người mà.", "Giật cả mình nè."},
+			OpCompliment: {"Trời, Mầm vui cả buổi luôn.", "Cảm ơn bạn, bạn cũng tuyệt lắm."},
+		},
+		gift: "Bé Mầm tặng bạn 5 xu nè!",
 	},
 }
 

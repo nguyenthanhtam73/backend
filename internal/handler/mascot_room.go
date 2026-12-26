@@ -337,7 +337,7 @@ func (h *MascotRoomHandler) memberCare(ctx context.Context, view repository.Masc
 		}
 		look := persona.LookAt(now)
 		out = append(out, dto.RoomMemberCare{Nickname: persona.Name, RoomAIBuddy: &dto.RoomAIBuddy{
-			Kind: domain.RoomMemberAI, IsBot: true, Persona: persona.ID,
+			Kind: domain.RoomMemberAI, IsBot: true, Persona: persona.ID, Gender: persona.Gender,
 			Outfit: look.Outfit, Hair: look.Hair, Accessory: look.Accessory,
 		}})
 	}

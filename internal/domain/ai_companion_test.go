@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -14,19 +15,34 @@ var companionCloset = map[string]bool{
 	ClosetOutfitVayHoa: true, ClosetOutfitAoDai: true,
 	ClosetHairHighPony: true, ClosetHairShortBob: true, ClosetHairTwinTails: true, "hair_sleep_buns": true,
 	ClosetClipFlower: true, ClosetClipRibbonBow: true,
+	ClosetHairBoyShort: true, ClosetHairBoyParted: true, ClosetOutfitBoyTee: true,
+	ClosetOutfitBoyHoodie: true, ClosetOutfitBoyPajamas: true, ClosetBlueHeadband: true,
 }
 
-func TestAICompanionsAreFourDistinctPeople(t *testing.T) {
+func TestAICompanionsAreSixDistinctPeople(t *testing.T) {
+	// Order, member ids and genders are part of the wire contract: the first
+	// four are Hall 1's residents.
+	want := []struct{ id, member, gender string }{
+		{AICompanionMay, "beda0a10-0000-4000-8000-000000000001", MascotGenderFemale},
+		{AICompanionGio, "beda0a10-0000-4000-8000-000000000005", MascotGenderMale},
+		{AICompanionCam, "beda0a10-0000-4000-8000-000000000002", MascotGenderFemale},
+		{AICompanionMam, "beda0a10-0000-4000-8000-000000000006", MascotGenderMale},
+		{AICompanionTra, "beda0a10-0000-4000-8000-000000000003", MascotGenderFemale},
+		{AICompanionSuong, "beda0a10-0000-4000-8000-000000000004", MascotGenderFemale},
+	}
 	all := AICompanions()
-	if len(all) != 4 {
+	if len(all) != len(want) {
 		t.Fatalf("personas %d", len(all))
 	}
 	ids, names := map[string]bool{}, map[string]bool{}
-	for _, c := range all {
+	for i, c := range all {
 		if ids[c.ID] || names[c.Name] {
 			t.Fatalf("duplicate %+v", c)
 		}
 		ids[c.ID], names[c.Name] = true, true
+		if c.ID != want[i].id || c.MemberID.String() != want[i].member || c.Gender != want[i].gender {
+			t.Fatalf("persona %d: %+v", i, c)
+		}
 		byID, ok := AICompanionByID(c.ID)
 		byMember, ok2 := AICompanionByMemberID(c.MemberID)
 		if !ok || !ok2 || byID.ID != c.ID || byMember.ID != c.ID {
@@ -62,7 +78,7 @@ func TestAICompanionLookFollowsVietnamTime(t *testing.T) {
 	for _, c := range AICompanions() {
 		for _, tc := range cases {
 			look := c.LookAt(tc.at)
-			want := CompanionLook{Outfit: MascotDefaultTrialOutfit, Hair: c.Hair, Accessory: MascotItemAccessoryPinkHeadband}
+			want := CompanionLook{Outfit: c.NightOutfit, Hair: c.Hair, Accessory: c.NightAccessory}
 			switch tc.want {
 			case "weekday":
 				want.Outfit, want.Accessory = c.WeekdayOutfit, c.DayAccessory
@@ -73,13 +89,27 @@ func TestAICompanionLookFollowsVietnamTime(t *testing.T) {
 				t.Fatalf("%s %s: %+v want %+v", c.ID, tc.name, look, want)
 			}
 			for _, id := range []string{look.Outfit, look.Hair, look.Accessory} {
-				if !companionCloset[id] {
+				if id != "" && !companionCloset[id] {
 					t.Fatalf("%s %s wears unknown item %q", c.ID, tc.name, id)
 				}
 			}
 		}
-		if c.WeekdayOutfit == c.WeekendOutfit || c.WeekdayOutfit == MascotDefaultTrialOutfit {
+		if c.WeekdayOutfit == c.WeekendOutfit || c.WeekdayOutfit == c.NightOutfit {
 			t.Fatalf("%s has no rhythm: %+v", c.ID, c)
+		}
+		switch c.Gender {
+		case MascotGenderMale:
+			for _, tc := range cases {
+				look := c.LookAt(tc.at)
+				if !strings.HasPrefix(look.Hair, "hair_boy_") || !strings.HasPrefix(look.Outfit, "outfit_boy_") ||
+					(look.Accessory != "" && look.Accessory != ClosetBlueHeadband) {
+					t.Fatalf("%s %s: %+v", c.ID, tc.name, look)
+				}
+			}
+		default:
+			if c.NightOutfit != MascotDefaultTrialOutfit || c.NightAccessory != MascotItemAccessoryPinkHeadband {
+				t.Fatalf("%s night look changed: %+v", c.ID, c)
+			}
 		}
 	}
 }
