@@ -380,18 +380,58 @@ func (g mascotRoomGate) Enter(userID uuid.UUID, code string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	err := g.repo.CanEnter(ctx, userID, code)
+	return lobbyRoomErr(g.repo.CanEnter(ctx, userID, code))
+}
+
+func (g mascotRoomGate) InviteRoom(inviter, target uuid.UUID) (string, error) {
+	if g.repo == nil {
+		return "", errors.New("room store unavailable")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	code, err := g.repo.InviteRoom(ctx, inviter, target)
+	var taken *repository.AlreadyInRoomError
+	switch {
+	case errors.As(err, &taken):
+		return "", lobby.ErrTargetInRoom
+	case errors.Is(err, repository.ErrMascotRoomAlreadyMember):
+		return "", lobby.ErrTargetInSameRoom
+	case errors.Is(err, repository.ErrMascotRoomNotMember):
+		return "", lobby.ErrNoActiveRoom
+	}
+	return code, lobbyRoomErr(err)
+}
+
+// AcceptInvite uses the same Join as POST /mascot/rooms/:code/join, so the
+// seat, cap, and end-date rules are the same.
+func (g mascotRoomGate) AcceptInvite(inviter, target uuid.UUID, code string) error {
+	if g.repo == nil {
+		return errors.New("room store unavailable")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := g.repo.CanEnter(ctx, inviter, code); err != nil {
+		return lobbyRoomErr(err)
+	}
+	_, err := g.repo.Join(ctx, target, code)
+	return lobbyRoomErr(err)
+}
+
+func lobbyRoomErr(err error) error {
+	var taken *repository.AlreadyInRoomError
 	switch {
 	case err == nil:
 		return nil
-	case errors.Is(err, repository.ErrMascotRoomNotFound):
+	case errors.As(err, &taken):
+		return lobby.ErrAlreadyInRoom
+	case errors.Is(err, repository.ErrMascotRoomNotFound), errors.Is(err, repository.ErrMascotRoomBadCode):
 		return lobby.ErrRoomNotFound
 	case errors.Is(err, repository.ErrMascotRoomEnded):
 		return lobby.ErrRoomEnded
 	case errors.Is(err, repository.ErrMascotRoomNotMember):
 		return lobby.ErrNotRoomMember
-	case errors.Is(err, repository.ErrMascotRoomBadCode):
-		return lobby.ErrRoomNotFound
+	case errors.Is(err, repository.ErrMascotRoomFull):
+		return lobby.ErrRoomFull
 	default:
 		return err
 	}
