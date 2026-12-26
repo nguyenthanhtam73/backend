@@ -50,7 +50,9 @@ func (r *UserDataRepository) FindUser(ctx context.Context, userID uuid.UUID) (*d
 // capture_reminder_claims, checkin_reminder_flags, routine_suggest_jobs,
 // streaks, user_usages, user_mascot, user_mascot_items,
 // mascot_rooms owned by this account, mascot_room_members,
-// mascot_room_active_seats, daily_quest_claims,
+// mascot_room_active_seats, daily_quest_claims, user_ai_friendships,
+// ai_quiz_answers, ai_lost_item_claims, ai_wash_sessions, ai_room_visits,
+// ai_lobby_greets,
 // subscriptions, admin_skin_reviews owned by this account, beta_signups whose
 // email matches.
 //
