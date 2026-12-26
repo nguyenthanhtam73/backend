@@ -34,6 +34,8 @@ type Config struct {
 	FlushEvery     time.Duration
 	MessagesPerSec int
 	Clock          Clock
+	// Companions turns on the AI residents of Hall 1.
+	Companions bool
 }
 
 // Outcome is what Handle wants the socket loop to do after it releases no locks.
@@ -98,6 +100,22 @@ type Hub struct {
 	inviteCooldown map[invitePair]time.Time
 	inviteSent     map[uuid.UUID][]time.Time
 
+	companions bool
+	residents  []*companion
+	actions    []companionAction
+	greeted    map[uuid.UUID]time.Time
+	nextChat   time.Time
+	chatTurn   int
+	lineTurn   int
+
+	gifts    CompanionGiftGate
+	giftDay  string
+	giftSeen map[uuid.UUID]struct{}
+
+	buddyLookup  RoomBuddyLookup
+	buddyGen     uint64
+	buddyAnswers map[string]buddyAnswer
+
 	in       atomic.Uint64
 	out      atomic.Uint64
 	inBytes  atomic.Uint64
@@ -140,6 +158,8 @@ type hall struct {
 	upserts map[string]struct{}
 	left    []string
 	events  []Event
+	// buddy is a live room's AI companion. It is not a member.
+	buddy *companion
 }
 
 type mateCacheEntry struct {
@@ -209,6 +229,11 @@ func NewHub(cfg Config) *Hub {
 		invites:        map[string]*invite{},
 		inviteCooldown: map[invitePair]time.Time{},
 		inviteSent:     map[uuid.UUID][]time.Time{},
+
+		companions:   cfg.Companions,
+		greeted:      map[uuid.UUID]time.Time{},
+		giftSeen:     map[uuid.UUID]struct{}{},
+		buddyAnswers: map[string]buddyAnswer{},
 	}
 }
 
@@ -411,7 +436,13 @@ func (h *Hub) Handle(peer Peer, userID uuid.UUID, raw []byte) Outcome {
 	case OpMoveTo:
 		return h.moveLocked(c, msg)
 	case OpWave, OpHeart, OpCompliment:
-		return h.emoteLocked(c, msg)
+		return h.lobbyGestureLocked(c, msg)
+	case OpCheer, OpPoke:
+		// The lobby takes these only when they are aimed at a resident.
+		if h.companions && c.session != nil && validSessionID(msg.Target) && h.byID[msg.Target] == nil {
+			return h.lobbyGestureLocked(c, msg)
+		}
+		return h.err(ChannelLobby, CodeBadMessage)
 	case OpSwitch:
 		return h.switchLocked(c, msg)
 	case OpHide:
@@ -764,6 +795,7 @@ func (h *Hub) addToHallLocked(s *session, n int, asJoin bool) {
 	hall.upserts[s.id] = struct{}{}
 	if asJoin {
 		h.pushEvent(hall, Event{Op: OpJoin, ID: s.id})
+		h.queueGreetingLocked(s)
 	}
 }
 
@@ -813,7 +845,8 @@ func (h *Hub) emoteLocked(c *connState, msg clientMsg) Outcome {
 			return h.err(ch, CodeUnknownTarget)
 		}
 		other := h.byID[target]
-		if other == nil || !samePlace(other, s) || (other.id == s.id && msg.Op == OpCompliment) {
+		if h.companionNearLocked(s, target) == nil &&
+			(other == nil || !samePlace(other, s) || (other.id == s.id && msg.Op == OpCompliment)) {
 			return h.err(ch, CodeUnknownTarget)
 		}
 	}
@@ -836,6 +869,9 @@ func (h *Hub) emoteLocked(c *connState, msg clientMsg) Outcome {
 			ev.Target = target
 		}
 		h.pushEvent(place, ev)
+	}
+	if bot := h.companionNearLocked(s, target); bot != nil {
+		h.queueReplyLocked(s, bot, msg.Op)
 	}
 	return Outcome{}
 }
@@ -1324,11 +1360,21 @@ func (h *Hub) fullLocked(n int) []byte {
 }
 
 func (h *Hub) helloLocked(s *session) []byte {
+	if s.lobby == companionHall {
+		now := h.clock.Now()
+		h.syncResidentsLocked(now)
+		h.dressCompanionsLocked(now)
+	}
 	people := []Person{}
 	if hall := h.hallAt(s.lobby); hall != nil {
-		people = make([]Person, 0, len(hall.members))
+		people = make([]Person, 0, len(hall.members)+len(h.residents))
 		for _, m := range hall.members {
 			people = append(people, m.person)
+		}
+		if s.lobby == companionHall {
+			for _, r := range h.residents {
+				people = append(people, r.person)
+			}
 		}
 		sort.Slice(people, func(i, j int) bool { return people[i].ID < people[j].ID })
 	}
@@ -1406,6 +1452,7 @@ func (h *Hub) collect() []delivery {
 	h.pruneLocked()
 	h.pruneExpiredMateCacheLocked(h.clock.Now())
 	h.pruneInviteLimitsLocked(h.clock.Now())
+	h.stepCompanionsLocked(h.clock.Now())
 
 	type delta struct {
 		upserts []Person
@@ -1431,6 +1478,8 @@ func (h *Hub) collect() []delivery {
 		for id := range hall.upserts {
 			if m := hall.members[id]; m != nil {
 				d.upserts = append(d.upserts, m.person)
+			} else if bot := h.companionByIDLocked("", id); bot != nil && n == companionHall {
+				d.upserts = append(d.upserts, bot.person)
 			}
 		}
 		sort.Slice(d.upserts, func(a, b int) bool { return d.upserts[a].ID < d.upserts[b].ID })
@@ -1649,7 +1698,7 @@ func (h *Hub) newIDLocked() (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if _, ok := h.byID[id]; !ok {
+		if _, ok := h.byID[id]; !ok && h.companionByIDLocked("", id) == nil {
 			return id, nil
 		}
 	}

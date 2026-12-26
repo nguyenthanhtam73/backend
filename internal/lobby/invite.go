@@ -118,6 +118,9 @@ func (h *Hub) inviteLocked(c *connState, peer Peer, msg clientMsg) Outcome {
 	if !validSessionID(msg.Target) {
 		return h.err(ChannelLobby, CodeUnknownTarget)
 	}
+	if h.companionNearLocked(s, msg.Target) != nil {
+		return h.inviteErr(CodeCannotInviteBot, msg.Target, "")
+	}
 	target := h.invitee(s, msg.Target)
 	if target == nil {
 		return h.inviteErr(CodeUnknownTarget, msg.Target, "")
@@ -207,6 +210,10 @@ func (h *Hub) inviteReplyLocked(c *connState, peer Peer, msg clientMsg) Outcome 
 	inv.answering = true
 	h.mu.Unlock()
 	gateErr := gate.AcceptInvite(inv.inviter, inv.target, inv.code)
+	if gateErr == nil {
+		// The join may have made the AI buddy step aside.
+		h.RefreshRoomBuddy(inv.code)
+	}
 	h.mu.Lock()
 
 	var code string

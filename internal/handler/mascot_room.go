@@ -1,12 +1,16 @@
 package handler
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"slices"
 	"sort"
 	"time"
 
 	"github.com/dadiary/backend/internal/config"
+	"github.com/dadiary/backend/internal/domain"
 	"github.com/dadiary/backend/internal/dto"
 	"github.com/dadiary/backend/internal/lobby"
 	"github.com/dadiary/backend/internal/middleware"
@@ -25,6 +29,7 @@ import (
 type liveRooms interface {
 	LeaveLive(userID uuid.UUID, code string)
 	NoteCareStreaks(code string, streaks map[uuid.UUID]int)
+	RefreshRoomBuddy(code string)
 }
 
 // MascotRoomHandler is the REST API for an 8-person invite room.
@@ -36,6 +41,8 @@ type MascotRoomHandler struct {
 	care  *roomcare.Cache
 	quest *roomquest.Service
 	tree  *roomtree.Service
+	// now dresses the AI buddy. Nil is time.Now.
+	now func() time.Time
 }
 
 // NewMascotRoomHandler constructs the room routes.
@@ -46,7 +53,7 @@ func NewMascotRoomHandler(repo *repository.MascotRoomRepository, cfg *config.Con
 // mascotRoomCreatesPerMinute is the per-account cap on POST /mascot/rooms.
 const mascotRoomCreatesPerMinute = 5
 
-// Register attaches create, mine, get, join, and leave under /api/v1.
+// Register attaches create, mine, get, join, leave, and the AI buddy under /api/v1.
 // /mine is registered before /:code so the list is not read as a room code.
 func (h *MascotRoomHandler) Register(r fiber.Router, jwt fiber.Handler) {
 	if jwt == nil {
@@ -73,6 +80,8 @@ func (h *MascotRoomHandler) Register(r fiber.Router, jwt fiber.Handler) {
 	r.Get("/mascot/rooms/:code", jwt, h.Get)
 	r.Post("/mascot/rooms/:code/join", jwt, h.Join)
 	r.Post("/mascot/rooms/:code/leave", jwt, h.Leave)
+	r.Post("/mascot/rooms/:code/ai-buddy", jwt, h.AddAIBuddy)
+	r.Delete("/mascot/rooms/:code/ai-buddy", jwt, h.RemoveAIBuddy)
 }
 
 func (h *MascotRoomHandler) Create(c *fiber.Ctx) error {
@@ -145,7 +154,59 @@ func (h *MascotRoomHandler) Join(c *fiber.Ctx) error {
 	if err != nil {
 		return writeRoomErr(c, err)
 	}
+	// Joining the last seat makes the AI buddy step aside.
+	h.refreshBuddy(view.Code)
 	return h.writeRoom(c, fiber.StatusOK, view)
+}
+
+// AddAIBuddy is POST /api/v1/mascot/rooms/:code/ai-buddy.
+// Members only. The body is optional: {"persona":"be_may"}.
+func (h *MascotRoomHandler) AddAIBuddy(c *fiber.Ctx) error {
+	if h == nil || h.repo == nil {
+		return response.Error(c, fiber.StatusServiceUnavailable, "service_unavailable", "mascot unavailable")
+	}
+	uid, ok := h.allow(c)
+	if !ok {
+		return nil
+	}
+	var req struct {
+		Persona string `json:"persona"`
+	}
+	if raw := bytes.TrimSpace(c.Body()); len(raw) > 0 {
+		if err := json.Unmarshal(raw, &req); err != nil {
+			return response.Error(c, fiber.StatusBadRequest, "invalid_body", "body must be valid JSON")
+		}
+	}
+	view, err := h.repo.AddAIBuddy(c.UserContext(), uid, c.Params("code"), req.Persona)
+	if err != nil {
+		return writeRoomErr(c, err)
+	}
+	h.refreshBuddy(view.Code)
+	return h.writeRoom(c, fiber.StatusCreated, view)
+}
+
+// RemoveAIBuddy is DELETE /api/v1/mascot/rooms/:code/ai-buddy.
+// Members only. A room without a buddy still answers 200.
+func (h *MascotRoomHandler) RemoveAIBuddy(c *fiber.Ctx) error {
+	if h == nil || h.repo == nil {
+		return response.Error(c, fiber.StatusServiceUnavailable, "service_unavailable", "mascot unavailable")
+	}
+	uid, ok := h.allow(c)
+	if !ok {
+		return nil
+	}
+	view, err := h.repo.RemoveAIBuddy(c.UserContext(), uid, c.Params("code"))
+	if err != nil {
+		return writeRoomErr(c, err)
+	}
+	h.refreshBuddy(view.Code)
+	return h.writeRoom(c, fiber.StatusOK, view)
+}
+
+func (h *MascotRoomHandler) refreshBuddy(code string) {
+	if h.live != nil {
+		h.live.RefreshRoomBuddy(code)
+	}
 }
 
 // Board is GET /api/v1/mascot/rooms/:code/board.
@@ -170,6 +231,7 @@ func (h *MascotRoomHandler) Board(c *fiber.Ctx) error {
 	if err != nil {
 		return writeRoomErr(c, err)
 	}
+	members = slices.DeleteFunc(members, func(m dto.RoomMemberCare) bool { return m.RoomAIBuddy != nil })
 	sort.SliceStable(members, func(i, j int) bool {
 		if members[i].CareStreak != members[j].CareStreak {
 			return members[i].CareStreak > members[j].CareStreak
@@ -196,6 +258,7 @@ func (h *MascotRoomHandler) Leave(c *fiber.Ctx) error {
 	}
 	if h.live != nil {
 		h.live.LeaveLive(uid, code)
+		h.live.RefreshRoomBuddy(code)
 	}
 	if h.tree != nil {
 		_ = h.tree.Sync(c.UserContext(), code)
@@ -230,6 +293,11 @@ func (h *MascotRoomHandler) writeRoom(c *fiber.Ctx, status int, view repository.
 	}
 	body := roomJSON(view)
 	body["members"] = members
+	for _, m := range members {
+		if m.RoomAIBuddy != nil {
+			body["ai_buddy"] = m
+		}
+	}
 	return response.JSON(c, status, body)
 }
 
@@ -243,17 +311,35 @@ func (h *MascotRoomHandler) memberCare(ctx context.Context, view repository.Masc
 	if err != nil {
 		return nil, nil, err
 	}
-	ids := make([]uuid.UUID, len(rows))
-	for i, row := range rows {
-		ids[i] = row.UserID
+	ids := make([]uuid.UUID, 0, len(rows))
+	for _, row := range rows {
+		if domain.RealRoomMember(row.Kind) {
+			ids = append(ids, row.UserID)
+		}
 	}
 	streaks := map[uuid.UUID]int{}
 	if h.care != nil {
 		streaks = h.care.Refresh(ctx, ids)
 	}
-	out := make([]dto.RoomMemberCare, len(rows))
-	for i, row := range rows {
-		out[i] = dto.RoomMemberCare{Nickname: row.Nickname, CareStreak: streaks[row.UserID]}
+	now := time.Now()
+	if h.now != nil {
+		now = h.now()
+	}
+	out := make([]dto.RoomMemberCare, 0, len(rows))
+	for _, row := range rows {
+		if domain.RealRoomMember(row.Kind) {
+			out = append(out, dto.RoomMemberCare{Nickname: row.Nickname, CareStreak: streaks[row.UserID]})
+			continue
+		}
+		persona, ok := domain.AICompanionByMemberID(row.UserID)
+		if !ok {
+			continue
+		}
+		look := persona.LookAt(now)
+		out = append(out, dto.RoomMemberCare{Nickname: persona.Name, RoomAIBuddy: &dto.RoomAIBuddy{
+			Kind: domain.RoomMemberAI, IsBot: true, Persona: persona.ID,
+			Outfit: look.Outfit, Hair: look.Hair, Accessory: look.Accessory,
+		}})
 	}
 	return out, streaks, nil
 }
@@ -300,6 +386,12 @@ func writeRoomErr(c *fiber.Ctx, err error) error {
 		return response.Error(c, fiber.StatusConflict, "room_full", "room is full")
 	case errors.Is(err, repository.ErrMascotRoomEnded):
 		return response.Error(c, fiber.StatusConflict, "room_ended", "this room has ended")
+	case errors.Is(err, repository.ErrMascotRoomNotMember):
+		return response.Error(c, fiber.StatusForbidden, "not_a_member", "not a room member")
+	case errors.Is(err, repository.ErrAIBuddyExists):
+		return response.Error(c, fiber.StatusConflict, "ai_buddy_exists", "this room already has an ai buddy")
+	case errors.Is(err, repository.ErrAIBuddyPersona):
+		return response.Error(c, fiber.StatusBadRequest, "bad_persona", "unknown ai buddy persona")
 	case errors.Is(err, repository.ErrMascotRoomBadCode):
 		return response.Error(c, fiber.StatusBadRequest, "bad_code", "invite code is not valid")
 	case errors.Is(err, repository.ErrTreeTypeUnknown):
@@ -338,6 +430,22 @@ func writeAlreadyInRoom(c *fiber.Ctx, taken *repository.AlreadyInRoomError) erro
 		"success": false,
 		"error":   body,
 	})
+}
+
+// companionGiftGate adapts the coin wallet to the lobby socket.
+// It does not log the account id.
+type companionGiftGate struct {
+	repo *repository.CompanionGiftRepository
+}
+
+func (g companionGiftGate) ClaimCompanionGift(userID uuid.UUID, now time.Time) (lobby.CompanionGift, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	granted, balance, day, err := g.repo.ClaimDaily(ctx, userID, now)
+	if err != nil {
+		return lobby.CompanionGift{}, err
+	}
+	return lobby.CompanionGift{Granted: granted, Coins: domain.AIBuddyGiftCoins, Balance: balance, Day: day}, nil
 }
 
 // mascotRoomGate adapts the room table to the lobby socket.

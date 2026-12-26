@@ -210,7 +210,7 @@ func (r *MascotRoomRepository) ListOpenForUser(ctx context.Context, userID uuid.
 		RoomCode string
 		N        int
 	}
-	if err := db.WithContext(ctx).
+	if err := realMembers(db.WithContext(ctx)).
 		Model(&domain.MascotRoomMember{}).
 		Select("room_code, COUNT(*) as n").
 		Where("room_code IN ?", roomCodes).
@@ -298,6 +298,12 @@ func (r *MascotRoomRepository) Join(ctx context.Context, userID uuid.UUID, rawCo
 			}
 		} else {
 			n++
+		}
+		// The AI buddy never holds the last real seat.
+		if n >= roomCap(room) {
+			if err := deleteAIBuddies(tx, code); err != nil {
+				return err
+			}
 		}
 		if err := claimActiveSeat(tx, userID, code, effectiveEndsAt(room), now); err != nil {
 			return err
@@ -401,10 +407,13 @@ func (r *MascotRoomRepository) Leave(ctx context.Context, userID uuid.UUID, rawC
 			return err
 		}
 		var n int64
-		if err := tx.Model(&domain.MascotRoomMember{}).Where("room_code = ?", code).Count(&n).Error; err != nil {
+		if err := realMembers(tx).Model(&domain.MascotRoomMember{}).Where("room_code = ?", code).Count(&n).Error; err != nil {
 			return err
 		}
 		if n == 0 {
+			if err := deleteAIBuddies(tx, code); err != nil {
+				return err
+			}
 			if err := tx.Where("room_code = ?", code).Delete(&domain.MascotRoomActiveSeat{}).Error; err != nil {
 				return err
 			}
@@ -418,10 +427,12 @@ func (r *MascotRoomRepository) Leave(ctx context.Context, userID uuid.UUID, rawC
 }
 
 // RoomMember is one roster row. UserID stays inside the server.
+// Kind is domain.RoomMemberUser or domain.RoomMemberAI.
 type RoomMember struct {
 	UserID   uuid.UUID
 	Nickname string
 	JoinedAt time.Time
+	Kind     string
 }
 
 // ListLobbyMateIDs returns other accounts in the viewer's active mascot room.
@@ -444,7 +455,7 @@ func (r *MascotRoomRepository) ListLobbyMateIDs(ctx context.Context, viewer uuid
 		return nil, err
 	}
 	var ids []uuid.UUID
-	err = db.WithContext(ctx).
+	err = realMembers(db.WithContext(ctx)).
 		Model(&domain.MascotRoomMember{}).
 		Where("room_code = ? AND user_id <> ?", seat.RoomCode, viewer).
 		Pluck("user_id", &ids).Error
@@ -477,7 +488,7 @@ func (r *MascotRoomRepository) ListMembers(ctx context.Context, code string) ([]
 	}
 	out := make([]RoomMember, len(rows))
 	for i, row := range rows {
-		out[i] = RoomMember{UserID: row.UserID, Nickname: row.Nickname, JoinedAt: row.JoinedAt}
+		out[i] = RoomMember{UserID: row.UserID, Nickname: row.Nickname, JoinedAt: row.JoinedAt, Kind: row.Kind}
 	}
 	return out, nil
 }
@@ -582,7 +593,7 @@ func lockMascotRoom(tx *gorm.DB, code string) (domain.MascotRoom, error) {
 
 func memberState(tx *gorm.DB, code string, userID uuid.UUID) (count int, member bool, err error) {
 	var n int64
-	if err = tx.Model(&domain.MascotRoomMember{}).Where("room_code = ?", code).Count(&n).Error; err != nil {
+	if err = realMembers(tx).Model(&domain.MascotRoomMember{}).Where("room_code = ?", code).Count(&n).Error; err != nil {
 		return 0, false, err
 	}
 	if userID == uuid.Nil {
