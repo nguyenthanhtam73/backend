@@ -198,7 +198,7 @@ func (h *MascotHandler) StartAIWash(c *fiber.Ctx) error {
 	}
 	companion, ok := domain.AICompanionByID(persona)
 	if !ok {
-		return response.Error(c, fiber.StatusBadRequest, "bad_persona", "Chọn một bé trong bốn bé nhé.")
+		return response.Error(c, fiber.StatusBadRequest, "bad_persona", "Chọn một bé trong sáu bé nhé.")
 	}
 	session, rewarded, err := h.ai.StartWash(c.UserContext(), uid, companion.ID, h.aiClock())
 	if err != nil {
@@ -303,6 +303,7 @@ func (h *MascotHandler) GreetAIRoomVisitor(c *fiber.Ctx) error {
 		Day:            domain.AIActivityDay(now),
 		Persona:        companion.ID,
 		Name:           companion.Name,
+		Gender:         companion.Gender,
 		AlreadyGreeted: got.AlreadyGreeted,
 		ReplyMessage:   domain.AIRoomReply(companion, now),
 		CoinsAwarded:   got.Friendship.MilestoneCoins,
@@ -413,6 +414,7 @@ func aiCompanionStates(now time.Time, state repository.AIActivityState) []dto.AI
 		out = append(out, dto.AICompanionState{
 			Persona:         c.ID,
 			Name:            c.Name,
+			Gender:          c.Gender,
 			Look:            aiLook(c, now),
 			Level:           level,
 			Points:          f.Points,
@@ -432,6 +434,7 @@ func aiRoomVisitorView(userID uuid.UUID, now time.Time, state repository.AIActiv
 		Day:          domain.AIActivityDay(now),
 		Persona:      c.ID,
 		Name:         c.Name,
+		Gender:       c.Gender,
 		Look:         aiLook(c, now),
 		Level:        max(state.Friendships[c.ID].Level, 1),
 		Greeting:     domain.AIRoomGreeting(c, now),

@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"math"
+	"math/rand/v2"
 	"time"
 
 	"github.com/dadiary/backend/internal/domain"
@@ -21,14 +22,43 @@ const (
 	companionGreetAfter    = 1200 * time.Millisecond
 	companionGreetCooldown = 10 * time.Minute
 	companionPoseHold      = 2400 * time.Millisecond
-	companionStrollHop     = 700 * time.Millisecond
-	companionChatEvery     = time.Minute
 	companionChatAnswer    = 1500 * time.Millisecond
 	buddyAnswerKeep        = time.Minute
 
 	companionHall = 1
 	buddyX        = 0.7
 	buddyY        = 0.73
+
+	// Roaming. Speed is in world units per second, about a player's pace on a
+	// tablet. A hop is one position update.
+	companionSpeed  = 0.045
+	companionMaxHop = 0.025
+	// companionLateHop is how late a hop can run and still keep its rhythm.
+	// Later than that, such as after a pose, the walk restarts from now.
+	companionLateHop = 500 * time.Millisecond
+
+	companionPauseMin = 4 * time.Second
+	companionPauseMax = 18 * time.Second
+	// companionStagger separates the first departures of the residents, and
+	// companionStaggerJitter keeps them from being regular.
+	companionStagger       = 3 * time.Second
+	companionStaggerJitter = 2 * time.Second
+	companionLookMin       = 2 * time.Second
+	companionLookMax       = 5 * time.Second
+	companionLookChance    = 0.6
+
+	// companionSpacing is how far apart, in world units, residents spawn and
+	// how far a chosen destination is from where the others are and are going.
+	companionSpacing = 0.22
+	// companionSpawnRing keeps spawns out of the fountain plaza, and
+	// companionSpawnAxis keeps them clearly inside one quarter of the park.
+	companionSpawnRing = 0.25
+	companionSpawnAxis = 0.1
+
+	companionMeetRange    = 0.08
+	companionMeetChance   = 0.3
+	companionMeetCooldown = 45 * time.Second
+	companionPairCooldown = 2 * time.Minute
 )
 
 // CompanionGift is the answer to one daily gift claim.
@@ -79,13 +109,15 @@ type friendGreet struct {
 type RoomBuddyLookup func(ctx context.Context, code string) (string, error)
 
 type companion struct {
-	persona  domain.AICompanion
-	person   Person
-	spot     int
-	step     int
+	persona domain.AICompanion
+	person  Person
+	// at is the last path node reached and goal the node being walked to.
+	// They are equal while resting. A room buddy does not roam.
+	at, goal int
 	hops     []point
 	hopAt    time.Time
-	strollAt time.Time
+	departAt time.Time
+	lookAt   time.Time
 	idleAt   time.Time
 }
 
@@ -112,15 +144,6 @@ type buddyAnswer struct {
 	gen     uint64
 	persona string
 	at      time.Time
-}
-
-type point struct{ x, y float64 }
-
-// companionSpots is a ring of walkable points around the fountain plaza.
-// Neighbours are close enough that a straight stroll stays off the basin.
-var companionSpots = [...]point{
-	{0.620, 0.505}, {0.596, 0.580}, {0.540, 0.620}, {0.460, 0.620}, {0.404, 0.580},
-	{0.385, 0.505}, {0.404, 0.425}, {0.470, 0.385}, {0.540, 0.385}, {0.596, 0.425},
 }
 
 // residentsWanted is how many residents Hall 1 keeps beside `real` people.
@@ -260,11 +283,10 @@ func (h *Hub) newCompanionLocked(def domain.AICompanion, at point, now time.Time
 	look := def.LookAt(now)
 	return &companion{
 		persona: def,
-		step:    1,
 		person: Person{
 			ID: id, Nickname: def.Name, Outfit: look.Outfit, Hair: look.Hair, Accessory: look.Accessory,
 			X: at.x, Y: at.y, Facing: "right", Action: "idle",
-			IsBot: true, Kind: domain.RoomMemberAI, Persona: def.ID,
+			Gender: def.Gender, IsBot: true, Kind: domain.RoomMemberAI, Persona: def.ID,
 		},
 	}
 }
@@ -279,7 +301,8 @@ func (h *Hub) retireLocked(place *hall, id string) {
 }
 
 // syncResidentsLocked adds or removes lobby residents for the current number
-// of real people in Hall 1. Personas join in order and leave from the end.
+// of real people in Hall 1. Personas join in order and leave from the end. The
+// order alternates female and male.
 func (h *Hub) syncResidentsLocked(now time.Time) {
 	if !h.companions {
 		return
@@ -297,15 +320,14 @@ func (h *Hub) syncResidentsLocked(now time.Time) {
 	}
 	defs := domain.AICompanions()
 	for len(h.residents) < want && len(h.residents) < len(defs) {
-		def := defs[len(h.residents)]
-		voice := companionVoices[def.ID]
-		at := h.freeSpotLocked(voice.spot, nil)
-		bot := h.newCompanionLocked(def, companionSpots[at], now)
+		slot := len(h.residents)
+		at := h.spawnNodeLocked(slot)
+		bot := h.newCompanionLocked(defs[slot], parkGraph.nodes[at], now)
 		if bot == nil {
 			return
 		}
-		bot.spot = at
-		bot.strollAt = now.Add(voice.strollEvery)
+		bot.at, bot.goal = at, at
+		h.restResidentLocked(bot, now, now.Add(h.firstDepartureLocked(slot)))
 		h.residents = append(h.residents, bot)
 		if place != nil {
 			place.upserts[bot.person.ID] = struct{}{}
@@ -314,23 +336,120 @@ func (h *Hub) syncResidentsLocked(now time.Time) {
 	}
 }
 
-func (h *Hub) spotTakenLocked(at int, self *companion) bool {
+// takenLocked is where every resident but self stands and is heading.
+func (h *Hub) takenLocked(self *companion) []point {
+	var out []point
 	for _, r := range h.residents {
-		if r != self && r.spot == at {
-			return true
+		if r != self {
+			out = append(out, point{r.person.X, r.person.Y}, parkGraph.nodes[r.goal])
 		}
 	}
-	return false
+	return out
 }
 
-func (h *Hub) freeSpotLocked(from int, self *companion) int {
-	for i := 0; i < len(companionSpots); i++ {
-		at := (from + i) % len(companionSpots)
-		if !h.spotTakenLocked(at, self) {
-			return at
+// clearance is the distance from p to the nearest of taken.
+func clearance(p point, taken []point) float64 {
+	best := math.Inf(1)
+	for _, t := range taken {
+		best = min(best, distance(p, t))
+	}
+	return best
+}
+
+// parkQuarter numbers the four quarters of the park: north-west, south-east,
+// north-east, south-west, so the first two residents start diagonally apart.
+func parkQuarter(p point) int {
+	switch west, north := p.x < 0.5, p.y < 0.5; {
+	case west && north:
+		return 0
+	case !west && !north:
+		return 1
+	case north:
+		return 2
+	default:
+		return 3
+	}
+}
+
+// spawnNodeLocked picks a start node in a quarter of the park nobody else is
+// in or heading to, away from the fountain, preferring the slot's own quarter.
+func (h *Hub) spawnNodeLocked(slot int) int {
+	taken := h.takenLocked(nil)
+	used := map[int]bool{}
+	for _, p := range taken {
+		used[parkQuarter(p)] = true
+	}
+	fountain := point{FountainX, FountainY}
+	for i := range 4 {
+		quarter := (slot + i) % 4
+		if used[quarter] {
+			continue
+		}
+		var pool []int
+		for n, p := range parkGraph.nodes {
+			if parkQuarter(p) == quarter && distance(p, fountain) >= companionSpawnRing &&
+				math.Abs(p.x-0.5) >= companionSpawnAxis && math.Abs(p.y-0.5) >= companionSpawnAxis &&
+				clearance(p, taken) >= companionSpacing {
+				pool = append(pool, n)
+			}
+		}
+		if len(pool) > 0 {
+			return pool[h.rng.IntN(len(pool))]
 		}
 	}
-	return from % len(companionSpots)
+	return chooseDestination(h.rng, parkGraph, 0, taken)
+}
+
+// chooseDestination picks where a resident at node from goes next. Nodes
+// within companionSpacing of taken are out, and among the rest far ones are
+// much likelier. With no such node it takes the one with the most room.
+func chooseDestination(rng *rand.Rand, g *walkGraph, from int, taken []point) int {
+	roomiest, room := from, -1.0
+	var pool []int
+	var weights []float64
+	total := 0.0
+	for n, p := range g.nodes {
+		if n == from {
+			continue
+		}
+		free := clearance(p, taken)
+		if free > room {
+			roomiest, room = n, free
+		}
+		if free < companionSpacing {
+			continue
+		}
+		far := distance(p, g.nodes[from])
+		weight := far * far * far * min(free, 0.5)
+		pool, weights, total = append(pool, n), append(weights, weight), total+weight
+	}
+	if len(pool) == 0 {
+		return roomiest
+	}
+	pick := rng.Float64() * total
+	for i, weight := range weights {
+		if pick -= weight; pick < 0 {
+			return pool[i]
+		}
+	}
+	return pool[len(pool)-1]
+}
+
+func (h *Hub) randomBetweenLocked(lo, hi time.Duration) time.Duration {
+	return lo + time.Duration(h.rng.Int64N(int64(hi-lo)+1))
+}
+
+// firstDepartureLocked is how long a resting resident waits before it first
+// sets off. Each slot has its own window, so they never leave together.
+func (h *Hub) firstDepartureLocked(slot int) time.Duration {
+	from := companionPauseMin + time.Duration(slot)*companionStagger
+	return h.randomBetweenLocked(from, from+companionStaggerJitter)
+}
+
+// restResidentLocked has a resident stay where it is until departAt.
+func (h *Hub) restResidentLocked(c *companion, now, departAt time.Time) {
+	c.departAt = departAt
+	c.lookAt = now.Add(h.randomBetweenLocked(companionLookMin, companionLookMax))
 }
 
 func (h *Hub) companionPlaceLocked(room string) *hall {
@@ -397,10 +516,14 @@ func (h *Hub) stepCompanionsLocked(now time.Time) {
 	h.runCompanionActionsLocked(now)
 	h.restCompanionsLocked(now)
 	if place := h.halls[companionHall]; place != nil && len(place.members) > 0 {
-		h.strollResidentsLocked(place, now)
-		h.chatResidentsLocked(place, now)
+		if !h.parkAwake {
+			h.wakeResidentsLocked(now)
+		}
+		// Greetings come first, so one never lands on top of a step.
+		h.meetResidentsLocked(place, now)
+		h.roamResidentsLocked(place, now)
 	} else {
-		h.nextChat = time.Time{}
+		h.parkAwake = false
 	}
 	for id, at := range h.greeted {
 		if now.Sub(at) >= companionGreetCooldown {
@@ -467,7 +590,6 @@ func (h *Hub) runCompanionActionLocked(a companionAction, now time.Time) {
 }
 
 func (h *Hub) gestureByCompanionLocked(place *hall, bot *companion, op, target string, targetX float64, line string, now time.Time) {
-	bot.hops = nil
 	bot.person.Action = op
 	if targetX < bot.person.X {
 		bot.person.Facing = "left"
@@ -504,7 +626,7 @@ func (h *Hub) nearestResidentLocked(x, y float64, skip *companion, hidden map[st
 
 func (h *Hub) restCompanionsLocked(now time.Time) {
 	h.eachCompanionLocked(func(place *hall, c *companion) {
-		if c.idleAt.IsZero() || len(c.hops) > 0 || now.Before(c.idleAt) {
+		if c.idleAt.IsZero() || now.Before(c.idleAt) {
 			return
 		}
 		c.idleAt = time.Time{}
@@ -527,77 +649,112 @@ func (h *Hub) companionBusyLocked(c *companion) bool {
 	return false
 }
 
-// strollResidentsLocked walks a resident to a free neighbouring spot in two
-// short hops, so clients glide instead of snapping.
-func (h *Hub) strollResidentsLocked(place *hall, now time.Time) {
-	n := len(companionSpots)
-	for _, r := range h.residents {
+// wakeResidentsLocked spreads out the departures again when people arrive in
+// an empty hall. Without it every rest would be over at once.
+func (h *Hub) wakeResidentsLocked(now time.Time) {
+	h.parkAwake = true
+	for slot, r := range h.residents {
 		if len(r.hops) == 0 {
-			if now.Before(r.strollAt) || h.companionBusyLocked(r) {
-				continue
-			}
-			r.strollAt = now.Add(companionVoices[r.persona.ID].strollEvery)
-			next := (r.spot + r.step + n) % n
-			if h.spotTakenLocked(next, r) {
-				r.step = -r.step
-				next = (r.spot + r.step + n) % n
-				if h.spotTakenLocked(next, r) {
-					continue
-				}
-			}
-			dest := companionSpots[next]
-			r.spot = next
-			r.hops = []point{{roundUnit((r.person.X + dest.x) / 2), roundUnit((r.person.Y + dest.y) / 2)}, dest}
-			r.hopAt = now
+			h.restResidentLocked(r, now, now.Add(h.firstDepartureLocked(slot)))
 		}
-		if now.Before(r.hopAt) {
-			continue
-		}
-		to := r.hops[0]
-		r.hops = r.hops[1:]
-		if to.x < r.person.X {
-			r.person.Facing = "left"
-		} else {
-			r.person.Facing = "right"
-		}
-		r.person.X, r.person.Y = to.x, to.y
-		r.person.Action = "walk"
-		r.hopAt = now.Add(companionStrollHop)
-		if len(r.hops) == 0 {
-			r.idleAt = r.hopAt
-		}
-		place.upserts[r.person.ID] = struct{}{}
 	}
 }
 
-// chatResidentsLocked has one resident wave or send a heart to its neighbour,
+// roamResidentsLocked walks residents along the park paths, one hop at a time,
+// and has resting ones look around. A resident that is posing or about to
+// answer stands still and walks on afterwards.
+func (h *Hub) roamResidentsLocked(place *hall, now time.Time) {
+	for _, r := range h.residents {
+		switch {
+		case h.companionBusyLocked(r):
+			if r.person.Action == "walk" && r.idleAt.IsZero() {
+				r.person.Action = "idle"
+				place.upserts[r.person.ID] = struct{}{}
+			}
+		case len(r.hops) > 0:
+			if !now.Before(r.hopAt) {
+				h.hopResidentLocked(place, r, now)
+			}
+		case !now.Before(r.departAt):
+			r.goal = chooseDestination(h.rng, parkGraph, r.at, h.takenLocked(r))
+			r.hops = parkGraph.hopsAlong(parkGraph.shortestPath(r.at, r.goal), companionMaxHop)
+			r.hopAt = now
+			h.hopResidentLocked(place, r, now)
+		case !now.Before(r.lookAt):
+			r.lookAt = now.Add(h.randomBetweenLocked(companionLookMin, companionLookMax))
+			if h.rng.Float64() < companionLookChance {
+				if r.person.Facing == "left" {
+					r.person.Facing = "right"
+				} else {
+					r.person.Facing = "left"
+				}
+				place.upserts[r.person.ID] = struct{}{}
+			}
+		}
+	}
+}
+
+// hopResidentLocked moves a resident one step. The last step starts its rest.
+func (h *Hub) hopResidentLocked(place *hall, r *companion, now time.Time) {
+	if len(r.hops) == 0 {
+		return
+	}
+	to := r.hops[0]
+	r.hops = r.hops[1:]
+	start := r.hopAt
+	if now.Sub(start) > companionLateHop {
+		start = now
+	}
+	r.hopAt = start.Add(time.Duration(distance(point{r.person.X, r.person.Y}, to) / companionSpeed * float64(time.Second)))
+	switch {
+	case to.x < r.person.X:
+		r.person.Facing = "left"
+	case to.x > r.person.X:
+		r.person.Facing = "right"
+	}
+	r.person.X, r.person.Y = to.x, to.y
+	r.person.Action = "walk"
+	if len(r.hops) == 0 {
+		r.at = r.goal
+		r.idleAt = r.hopAt
+		h.restResidentLocked(r, r.hopAt, r.hopAt.Add(h.randomBetweenLocked(companionPauseMin, companionPauseMax)))
+	}
+	place.upserts[r.person.ID] = struct{}{}
+}
+
+// meetResidentsLocked now and then has a walking resident greet one it passes,
 // who answers a moment later.
-func (h *Hub) chatResidentsLocked(place *hall, now time.Time) {
-	if !h.companions {
-		return
+func (h *Hub) meetResidentsLocked(place *hall, now time.Time) {
+	for _, a := range h.residents {
+		if len(a.hops) == 0 || h.companionBusyLocked(a) {
+			continue
+		}
+		for _, b := range h.residents {
+			if a == b || h.companionBusyLocked(b) ||
+				distance(point{a.person.X, a.person.Y}, point{b.person.X, b.person.Y}) > companionMeetRange {
+				continue
+			}
+			pair := [2]string{min(a.persona.ID, b.persona.ID), max(a.persona.ID, b.persona.ID)}
+			if at, ok := h.metAt[pair]; ok && now.Sub(at) < companionPairCooldown {
+				continue
+			}
+			// One roll per pass, whether or not it leads to a greeting.
+			h.metAt[pair] = now
+			if now.Before(h.nextMeet) || h.rng.Float64() >= companionMeetChance {
+				continue
+			}
+			h.nextMeet = now.Add(companionMeetCooldown)
+			op := OpWave
+			if h.rng.IntN(3) == 0 {
+				op = OpHeart
+			}
+			h.gestureByCompanionLocked(place, a, op, b.person.ID, b.person.X, "", now)
+			h.actions = append(h.actions, companionAction{
+				due: now.Add(companionChatAnswer), kind: actChatReply, to: a.person.ID, botID: b.person.ID, op: op,
+			})
+			return
+		}
 	}
-	if h.nextChat.IsZero() {
-		h.nextChat = now.Add(companionChatEvery)
-		return
-	}
-	if now.Before(h.nextChat) || len(h.residents) < 2 {
-		return
-	}
-	h.nextChat = now.Add(companionChatEvery)
-	a := h.residents[h.chatTurn%len(h.residents)]
-	op := OpWave
-	if h.chatTurn%2 == 1 {
-		op = OpHeart
-	}
-	h.chatTurn++
-	b := h.nearestResidentLocked(a.person.X, a.person.Y, a, nil)
-	if b == nil || h.companionBusyLocked(a) || h.companionBusyLocked(b) {
-		return
-	}
-	h.gestureByCompanionLocked(place, a, op, b.person.ID, b.person.X, "", now)
-	h.actions = append(h.actions, companionAction{
-		due: now.Add(companionChatAnswer), kind: actChatReply, to: a.person.ID, botID: b.person.ID, op: op,
-	})
 }
 
 func (h *Hub) queueGreetingLocked(s *session) {

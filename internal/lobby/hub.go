@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"math"
+	mrand "math/rand/v2"
 	"regexp"
 	"runtime"
 	"sort"
@@ -104,9 +105,12 @@ type Hub struct {
 	residents  []*companion
 	actions    []companionAction
 	greeted    map[uuid.UUID]time.Time
-	nextChat   time.Time
-	chatTurn   int
 	lineTurn   int
+	rng        *mrand.Rand
+	// parkAwake is false while Hall 1 has nobody to watch the residents.
+	parkAwake bool
+	nextMeet  time.Time
+	metAt     map[[2]string]time.Time
 
 	gifts    CompanionGiftGate
 	giftDay  string
@@ -236,6 +240,8 @@ func NewHub(cfg Config) *Hub {
 
 		companions:   cfg.Companions,
 		greeted:      map[uuid.UUID]time.Time{},
+		rng:          mrand.New(mrand.NewPCG(mrand.Uint64(), mrand.Uint64())),
+		metAt:        map[[2]string]time.Time{},
 		giftSeen:     map[uuid.UUID]struct{}{},
 		friendSeen:   map[friendGreet]struct{}{},
 		buddyAnswers: map[string]buddyAnswer{},
