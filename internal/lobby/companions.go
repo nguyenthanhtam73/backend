@@ -29,13 +29,15 @@ const (
 	buddyX        = 0.7
 	buddyY        = 0.73
 
-	// Roaming. Speed is in world units per second, about a player's pace on a
-	// tablet. A hop is one position update.
-	companionSpeed  = 0.045
-	companionMaxHop = 0.025
+	// Roaming. A hop is one position update. Speeds are in world units per
+	// second, a leisurely stroll; each persona has its own in companionVoices.
+	// At the default speed a full hop lasts two flushes.
+	companionDefaultSpeed = 0.028
+	companionMaxHop       = 0.014
 	// companionLateHop is how late a hop can run and still keep its rhythm.
-	// Later than that, such as after a pose, the walk restarts from now.
-	companionLateHop = 500 * time.Millisecond
+	// A hop normally runs within one flush of its time. Later than this, such
+	// as after a pose, the walk restarts from now instead of catching up.
+	companionLateHop = FlushEvery + 50*time.Millisecond
 
 	companionPauseMin = 4 * time.Second
 	companionPauseMax = 18 * time.Second
@@ -55,11 +57,27 @@ const (
 	companionSpawnRing = 0.25
 	companionSpawnAxis = 0.1
 
+	// A trip is a short, medium, or long stroll by straight-line distance.
+	// Anything under companionTripMin is too small to look like a walk.
+	companionTripMin    = 0.08
+	companionTripShort  = 0.22
+	companionTripMedium = 0.45
+
 	companionMeetRange    = 0.08
 	companionMeetChance   = 0.3
 	companionMeetCooldown = 45 * time.Second
 	companionPairCooldown = 2 * time.Minute
 )
+
+// companionTripChances is how often a trip is short, medium, or long.
+var companionTripChances = [...]float64{0.4, 0.4, 0.2}
+
+func companionWalkSpeed(persona string) float64 {
+	if v := companionVoices[persona].walkSpeed; v > 0 {
+		return v
+	}
+	return companionDefaultSpeed
+}
 
 // CompanionGift is the answer to one daily gift claim.
 type CompanionGift struct {
@@ -401,38 +419,55 @@ func (h *Hub) spawnNodeLocked(slot int) int {
 }
 
 // chooseDestination picks where a resident at node from goes next. Nodes
-// within companionSpacing of taken are out, and among the rest far ones are
-// much likelier. With no such node it takes the one with the most room.
+// within companionSpacing of taken are out. Among the rest it first picks how
+// long the trip is, so short and medium strolls mix with walks across the
+// park, then any node at that range. With no free node it takes the one with
+// the most room.
 func chooseDestination(rng *rand.Rand, g *walkGraph, from int, taken []point) int {
 	roomiest, room := from, -1.0
-	var pool []int
-	var weights []float64
-	total := 0.0
+	var free []int
+	var trips [len(companionTripChances)][]int
 	for n, p := range g.nodes {
 		if n == from {
 			continue
 		}
-		free := clearance(p, taken)
-		if free > room {
-			roomiest, room = n, free
+		space := clearance(p, taken)
+		if space > room {
+			roomiest, room = n, space
 		}
-		if free < companionSpacing {
+		if space < companionSpacing {
 			continue
 		}
-		far := distance(p, g.nodes[from])
-		weight := far * far * far * min(free, 0.5)
-		pool, weights, total = append(pool, n), append(weights, weight), total+weight
-	}
-	if len(pool) == 0 {
-		return roomiest
-	}
-	pick := rng.Float64() * total
-	for i, weight := range weights {
-		if pick -= weight; pick < 0 {
-			return pool[i]
+		free = append(free, n)
+		switch d := distance(p, g.nodes[from]); {
+		case d < companionTripMin:
+		case d < companionTripShort:
+			trips[0] = append(trips[0], n)
+		case d < companionTripMedium:
+			trips[1] = append(trips[1], n)
+		default:
+			trips[2] = append(trips[2], n)
 		}
 	}
-	return pool[len(pool)-1]
+	if len(free) == 0 {
+		return roomiest
+	}
+	total := 0.0
+	for i, nodes := range trips {
+		if len(nodes) > 0 {
+			total += companionTripChances[i]
+		}
+	}
+	pick := rng.Float64() * total
+	for i, nodes := range trips {
+		if len(nodes) == 0 {
+			continue
+		}
+		if pick -= companionTripChances[i]; pick < 0 {
+			return nodes[rng.IntN(len(nodes))]
+		}
+	}
+	return free[rng.IntN(len(free))]
 }
 
 func (h *Hub) randomBetweenLocked(lo, hi time.Duration) time.Duration {
@@ -705,7 +740,7 @@ func (h *Hub) hopResidentLocked(place *hall, r *companion, now time.Time) {
 	if now.Sub(start) > companionLateHop {
 		start = now
 	}
-	r.hopAt = start.Add(time.Duration(distance(point{r.person.X, r.person.Y}, to) / companionSpeed * float64(time.Second)))
+	r.hopAt = start.Add(time.Duration(distance(point{r.person.X, r.person.Y}, to) / companionWalkSpeed(r.persona.ID) * float64(time.Second)))
 	switch {
 	case to.x < r.person.X:
 		r.person.Facing = "left"

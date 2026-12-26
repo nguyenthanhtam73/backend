@@ -9,6 +9,8 @@ import (
 // companionVoice is how one persona behaves. The speech is fixed text; there
 // is no model call.
 type companionVoice struct {
+	// walkSpeed is in world units per second.
+	walkSpeed  float64
 	replyAfter time.Duration
 	greetings  []string
 	replies    map[string][]string
@@ -17,6 +19,7 @@ type companionVoice struct {
 
 var companionVoices = map[string]companionVoice{
 	domain.AICompanionMay: {
+		walkSpeed:  0.028,
 		replyAfter: 1200 * time.Millisecond,
 		greetings:  []string{"Chào bạn mới ghé sảnh nè!", "Bạn tới rồi, Mây vui ghê!"},
 		replies: map[string][]string{
@@ -29,6 +32,7 @@ var companionVoices = map[string]companionVoice{
 		gift: "Bé Mây tặng bạn 5 xu nè!",
 	},
 	domain.AICompanionCam: {
+		walkSpeed:  0.030,
 		replyAfter: time.Second,
 		greetings:  []string{"Hello bạn! Cam đang dạo nè!", "Vào chơi với Cam đi!"},
 		replies: map[string][]string{
@@ -41,6 +45,7 @@ var companionVoices = map[string]companionVoice{
 		gift: "Bé Cam tặng bạn 5 xu nè!",
 	},
 	domain.AICompanionTra: {
+		walkSpeed:  0.025,
 		replyAfter: 1600 * time.Millisecond,
 		greetings:  []string{"Chào bạn, ngồi nghỉ xíu nha.", "Trà chào bạn nè, nhớ uống nước đó."},
 		replies: map[string][]string{
@@ -53,6 +58,7 @@ var companionVoices = map[string]companionVoice{
 		gift: "Bé Trà tặng bạn 5 xu nè!",
 	},
 	domain.AICompanionSuong: {
+		walkSpeed:  0.024,
 		replyAfter: 1800 * time.Millisecond,
 		greetings:  []string{"Chào bạn... Sương vui khi gặp bạn.", "Bạn ghé rồi nè, dạo cùng Sương nha."},
 		replies: map[string][]string{
@@ -65,6 +71,7 @@ var companionVoices = map[string]companionVoice{
 		gift: "Bé Sương tặng bạn 5 xu nè!",
 	},
 	domain.AICompanionGio: {
+		walkSpeed:  0.031,
 		replyAfter: 900 * time.Millisecond,
 		greetings:  []string{"Chào bạn! Gió đang khởi động nè.", "Ê bạn, đi dạo một vòng với Gió không?"},
 		replies: map[string][]string{
@@ -77,6 +84,7 @@ var companionVoices = map[string]companionVoice{
 		gift: "Bé Gió tặng bạn 5 xu nè!",
 	},
 	domain.AICompanionMam: {
+		walkSpeed:  0.027,
 		replyAfter: 1400 * time.Millisecond,
 		greetings:  []string{"Chào bạn, Mầm ra hóng gió xíu.", "Bạn ghé chơi hả, Mầm chào nha."},
 		replies: map[string][]string{
