@@ -64,14 +64,13 @@ func refreshExpiry(t *testing.T, raw string) time.Time {
 	return claims.ExpiresAt.Time.UTC()
 }
 
-func assertExpiryNear(t *testing.T, got, want time.Time) {
+// assertExpiryNear checks that got is ttl after some moment between start and
+// now. Password hashing takes several seconds under -race.
+func assertExpiryNear(t *testing.T, got, start time.Time, ttl time.Duration) {
 	t.Helper()
-	delta := got.Sub(want)
-	if delta < 0 {
-		delta = -delta
-	}
-	if delta > 2*time.Second {
-		t.Fatalf("exp %s, want about %s (delta %s)", got, want, delta)
+	issued := got.Add(-ttl)
+	if issued.Before(start.Add(-2*time.Second)) || issued.After(time.Now().Add(2*time.Second)) {
+		t.Fatalf("exp %s is not %s after a call made since %s", got, ttl, start)
 	}
 }
 
@@ -96,7 +95,7 @@ func TestAndroidLoginRefreshTTL(t *testing.T) {
 		t.Fatalf("access expires_in=%d", res.Tokens.ExpiresIn)
 	}
 	exp := refreshExpiry(t, res.Tokens.RefreshToken)
-	assertExpiryNear(t, exp, before.Add(90*24*time.Hour))
+	assertExpiryNear(t, exp, before, 90*24*time.Hour)
 	sess := sessionByRefresh(t, sessions, tok, res.Tokens.RefreshToken)
 	if sess.ClientKind != domain.RefreshClientAndroid {
 		t.Fatalf("client=%q", sess.ClientKind)
@@ -107,7 +106,7 @@ func TestAndroidLoginRefreshTTL(t *testing.T) {
 
 	web := registerClient(t, uc, "web@example.com", "")
 	webExp := refreshExpiry(t, web.Tokens.RefreshToken)
-	assertExpiryNear(t, webExp, before.Add(7*24*time.Hour))
+	assertExpiryNear(t, webExp, before, 7*24*time.Hour)
 	webSess := sessionByRefresh(t, sessions, tok, web.Tokens.RefreshToken)
 	if webSess.ClientKind != domain.RefreshClientWeb {
 		t.Fatalf("web client=%q", webSess.ClientKind)
@@ -119,7 +118,7 @@ func TestAndroidLoginRefreshTTL(t *testing.T) {
 	for i, client := range []string{"ios", "Android", "ANDROID", "web"} {
 		other := registerClient(t, uc, "other"+string(rune('a'+i))+"@example.com", client)
 		got := refreshExpiry(t, other.Tokens.RefreshToken)
-		assertExpiryNear(t, got, before.Add(7*24*time.Hour))
+		assertExpiryNear(t, got, before, 7*24*time.Hour)
 		sess := sessionByRefresh(t, sessions, tok, other.Tokens.RefreshToken)
 		if sess.ClientKind != domain.RefreshClientWeb {
 			t.Fatalf("client %q stored as %q", client, sess.ClientKind)
@@ -140,7 +139,7 @@ func TestRefreshKeepsAndroidClientKind(t *testing.T) {
 		t.Fatal("expected a rotated refresh token")
 	}
 	exp := refreshExpiry(t, next.Tokens.RefreshToken)
-	assertExpiryNear(t, exp, before.Add(90*24*time.Hour))
+	assertExpiryNear(t, exp, before, 90*24*time.Hour)
 	sess := sessionByRefresh(t, sessions, tok, next.Tokens.RefreshToken)
 	if sess.ClientKind != domain.RefreshClientAndroid {
 		t.Fatalf("rotated client=%q", sess.ClientKind)

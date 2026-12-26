@@ -429,6 +429,10 @@ func TestRoomReconnectDuringGraceFreesTheSeat(t *testing.T) {
 type memberGate struct {
 	members map[string]map[uuid.UUID]struct{}
 	fail    error
+	ended   map[string]bool
+	// onInvite and onAccept run while the hub lock is released.
+	onInvite func()
+	onAccept func()
 }
 
 func (g *memberGate) allow(code string, ids ...uuid.UUID) {

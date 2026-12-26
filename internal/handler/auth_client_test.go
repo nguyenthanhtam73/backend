@@ -203,6 +203,13 @@ func newAdminMeApp(t *testing.T) *fiber.App {
 	return app
 }
 
+// issuedSince reports whether exp is ttl after some moment between start and
+// now. Password hashing takes several seconds under -race.
+func issuedSince(exp, start time.Time, ttl time.Duration) bool {
+	issued := exp.Add(-ttl)
+	return !issued.Before(start.Add(-2*time.Second)) && !issued.After(time.Now().Add(2*time.Second))
+}
+
 func TestLoginClientMarkerSetsRefreshTTL(t *testing.T) {
 	app := newClientAuthApp(t)
 	before := time.Now().UTC()
@@ -215,7 +222,7 @@ func TestLoginClientMarkerSetsRefreshTTL(t *testing.T) {
 	}
 	_, androidRefresh := tokensFrom(t, reg)
 	androidExp := jwtExpiry(t, androidRefresh)
-	if d := androidExp.Sub(before.Add(90 * 24 * time.Hour)); d < -2*time.Second || d > 2*time.Second {
+	if !issuedSince(androidExp, before, 90*24*time.Hour) {
 		t.Fatalf("android exp %s", androidExp)
 	}
 
@@ -227,7 +234,7 @@ func TestLoginClientMarkerSetsRefreshTTL(t *testing.T) {
 	}
 	_, webRefresh := tokensFrom(t, webReg)
 	webExp := jwtExpiry(t, webRefresh)
-	if d := webExp.Sub(before.Add(7 * 24 * time.Hour)); d < -2*time.Second || d > 2*time.Second {
+	if !issuedSince(webExp, before, 7*24*time.Hour) {
 		t.Fatalf("header web should beat body android, exp %s", webExp)
 	}
 
@@ -238,7 +245,7 @@ func TestLoginClientMarkerSetsRefreshTTL(t *testing.T) {
 	}
 	_, bodyRefresh := tokensFrom(t, bodyLogin)
 	bodyExp := jwtExpiry(t, bodyRefresh)
-	if d := bodyExp.Sub(before.Add(90 * 24 * time.Hour)); d < -2*time.Second || d > 2*time.Second {
+	if !issuedSince(bodyExp, before, 90*24*time.Hour) {
 		t.Fatalf("body android exp %s", bodyExp)
 	}
 
@@ -261,7 +268,7 @@ func TestLoginClientMarkerSetsRefreshTTL(t *testing.T) {
 	}
 	_, rotated := tokensFrom(t, refreshed)
 	rotatedExp := jwtExpiry(t, rotated)
-	if d := rotatedExp.Sub(time.Now().UTC().Add(90 * 24 * time.Hour)); d < -2*time.Second || d > 2*time.Second {
+	if !issuedSince(rotatedExp, before, 90*24*time.Hour) {
 		t.Fatalf("rotated android exp %s", rotatedExp)
 	}
 

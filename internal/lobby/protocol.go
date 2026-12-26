@@ -6,6 +6,11 @@
 // connection and are not account ids. The hub never puts an email, photo,
 // display name, level, or point total on the wire. Room hello and presence
 // add care_streak, the consecutive full-routine day count.
+//
+// A lobby session may invite another session in the same hall into its own
+// shared tree room. The invite frames name people by session id and by the
+// public Person fields. The room code is sent only to the invitee, and only
+// after an accept has joined them.
 package lobby
 
 import (
@@ -93,6 +98,15 @@ const (
 	// is rate_limited and is not broadcast.
 	GestureMinInterval = 2 * time.Second
 	GesturePerMinute   = 20
+
+	// InviteTTL is how long a lobby room invite can be answered.
+	InviteTTL = 60 * time.Second
+
+	// InviteCooldown is the minimum gap between invites from one account to
+	// another. InvitesPerMinute is the cap on one account's invites inside a
+	// rolling minute. Both survive a reconnect and a hall switch.
+	InviteCooldown   = 60 * time.Second
+	InvitesPerMinute = 5
 )
 
 // Client ops.
@@ -108,6 +122,17 @@ const (
 	OpHide       = "hide"
 	OpLeave      = "leave"
 	OpNudge      = "nudge"
+
+	// OpInvite asks a lobby session into the sender's room. OpInviteReply
+	// answers with decision "accept" or "decline". Both are lobby frames.
+	OpInvite      = "invite"
+	OpInviteReply = "invite-reply"
+)
+
+// Invite reply decisions.
+const (
+	DecisionAccept  = "accept"
+	DecisionDecline = "decline"
 )
 
 // Server ops. tree_watered and tree_level_up are queued by the server.
@@ -121,6 +146,15 @@ const (
 	OpReplaced    = "replaced"
 	OpTreeWatered = "tree_watered"
 	OpTreeLevelUp = "tree_level_up"
+
+	// OpInviteSent acknowledges the inviter. OpInviteReceived is the invitee's
+	// popup. OpInviteJoined carries the room code to the invitee after an
+	// accept. OpInviteAccepted and OpInviteDeclined tell the inviter.
+	OpInviteSent     = "invite_sent"
+	OpInviteReceived = "invite_received"
+	OpInviteJoined   = "invite_joined"
+	OpInviteAccepted = "invite_accepted"
+	OpInviteDeclined = "invite_declined"
 )
 
 // Error codes on op "error".
@@ -139,6 +173,16 @@ const (
 	CodeRoomEnded          = "room_ended"
 	CodeNotMember          = "not_a_member"
 	CodeUnavailable        = "unavailable"
+
+	// Invite codes. Invites also use unknown_target, room_full, room_ended,
+	// room_not_found, not_available, and unavailable.
+	CodeNoActiveRoom      = "no_active_room"
+	CodeTargetInRoom      = "target_in_room"
+	CodeAlreadyInSameRoom = "already_in_same_room"
+	CodeAlreadyInRoom     = "already_in_room"
+	CodeInviteCooldown    = "invite_cooldown"
+	CodeInviteRateLimited = "invite_rate_limited"
+	CodeInviteExpired     = "invite_expired"
 )
 
 // Channels. "room" is an 8-person invite room. With no RoomGate the hub
