@@ -141,6 +141,9 @@ func AutoMigrate(db *gorm.DB) error {
 	if err := applyAIActivities(db); err != nil {
 		return err
 	}
+	if err := applyCaro(db); err != nil {
+		return err
+	}
 	return PrepareOutageApologySchema(db)
 }
 

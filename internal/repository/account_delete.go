@@ -52,7 +52,7 @@ func (r *UserDataRepository) FindUser(ctx context.Context, userID uuid.UUID) (*d
 // mascot_rooms owned by this account, mascot_room_members,
 // mascot_room_active_seats, daily_quest_claims, user_ai_friendships,
 // ai_quiz_answers, ai_lost_item_claims, ai_wash_sessions, ai_room_visits,
-// ai_lobby_greets,
+// ai_lobby_greets, caro_entries, caro_boss_wins, caro_matches against an AI,
 // subscriptions, admin_skin_reviews owned by this account, beta_signups whose
 // email matches.
 //
@@ -62,7 +62,9 @@ func (r *UserDataRepository) FindUser(ctx context.Context, userID uuid.UUID) (*d
 // email or recipient column), usage_events (user_id replaced), payment_orders
 // (user_id NULL, custom data and webhook cleared; invoice number, amounts,
 // and dates kept), payment_ops_events (invoice number unchanged),
-// plan_change_logs (user ids NULL, this account's actor email cleared).
+// plan_change_logs (user ids NULL, this account's actor email cleared),
+// caro_matches against another player (this seat blanked, and the other
+// player's entry no longer names the account).
 //
 // Nullability of payment_orders.user_id and plan_change_logs user ids is
 // applied once at startup (migration 024). This path only reads that state.
