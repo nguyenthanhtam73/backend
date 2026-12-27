@@ -89,54 +89,58 @@ func (r *CaroRepository) Start(ctx context.Context, match domain.CaroMatch, seat
 	if err != nil {
 		return err
 	}
-	if !domain.ValidCaroStake(match.Stake) {
+	return db.Transaction(func(tx *gorm.DB) error {
+		return startCaroMatch(tx, match, seats, now)
+	})
+}
+
+func startCaroMatch(tx *gorm.DB, match domain.CaroMatch, seats []domain.CaroEntry, now time.Time) error {
+	if !domain.ValidCaroStake(match.Stake) || (match.GuestSeat != "" && match.Stake != 0) {
 		return domain.NewCaroError(domain.CaroCodeInvalidStake)
 	}
 	match.Status = domain.CaroStatusActive
 	match.CreatedAt, match.HeartbeatAt = now.UTC(), now.UTC()
-	return db.Transaction(func(tx *gorm.DB) error {
-		if err := lockCaroUsers(tx, seats); err != nil {
+	if err := lockCaroUsers(tx, seats); err != nil {
+		return err
+	}
+	for _, seat := range seats {
+		var live []domain.CaroEntry
+		if err := tx.Where("user_id = ? AND result = ''", seat.UserID).Limit(1).Find(&live).Error; err != nil {
 			return err
 		}
-		for _, seat := range seats {
-			var live []domain.CaroEntry
-			if err := tx.Where("user_id = ? AND result = ''", seat.UserID).Limit(1).Find(&live).Error; err != nil {
-				return err
-			}
-			if len(live) > 0 {
-				return &domain.CaroError{Code: domain.CaroCodeAlreadyInMatch, UserID: seat.UserID, MatchID: live[0].MatchID}
-			}
-			if match.Stake == 0 {
-				continue
-			}
-			if err := caroCapsLeft(tx, seat.UserID, seat.OpponentKey, now); err != nil {
-				return err
-			}
+		if len(live) > 0 {
+			return &domain.CaroError{Code: domain.CaroCodeAlreadyInMatch, UserID: seat.UserID, MatchID: live[0].MatchID}
 		}
-		if err := tx.Create(&match).Error; err != nil {
+		if match.Stake == 0 {
+			continue
+		}
+		if err := caroCapsLeft(tx, seat.UserID, seat.OpponentKey, now); err != nil {
 			return err
 		}
-		for _, seat := range seats {
-			seat.MatchID, seat.Stake, seat.Day, seat.CreatedAt = match.ID, match.Stake, caroDay(now), now.UTC()
-			if err := tx.Omit(clause.Associations).Create(&seat).Error; err != nil {
-				return err
-			}
-			if match.Stake == 0 {
-				continue
-			}
-			// debitCoins spends earned xu only, the rule for anything random.
-			_, _, err := debitCoins(tx, seat.UserID, int64(match.Stake),
-				"caro:stake:"+match.ID.String()+":"+seat.Seat, domain.CoinReasonCaroStake, now)
-			if errors.Is(err, ErrNotEnoughCoins) {
-				balance, _ := coinBalance(tx, seat.UserID)
-				return &domain.CaroError{Code: domain.CaroCodeInsufficientXu, UserID: seat.UserID, RequiredXu: match.Stake, BalanceXu: balance}
-			}
-			if err != nil {
-				return err
-			}
+	}
+	if err := tx.Create(&match).Error; err != nil {
+		return err
+	}
+	for _, seat := range seats {
+		seat.MatchID, seat.Stake, seat.Day, seat.CreatedAt = match.ID, match.Stake, caroDay(now), now.UTC()
+		if err := tx.Omit(clause.Associations).Create(&seat).Error; err != nil {
+			return err
 		}
-		return nil
-	})
+		if match.Stake == 0 {
+			continue
+		}
+		// debitCoins spends earned xu only, the rule for anything random.
+		_, _, err := debitCoins(tx, seat.UserID, int64(match.Stake),
+			"caro:stake:"+match.ID.String()+":"+seat.Seat, domain.CoinReasonCaroStake, now)
+		if errors.Is(err, ErrNotEnoughCoins) {
+			balance, _ := coinBalance(tx, seat.UserID)
+			return &domain.CaroError{Code: domain.CaroCodeInsufficientXu, UserID: seat.UserID, RequiredXu: match.Stake, BalanceXu: balance}
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func lockCaroUsers(tx *gorm.DB, seats []domain.CaroEntry) error {
@@ -226,16 +230,26 @@ func (r *CaroRepository) Settle(ctx context.Context, outcome domain.CaroOutcome,
 			return nil
 		}
 		for _, e := range entries {
+			// Anyone can open their own link and give up as the guest, so only
+			// five in a row against a guest ranks.
+			e.Unranked = match.GuestSeat != "" && match.Winner == e.Seat && match.EndReason != domain.CaroEndFiveInRow
 			got, err := settleCaroEntry(tx, match, e, now)
 			if err != nil {
 				return err
 			}
-			if err := recordCaroWeekly(tx, e.UserID, got.Result, outcome.Nicknames[e.UserID], now); err != nil {
-				return err
+			if !e.Unranked {
+				if err := recordCaroWeekly(tx, e.UserID, got.Result, outcome.Nicknames[e.UserID], now); err != nil {
+					return err
+				}
 			}
 			out.Players[e.UserID] = got
 		}
-		return nil
+		if match.GuestSeat == "" {
+			return nil
+		}
+		return tx.Model(&domain.CaroInvite{}).
+			Where("match_id = ? AND status = ?", match.ID, domain.CaroInviteActive).
+			Update("status", domain.CaroInviteCompleted).Error
 	})
 	return out, err
 }
@@ -287,7 +301,7 @@ func settleCaroEntry(tx *gorm.DB, match domain.CaroMatch, e domain.CaroEntry, no
 		Where("match_id = ? AND user_id = ?", e.MatchID, e.UserID).
 		Updates(map[string]any{
 			"result": e.Result, "net": e.Net, "payout": e.Payout, "boss_bonus": e.BossBonus,
-			"settled_day": day, "settled_at": now.UTC(),
+			"settled_day": day, "settled_at": now.UTC(), "unranked": e.Unranked,
 		}).Error; err != nil {
 		return zero, err
 	}
@@ -307,7 +321,7 @@ func caroResultOf(tx *gorm.DB, e domain.CaroEntry, now time.Time) (domain.CaroPl
 		return out, err
 	}
 	out.DailyWinXu = max(0, net)
-	if e.Result == domain.CaroResultWin {
+	if e.Result == domain.CaroResultWin && !e.Unranked {
 		quest, err := caroDailyQuest(tx, e.UserID, caroDay(now))
 		if err != nil {
 			return out, err
@@ -458,6 +472,15 @@ func (r *CaroRepository) WinStreak(ctx context.Context, userID uuid.UUID, oppone
 func deleteUserCaroRows(tx *gorm.DB, userID uuid.UUID) error {
 	if !tx.Migrator().HasTable(&domain.CaroEntry{}) {
 		return nil
+	}
+	if tx.Migrator().HasTable(&domain.CaroInvite{}) {
+		if err := tx.Where("id IN (?)", tx.Model(&domain.CaroInvite{}).Select("match_id").Where("inviter_user_id = ?", userID)).
+			Delete(&domain.CaroMatch{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("inviter_user_id = ?", userID).Delete(&domain.CaroInvite{}).Error; err != nil {
+			return err
+		}
 	}
 	if err := tx.Model(&domain.CaroEntry{}).
 		Where("opponent_key = ?", domain.CaroUserOpponentKey(userID)).

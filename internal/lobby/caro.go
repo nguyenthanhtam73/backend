@@ -19,6 +19,10 @@ const (
 	OpCaroMatchStart         = "caro_match_start"
 	OpCaroMove               = "caro_move"
 	OpCaroMatchEnd           = "caro_match_end"
+	// OpCaroInviteJoin tells an inviter that a guest is waiting on their link.
+	// OpCaroInviteClosed tells them the guest stopped waiting.
+	OpCaroInviteJoin   = "caro_invite_join"
+	OpCaroInviteClosed = "caro_invite_closed"
 )
 
 // Reasons a session id cannot be challenged.

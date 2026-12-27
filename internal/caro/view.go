@@ -62,6 +62,8 @@ type PlayerView struct {
 	You      bool   `json:"you"`
 	Nickname string `json:"nickname"`
 	Persona  string `json:"persona,omitempty"`
+	// IsGuest marks a friend-invite player without an account.
+	IsGuest bool `json:"is_guest,omitempty"`
 	// ID is a human player's lobby id, the target of a rematch challenge. It
 	// is empty once they have left.
 	ID string `json:"id,omitempty"`
@@ -105,10 +107,16 @@ type frame struct {
 	Op        string         `json:"op"`
 	Match     *MatchView     `json:"match,omitempty"`
 	Challenge *ChallengeView `json:"challenge,omitempty"`
+	Invite    *InviteNotice  `json:"invite,omitempty"`
 }
 
 func encodeFrame(channel, op string, match *MatchView, ch *ChallengeView) []byte {
-	body, err := json.Marshal(frame{V: lobby.ProtocolVersion, Channel: channel, Op: op, Match: match, Challenge: ch})
+	return marshalFrame(frame{Channel: channel, Op: op, Match: match, Challenge: ch})
+}
+
+func marshalFrame(f frame) []byte {
+	f.V = lobby.ProtocolVersion
+	body, err := json.Marshal(f)
 	if err != nil {
 		return nil
 	}
@@ -137,7 +145,7 @@ func (mt *match) view(viewer uint8, now time.Time) MatchView {
 		}
 		v.Players[seatName(p)] = PlayerView{
 			Seat: seatName(p), Kind: kind, You: p == viewer,
-			Nickname: s.nickname, Persona: s.persona, ConsecutiveTimeouts: s.timeouts,
+			Nickname: s.nickname, Persona: s.persona, IsGuest: s.guest, ConsecutiveTimeouts: s.timeouts,
 		}
 	}
 	if n := len(mt.moves); n > 0 {
@@ -169,5 +177,22 @@ func (mt *match) view(viewer uint8, now time.Time) MatchView {
 			DailyQuestReady: res.DailyQuestReady,
 		}
 	}
+	// A guest has no wallet, so their result is the outcome alone.
+	if viewer == mt.guest && viewer != empty && (mt.status == domain.CaroStatusFinished || mt.status == domain.CaroStatusVoid) {
+		v.Result = &ResultView{Outcome: outcomeFor(mt.status, mt.winner, viewer)}
+	}
 	return v
+}
+
+func outcomeFor(status, winner string, viewer uint8) string {
+	switch {
+	case status == domain.CaroStatusVoid:
+		return domain.CaroResultVoid
+	case winner == domain.CaroDraw:
+		return domain.CaroResultDraw
+	case winner == seatName(viewer):
+		return domain.CaroResultWin
+	default:
+		return domain.CaroResultLoss
+	}
 }

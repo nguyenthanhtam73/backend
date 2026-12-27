@@ -39,6 +39,14 @@ func seatName(p uint8) string {
 	}
 }
 
+// stoneOf is the stone of a stored seat name. Anything but o is x.
+func stoneOf(seat string) uint8 {
+	if seat == domain.CaroSeatO {
+		return stoneO
+	}
+	return stoneX
+}
+
 // board is row-major: cell = row*size + col.
 type board [cells]uint8
 

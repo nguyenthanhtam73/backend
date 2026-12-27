@@ -271,6 +271,7 @@ func Router(app *fiber.App, cfg *config.Config, db *gorm.DB, tok *token.Service,
 			lobbyH.AttachCaro(tables)
 			lobbyH.Register(api)
 			NewCaroHandler(tables, cfg).Register(api, jwt)
+			NewCaroInviteHandler(tables, cfg, tok).Register(api, jwt, jwtOptional)
 			roomRepo := repository.NewMascotRoomRepository(db)
 			care := roomcare.NewCache(routineRepo)
 			lobbyHub.SetRoomGate(newMascotRoomGate(roomRepo))

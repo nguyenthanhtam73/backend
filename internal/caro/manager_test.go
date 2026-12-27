@@ -86,6 +86,7 @@ type sentFrame struct {
 	V         int            `json:"v"`
 	Match     *MatchView     `json:"match"`
 	Challenge *ChallengeView `json:"challenge"`
+	Invite    *InviteNotice  `json:"invite"`
 	raw       string
 }
 
@@ -97,6 +98,8 @@ type testHall struct {
 	hidden map[uuid.UUID]bool
 	// away holds accounts whose socket is closed.
 	away map[uuid.UUID]bool
+	// deaf holds accounts whose socket is open but takes no frames.
+	deaf map[uuid.UUID]bool
 
 	badges      map[uuid.UUID]domain.CaroBadge
 	badgesUntil time.Time
@@ -138,7 +141,7 @@ func (h *testHall) SendToUser(userID uuid.UUID, build func(string) []byte) bool 
 	raw := build("lobby")
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if _, ok := h.people[userID]; !ok {
+	if _, ok := h.people[userID]; !ok || h.deaf[userID] {
 		return false
 	}
 	var f sentFrame
@@ -206,7 +209,7 @@ func newRigThink(t *testing.T, think time.Duration) *rig {
 	t.Cleanup(func() { _ = sqlDB.Close() })
 	if err := db.AutoMigrate(&domain.User{}, &domain.UserCoinWallet{}, &domain.UserCoinLedger{},
 		&domain.CaroMatch{}, &domain.CaroEntry{}, &domain.CaroBossWin{},
-		&domain.CaroDailyQuestClaim{}, &domain.CaroWeeklyStat{}); err != nil {
+		&domain.CaroDailyQuestClaim{}, &domain.CaroWeeklyStat{}, &domain.CaroInvite{}); err != nil {
 		t.Fatal(err)
 	}
 	r := &rig{
@@ -214,6 +217,7 @@ func newRigThink(t *testing.T, think time.Duration) *rig {
 		hall: &testHall{
 			people: map[uuid.UUID]lobby.Person{}, frames: map[uuid.UUID][]sentFrame{},
 			crowns: map[uuid.UUID]time.Time{}, hidden: map[uuid.UUID]bool{}, away: map[uuid.UUID]bool{},
+			deaf: map[uuid.UUID]bool{},
 		},
 		clock: &testClock{now: time.Date(2026, 12, 27, 10, 0, 0, 0, streaktime.Location)},
 	}
