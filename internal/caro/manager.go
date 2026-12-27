@@ -41,6 +41,14 @@ type Store interface {
 	ClaimDailyQuest(ctx context.Context, userID uuid.UUID, now time.Time) (domain.CaroDailyQuest, int64, error)
 	WeekBoard(ctx context.Context, userID uuid.UUID, limit int, now time.Time) ([]domain.CaroStanding, domain.CaroStanding, error)
 	WeekBadges(ctx context.Context, now time.Time) (map[uuid.UUID]domain.CaroBadge, error)
+
+	DisplayName(ctx context.Context, userID uuid.UUID) (string, error)
+	CreateInvite(ctx context.Context, invite domain.CaroInvite, maxOpen int, now time.Time) error
+	Invite(ctx context.Context, code string) (domain.CaroInvite, error)
+	CancelInvite(ctx context.Context, code string, inviterID uuid.UUID, now time.Time) (bool, error)
+	ClaimInvite(ctx context.Context, claim domain.CaroInviteClaim, match *domain.CaroMatch, now time.Time) (bool, error)
+	StartInviteMatch(ctx context.Context, code string, match domain.CaroMatch, seats []domain.CaroEntry, now time.Time) (bool, error)
+	CloseInvite(ctx context.Context, code string) (bool, error)
 }
 
 // Lobby is the part of *lobby.Hub the tables use. None of these may be called
@@ -95,7 +103,9 @@ type seat struct {
 	userID   uuid.UUID
 	nickname string
 	// persona is set on the AI seat only.
-	persona  string
+	persona string
+	// guest is the seat of a friend-invite player without an account.
+	guest    bool
 	timeouts int
 }
 
@@ -106,6 +116,8 @@ type match struct {
 	stake int
 	// seats is indexed by stone.
 	seats [3]seat
+	// guest is the guest's stone on a friend-invite match, or empty.
+	guest uint8
 	tier  Tier
 	boss  bool
 	gen   uint64
@@ -537,7 +549,8 @@ func (m *Manager) settleLocked(mt *match) {
 			mt.crowned[userID] = won
 		}
 	}
-	if bot := mt.seats[stoneO].persona; bot != "" && mt.status == domain.CaroStatusFinished {
+	// Guest matches do not move the hidden tiers of the hall.
+	if bot := mt.seats[stoneO].persona; bot != "" && mt.guest == empty && mt.status == domain.CaroStatusFinished {
 		m.tiers.Completed(bot, mt.gen)
 	}
 	m.unregister(mt)
@@ -574,10 +587,11 @@ func (m *Manager) CrownUntil(ctx context.Context, userID uuid.UUID) time.Time {
 }
 
 // viewLocked is mt as viewer sees it, with each player's current lobby id.
+// A guest gets no lobby ids: they cannot challenge anyone.
 func (m *Manager) viewLocked(mt *match, viewer uint8) MatchView {
 	v := mt.view(viewer, m.clock.Now())
 	for _, p := range []uint8{stoneX, stoneO} {
-		if userID := mt.seats[p].userID; userID != uuid.Nil {
+		if userID := mt.seats[p].userID; userID != uuid.Nil && viewer != mt.guest {
 			card, _ := m.hall.PersonFor(userID)
 			player := v.Players[seatName(p)]
 			player.ID = card.ID
@@ -612,9 +626,16 @@ func (m *Manager) Move(ctx context.Context, userID, matchID uuid.UUID, row, col 
 	mt.mu.Lock()
 	defer mt.mu.Unlock()
 	me := mt.seatOf(userID)
-	switch {
-	case me == empty:
+	if me == empty {
 		return zero, domain.NewCaroError(domain.CaroCodeMatchNotFound)
+	}
+	return m.moveLocked(mt, me, row, col)
+}
+
+// moveLocked places a stone for the player holding stone me.
+func (m *Manager) moveLocked(mt *match, me uint8, row, col int) (MatchView, error) {
+	var zero MatchView
+	switch {
 	case mt.status != domain.CaroStatusActive:
 		return zero, domain.NewCaroError(domain.CaroCodeMatchOver)
 	case mt.turn == me && !m.clock.Now().Before(mt.deadline):
@@ -667,6 +688,11 @@ func (m *Manager) concede(ctx context.Context, userID, matchID uuid.UUID, reason
 	if me == empty {
 		return zero, domain.NewCaroError(domain.CaroCodeMatchNotFound)
 	}
+	return m.concedeLocked(mt, me, reason)
+}
+
+func (m *Manager) concedeLocked(mt *match, me uint8, reason string) (MatchView, error) {
+	var zero MatchView
 	if mt.status != domain.CaroStatusActive {
 		return zero, domain.NewCaroError(domain.CaroCodeMatchOver)
 	}
@@ -713,8 +739,8 @@ func (m *Manager) Get(ctx context.Context, userID, matchID uuid.UUID) (MatchView
 	return zero, domain.NewCaroError(domain.CaroCodeMatchNotFound)
 }
 
-// replay rebuilds a stored match for the player who owns entry.
-func (m *Manager) replay(ctx context.Context, record domain.CaroMatch, entry domain.CaroEntry) (MatchView, error) {
+// restore rebuilds a stored match without anyone's settlement.
+func (m *Manager) restore(record domain.CaroMatch) *match {
 	mt := &match{
 		id: record.ID, mode: record.Mode, stake: record.Stake, boss: record.IsBoss,
 		status: record.Status, winner: record.Winner, endReason: record.EndReason,
@@ -728,9 +754,9 @@ func (m *Manager) replay(ctx context.Context, record domain.CaroMatch, entry dom
 	} else {
 		mt.seats[stoneO] = seat{userID: record.PlayerO, nickname: m.nicknameOf(record.PlayerO)}
 	}
-	me := stoneX
-	if entry.Seat == domain.CaroSeatO {
-		me = stoneO
+	if record.GuestSeat != "" {
+		mt.guest = stoneOf(record.GuestSeat)
+		mt.seats[mt.guest] = seat{nickname: record.GuestName, guest: true}
 	}
 	if record.EndReason == domain.CaroEndFiveInRow && len(mt.moves) > 0 {
 		mt.winning = winningLine(&mt.board, mt.moves[len(mt.moves)-1])
@@ -742,6 +768,13 @@ func (m *Manager) replay(ctx context.Context, record domain.CaroMatch, entry dom
 		}
 		mt.seats[loser].timeouts = domain.CaroMaxTimeouts
 	}
+	return mt
+}
+
+// replay rebuilds a stored match for the player who owns entry.
+func (m *Manager) replay(ctx context.Context, record domain.CaroMatch, entry domain.CaroEntry) (MatchView, error) {
+	mt := m.restore(record)
+	me := stoneOf(entry.Seat)
 	if entry.Result != "" {
 		day, err := m.store.Day(ctx, entry.UserID, m.clock.Now())
 		if err != nil {
@@ -755,7 +788,7 @@ func (m *Manager) replay(ctx context.Context, record domain.CaroMatch, entry dom
 			Result: entry.Result, PayoutXu: entry.Payout, NetXu: entry.Net, BossBonus: entry.BossBonus,
 			BalanceXu: day.BalanceXu, DailyWinXu: day.DailyWinXu,
 			Capped:          entry.Result == domain.CaroResultWin && entry.Net < entry.Stake,
-			DailyQuestReady: quest.UnlockedBy(entry.Result, entry.SettledDay),
+			DailyQuestReady: !entry.Unranked && quest.UnlockedBy(entry.Result, entry.SettledDay),
 		}}
 		mt.crowned = map[uuid.UUID]bool{entry.UserID: day.BossBonusClaimed}
 	}
