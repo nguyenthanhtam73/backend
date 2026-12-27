@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"net/url"
 	"strings"
 	"sync"
@@ -31,6 +32,22 @@ type LobbyHandler struct {
 	tokens *token.Service
 	cfg    *config.Config
 	lookup middleware.UserLookup
+	caro   lobbyCaro
+}
+
+// lobbyCaro is what the socket tells the Caro tables.
+type lobbyCaro interface {
+	// CrownUntil is when the account's Caro crown ends, or zero.
+	CrownUntil(ctx context.Context, userID uuid.UUID) time.Time
+	// Leave forfeits the account's live match and drops its challenges.
+	Leave(userID uuid.UUID)
+}
+
+// AttachCaro connects leaving the lobby and the daily Boss crown.
+func (h *LobbyHandler) AttachCaro(c lobbyCaro) {
+	if h != nil {
+		h.caro = c
+	}
 }
 
 // NewLobbyHandler wires the shared lobby socket.
@@ -270,6 +287,11 @@ func (h *LobbyHandler) Serve(conn *websocket.Conn) {
 	if admin, _ := conn.Locals(mascotClosetAdminKey).(bool); admin {
 		h.hub.NoteClosetAdmin(peer, true)
 	}
+	if h.caro != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		h.hub.SetCrown(userID, h.caro.CrownUntil(ctx, userID))
+		cancel()
+	}
 	defer func() {
 		h.hub.Disconnect(peer)
 		peer.Close()
@@ -298,6 +320,9 @@ func (h *LobbyHandler) Serve(conn *websocket.Conn) {
 		}
 		if out.Notify != nil {
 			out.Notify.Send(out.NotifyBody)
+		}
+		if out.Left && h.caro != nil {
+			h.caro.Leave(userID)
 		}
 	}
 }
