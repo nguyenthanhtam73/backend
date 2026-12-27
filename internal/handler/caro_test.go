@@ -57,11 +57,12 @@ type caroPlayer struct {
 }
 
 type caroApp struct {
-	t   *testing.T
-	app *fiber.App
-	db  *gorm.DB
-	hub *lobby.Hub
-	m   *caro.Manager
+	t      *testing.T
+	app    *fiber.App
+	db     *gorm.DB
+	hub    *lobby.Hub
+	m      *caro.Manager
+	tokens *token.Service
 }
 
 // newCaroApp signs a request in as the account named by X-User, an admin
@@ -76,7 +77,7 @@ func newCaroApp(t *testing.T) *caroApp {
 	}
 	if err := db.AutoMigrate(&domain.User{}, &domain.UserCoinWallet{}, &domain.UserCoinLedger{},
 		&domain.CaroMatch{}, &domain.CaroEntry{}, &domain.CaroBossWin{},
-		&domain.CaroDailyQuestClaim{}, &domain.CaroWeeklyStat{}); err != nil {
+		&domain.CaroDailyQuestClaim{}, &domain.CaroWeeklyStat{}, &domain.CaroInvite{}); err != nil {
 		t.Fatal(err)
 	}
 	hub := lobby.NewHub(lobby.Config{Companions: true})
@@ -97,8 +98,14 @@ func newCaroApp(t *testing.T) *caroApp {
 		}
 		return c.Next()
 	}
-	NewCaroHandler(m, &config.Config{AdminEmails: []string{adminEmail}}).Register(app.Group("/api/v1"), auth)
-	return &caroApp{t: t, app: app, db: db, hub: hub, m: m}
+	tokens, err := token.NewService(config.JWTConfig{Secret: "test-secret-for-caro-guests-32b!", AccessTTL: time.Hour, RefreshTTL: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := &config.Config{AdminEmails: []string{adminEmail}}
+	NewCaroHandler(m, cfg).Register(app.Group("/api/v1"), auth)
+	NewCaroInviteHandler(m, cfg, tokens).Register(app.Group("/api/v1"), auth, auth)
+	return &caroApp{t: t, app: app, db: db, hub: hub, m: m, tokens: tokens}
 }
 
 func (a *caroApp) player(nickname string, xu int64) caroPlayer {
