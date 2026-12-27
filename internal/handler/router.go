@@ -3,6 +3,7 @@ package handler
 import (
 	"time"
 
+	"github.com/dadiary/backend/internal/caro"
 	"github.com/dadiary/backend/internal/config"
 	"github.com/dadiary/backend/internal/lobby"
 	"github.com/dadiary/backend/internal/middleware"
@@ -258,11 +259,18 @@ func Router(app *fiber.App, cfg *config.Config, db *gorm.DB, tok *token.Service,
 		if tok != nil {
 			lobbyHub := lobby.NewHub(lobby.Config{Companions: true})
 			lobbyHub.Start()
+			tables := caro.NewManager(repository.NewCaroRepository(db), lobbyHub, caro.Config{})
+			tables.Start()
 			app.Hooks().OnShutdown(func() error {
+				// Caro first, so its refunds can still reach open sockets.
+				tables.Shutdown()
 				lobbyHub.Stop()
 				return nil
 			})
-			NewLobbyHandler(lobbyHub, tok, cfg, userLookup).Register(api)
+			lobbyH := NewLobbyHandler(lobbyHub, tok, cfg, userLookup)
+			lobbyH.AttachCaro(tables)
+			lobbyH.Register(api)
+			NewCaroHandler(tables, cfg).Register(api, jwt)
 			roomRepo := repository.NewMascotRoomRepository(db)
 			care := roomcare.NewCache(routineRepo)
 			lobbyHub.SetRoomGate(newMascotRoomGate(roomRepo))
