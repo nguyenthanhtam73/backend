@@ -49,6 +49,8 @@ type Outcome struct {
 	KickBody   []byte
 	Notify     Peer
 	NotifyBody []byte
+	// Left is set when the client's leave removed its seat.
+	Left bool
 }
 
 // Counters are process-local traffic totals since the hub was created.
@@ -96,6 +98,8 @@ type Hub struct {
 	careFn     func(context.Context, []uuid.UUID) map[uuid.UUID]int
 	gestures   map[uuid.UUID]*gestureBudget
 	lastCounts []Count
+	// crowns holds each Caro crown's expiry.
+	crowns map[uuid.UUID]time.Time
 
 	invites        map[string]*invite
 	inviteCooldown map[invitePair]time.Time
@@ -233,6 +237,7 @@ func NewHub(cfg Config) *Hub {
 		rooms:      map[string]*hall{},
 		mateCache:  map[uuid.UUID]mateCacheEntry{},
 		gestures:   map[uuid.UUID]*gestureBudget{},
+		crowns:     map[uuid.UUID]time.Time{},
 
 		invites:        map[string]*invite{},
 		inviteCooldown: map[invitePair]time.Time{},
@@ -698,6 +703,7 @@ func (h *Hub) joinLocked(c *connState, msg clientMsg) Outcome {
 			person: Person{ID: id, Nickname: nick, Outfit: publicOutfit(c, msg.Outfit), Hair: msg.Hair, Accessory: msg.Accessory, Gender: PublicGender(msg.Gender), X: x, Y: y, Facing: facing, Action: action},
 			hide:   map[string]struct{}{},
 		}
+		s.person.HasCaroCrown = h.crownedLocked(c.userID)
 		if hide != nil {
 			s.hide = hide
 		}
@@ -1017,7 +1023,7 @@ func (h *Hub) leaveLocked(c *connState) Outcome {
 	}
 	ch := c.session.wireChannel()
 	h.removeLocked(c.session, true, false)
-	return Outcome{Self: [][]byte{h.track(byeBody(ch))}}
+	return Outcome{Self: [][]byte{h.track(byeBody(ch))}, Left: true}
 }
 
 func (h *Hub) kickLocked(old *session) (Peer, []byte) {
@@ -1462,6 +1468,7 @@ func (h *Hub) collect() []delivery {
 	// trailing empty halls so counts in this tick match what clients should show.
 	h.pruneLocked()
 	h.pruneExpiredMateCacheLocked(h.clock.Now())
+	h.expireCrownsLocked(h.clock.Now())
 	h.pruneInviteLimitsLocked(h.clock.Now())
 	h.stepCompanionsLocked(h.clock.Now())
 

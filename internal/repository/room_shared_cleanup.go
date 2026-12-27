@@ -52,7 +52,7 @@ func deleteRoomTreeRows(tx *gorm.DB, codes []string) error {
 }
 
 // deleteUserRoomSharedRows removes this account's chest claims, nudges,
-// coins, and AI Companion activity. Claims in a room someone else still owns go away with the
+// coins, AI Companion activity, and Caro history. Claims in a room someone else still owns go away with the
 // account. Wallet rows are not diary data; account deletion removes them
 // so the user row can go.
 func deleteUserRoomSharedRows(tx *gorm.DB, userID uuid.UUID) error {
@@ -83,6 +83,9 @@ func deleteUserRoomSharedRows(tx *gorm.DB, userID uuid.UUID) error {
 		if err := tx.Where("user_id = ?", userID).Delete(&domain.UserCoinWallet{}).Error; err != nil {
 			return err
 		}
+	}
+	if err := deleteUserCaroRows(tx, userID); err != nil {
+		return err
 	}
 	for _, model := range []any{
 		&domain.MascotRoomTreeReward{},
