@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sort"
 	"sync"
 	"testing"
@@ -160,18 +161,45 @@ func residentIDs(h *Hub) []string {
 }
 
 func TestResidentsWanted(t *testing.T) {
+	for real, want := range []int{6, 6, 6, 6, 5, 5, 4, 4, 3, 3, 2, 2, 1, 1, 0, 0, 0} {
+		if got := residentsWanted(real, LobbyCap); got != want {
+			t.Errorf("real %d: %d, want %d", real, got, want)
+		}
+	}
+	if got := residentsWanted(LobbyCap, LobbyCap); got != 0 {
+		t.Errorf("full hall: %d", got)
+	}
+	// One seat stays open for the next real person, whatever the cap.
 	for _, c := range []struct{ real, cap, want int }{
-		{0, 28, 4}, {1, 28, 4}, {2, 28, 4}, {3, 28, 3}, {4, 28, 3},
-		{5, 28, 2}, {6, 28, 1}, {7, 28, 0}, {28, 28, 0},
-		{1, 3, 1}, {2, 3, 0}, {3, 3, 0},
+		{0, 7, 6}, {1, 7, 5}, {4, 7, 2}, {6, 7, 0}, {7, 7, 0},
+		{1, 3, 1}, {2, 3, 0}, {3, 3, 0}, {0, 1, 0},
 	} {
 		if got := residentsWanted(c.real, c.cap); got != c.want {
-			t.Fatalf("real %d cap %d: %d, want %d", c.real, c.cap, got, c.want)
+			t.Errorf("real %d cap %d: %d, want %d", c.real, c.cap, got, c.want)
 		}
-		if c.real < 5 && c.cap == 28 {
-			if total := c.real + c.want; total < 4 || total > 7 {
-				t.Fatalf("real %d total %d", c.real, total)
+	}
+}
+
+func TestAllSixResidentsGreetAQuietHall(t *testing.T) {
+	h, _ := companionHub(t, wednesdayNoon)
+	for real := 1; real <= 3; real++ {
+		_, _, hello := enterHall(t, h)
+		bots := botsIn(hello.People)
+		if len(bots) != 6 || hallCount(hello, 1) != real {
+			t.Fatalf("real %d: bots %d count %d", real, len(bots), hallCount(hello, 1))
+		}
+		ids, names, outfits := map[string]bool{}, map[string]bool{}, map[string]bool{}
+		for _, b := range bots {
+			ids[b.ID], names[b.Nickname], outfits[b.Outfit] = true, true, true
+		}
+		for _, def := range domain.AICompanions() {
+			if b := botByPersona(t, bots, def.ID); b.Nickname != def.Name || b.Outfit != def.LookAt(wednesdayNoon).Outfit {
+				t.Fatalf("%s: %+v", def.ID, b)
 			}
+		}
+		// The six share five weekday outfits: Cam and Sương both wear the hoodie.
+		if len(ids) != 6 || len(names) != 6 || len(outfits) != 5 {
+			t.Fatalf("real %d: ids %d names %v outfits %v", real, len(ids), names, outfits)
 		}
 	}
 }
@@ -180,7 +208,7 @@ func TestResidentsScaleAndAreNeverCounted(t *testing.T) {
 	h, _ := companionHub(t, wednesdayNoon)
 	first, firstUser, hello := enterHall(t, h)
 	bots := botsIn(hello.People)
-	if len(bots) != 4 || hallCount(hello, 1) != 1 {
+	if len(bots) != 6 || hallCount(hello, 1) != 1 {
 		t.Fatalf("hello bots %d count %d", len(bots), hallCount(hello, 1))
 	}
 	names := []string{}
@@ -191,18 +219,16 @@ func TestResidentsScaleAndAreNeverCounted(t *testing.T) {
 		names = append(names, b.Nickname)
 	}
 	sort.Strings(names)
-	want := []string{"Bé Cam", "Bé Gió", "Bé Mây", "Bé Mầm"}
-	for i := range want {
-		if names[i] != want[i] {
-			t.Fatalf("names %v", names)
-		}
+	want := []string{"Bé Cam", "Bé Gió", "Bé Mây", "Bé Mầm", "Bé Sương", "Bé Trà"}
+	if !slices.Equal(names, want) {
+		t.Fatalf("names %v", names)
 	}
 	ticks(t, h, first)
 
 	peers := []*memPeer{first}
 	users := []uuid.UUID{firstUser}
 	seenLeft := 0
-	for real := 2; real <= 8; real++ {
+	for real := 2; real <= 15; real++ {
 		peer, user, hi := enterHall(t, h)
 		peers, users = append(peers, peer), append(users, user)
 		wantBots := residentsWanted(real, LobbyCap)
@@ -218,7 +244,7 @@ func TestResidentsScaleAndAreNeverCounted(t *testing.T) {
 			}
 		}
 	}
-	if seenLeft != 4 {
+	if seenLeft != 6 {
 		t.Fatalf("bot leaves seen %d", seenLeft)
 	}
 
@@ -227,7 +253,7 @@ func TestResidentsScaleAndAreNeverCounted(t *testing.T) {
 	}
 	upserts, _, events := ticks(t, h, first)
 	back := botsIn(upserts)
-	if len(back) != 4 {
+	if len(back) != 6 {
 		t.Fatalf("bots back %d", len(back))
 	}
 	joins := 0
@@ -238,7 +264,7 @@ func TestResidentsScaleAndAreNeverCounted(t *testing.T) {
 			}
 		}
 	}
-	if joins != 4 {
+	if joins != 6 {
 		t.Fatalf("join events %d %+v", joins, events)
 	}
 }
@@ -276,7 +302,7 @@ func TestResidentsDressByVietnamTime(t *testing.T) {
 	check := func(people []Person, at time.Time) {
 		t.Helper()
 		bots := botsIn(people)
-		if len(bots) != 4 {
+		if len(bots) != 6 {
 			t.Fatalf("dressed %d", len(bots))
 		}
 		for _, b := range bots {

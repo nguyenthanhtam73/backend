@@ -74,8 +74,8 @@ type CompanionLook struct {
 	Accessory string
 }
 
-// The first four are Hall 1's residents in join order, alternating female and
-// male so two, three, or four of them are always mixed.
+// All six are Hall 1's residents, in join order. It starts female, male, so
+// the hall stays mixed while it has two or more of them.
 var aiCompanions = [...]AICompanion{
 	{
 		ID: AICompanionMay, Name: "Bé Mây", MemberID: uuid.MustParse("beda0a10-0000-4000-8000-000000000001"),

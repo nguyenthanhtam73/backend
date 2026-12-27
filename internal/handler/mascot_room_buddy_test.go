@@ -266,7 +266,7 @@ func TestLobbyAIGiftOverWebSocket(t *testing.T) {
 	r := newBuddyRig(t, 1)
 	conn, hello := r.dial(t, 0, lobbyJoinFrame())
 	bots := wireBots(hello["people"])
-	if len(bots) != 4 {
+	if len(bots) != len(domain.AICompanions()) {
 		t.Fatalf("residents %#v", hello["people"])
 	}
 	bot := bots[0]
