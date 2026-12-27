@@ -231,10 +231,16 @@ func (h *CaroHandler) Cancel(c *fiber.Ctx) error {
 
 func caroStatus(code string) int {
 	switch code {
-	case domain.CaroCodeInvalidStake, domain.CaroCodeUnknownPersona, domain.CaroCodeOutOfBounds, domain.CaroCodeCannotChallengeBot:
+	case domain.CaroCodeInvalidStake, domain.CaroCodeUnknownPersona, domain.CaroCodeOutOfBounds, domain.CaroCodeCannotChallengeBot,
+		domain.CaroCodeInvalidJoinMode:
 		return fiber.StatusBadRequest
-	case domain.CaroCodeUnknownTarget, domain.CaroCodeMatchNotFound, domain.CaroCodeChallengeNotFound:
+	case domain.CaroCodeGuestTokenMismatch:
+		return fiber.StatusForbidden
+	case domain.CaroCodeUnknownTarget, domain.CaroCodeMatchNotFound, domain.CaroCodeChallengeNotFound,
+		domain.CaroCodeInviteNotFound:
 		return fiber.StatusNotFound
+	case domain.CaroCodeInviteExpired, domain.CaroCodeInviteCanceled:
+		return fiber.StatusGone
 	case domain.CaroCodeChallengeCooldown, domain.CaroCodeChallengeRateLimited:
 		return fiber.StatusTooManyRequests
 	default:
