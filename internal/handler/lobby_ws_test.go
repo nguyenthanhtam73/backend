@@ -175,22 +175,14 @@ func TestLobbyAuthBearerCookieAndQuery(t *testing.T) {
 		}
 	})
 
-	t.Run("non mascot", func(t *testing.T) {
+	t.Run("regular user", func(t *testing.T) {
 		access, err := tok.SignAccess(other.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, resp, err := websocket.DefaultDialer.Dial(wsBase, http.Header{"Authorization": []string{"Bearer " + access}})
-		if err == nil {
-			t.Fatal("non-admin upgraded")
-		}
-		if resp == nil || resp.StatusCode != http.StatusNotFound {
-			status := 0
-			if resp != nil {
-				status = resp.StatusCode
-			}
-			t.Fatalf("status %d err %v", status, err)
-		}
+		conn := dialLobby(t, wsBase, http.Header{"Authorization": []string{"Bearer " + access}})
+		defer conn.Close()
+		assertHelloHidesAccount(t, joinAndHello(t, conn), other.ID)
 	})
 
 	access, err := tok.SignAccess(admin.ID)

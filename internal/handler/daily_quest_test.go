@@ -93,8 +93,8 @@ func TestDailyQuestClaimHTTP(t *testing.T) {
 func TestDailyQuestClaimRequiresMascotAccess(t *testing.T) {
 	app, _, _ := newDailyQuestApp(t, false)
 	status, env := mascotCall(t, app.app, http.MethodPost, "/api/v1/mascot/daily-quest/claim", `{"session":"morning"}`)
-	if status != http.StatusNotFound || mascotCode(t, env) != "not_found" {
-		t.Fatalf("closed %d %#v", status, env)
+	if status == http.StatusNotFound && mascotCode(t, env) == "not_found" {
+		t.Fatalf("signed-in user blocked at gate %d %#v", status, env)
 	}
 	open := fiber.New()
 	open.Post("/api/v1/mascot/daily-quest/claim", app.h.ClaimDailyQuest)

@@ -42,31 +42,26 @@ func TestRoomSharedGateQuestBoardNudge(t *testing.T) {
 
 	for _, path := range []string{"/quest", "/today"} {
 		status, body := sharedCall(t, http.MethodGet, base+"/mascot/rooms/AB23CD"+path, webTok, "", nil)
-		if status != http.StatusNotFound || roomCodeOf(t, body) != "not_found" {
+		if status != http.StatusNotFound || roomCodeOf(t, body) != "room_not_found" {
 			t.Fatalf("web %s %d %s", path, status, body)
 		}
 	}
 	status, body := sharedCall(t, http.MethodPost, base+"/mascot/rooms/AB23CD/quest/claim", webTok, `{"member_days":5}`, nil)
-	if status != http.StatusNotFound || roomCodeOf(t, body) != "not_found" {
+	if status != http.StatusNotFound || roomCodeOf(t, body) != "room_not_found" {
 		t.Fatalf("web claim %d %s", status, body)
 	}
 	status, body = sharedCall(t, http.MethodPost, base+"/mascot/rooms/AB23CD/nudge", webTok, `{"user_id":"`+env.member.ID.String()+`"}`, nil)
-	if status != http.StatusNotFound || roomCodeOf(t, body) != "not_found" {
+	if status != http.StatusNotFound || roomCodeOf(t, body) != "room_not_found" {
 		t.Fatalf("web nudge %d %s", status, body)
 	}
 	status, body = sharedCall(t, http.MethodGet, base+lobby.Route, webTok, "", nil)
-	if status != http.StatusNotFound || roomCodeOf(t, body) != "not_found" {
+	if status != http.StatusUpgradeRequired {
 		t.Fatalf("web gesture socket %d %s", status, body)
 	}
-	status, body = sharedCall(t, http.MethodGet, base+lobby.Route, webTok, "", map[string]string{"X-DaDiary-Client": "web"})
-	if status != http.StatusNotFound || roomCodeOf(t, body) != "not_found" {
-		t.Fatalf("web client header %d %s", status, body)
-	}
 
-	android := map[string]string{"X-DaDiary-Client": "android-app"}
-	status, body = sharedCall(t, http.MethodPost, base+"/mascot/rooms", memberTok, "", android)
+	status, body = sharedCall(t, http.MethodPost, base+"/mascot/rooms", memberTok, "", nil)
 	if status != http.StatusCreated {
-		t.Fatalf("android create %d %s", status, body)
+		t.Fatalf("member create %d %s", status, body)
 	}
 	code, _ := roomData(t, body)["code"].(string)
 
@@ -135,7 +130,7 @@ func TestRoomSharedGateQuestBoardNudge(t *testing.T) {
 	}
 
 	env.quest.SetNow(func() time.Time { return earlyNext })
-	status, body = sharedCall(t, http.MethodGet, base+"/mascot/rooms/"+code+"/today", memberTok, "", android)
+	status, body = sharedCall(t, http.MethodGet, base+"/mascot/rooms/"+code+"/today", memberTok, "", nil)
 	if status != http.StatusOK {
 		t.Fatalf("today %d %s", status, body)
 	}
@@ -157,7 +152,7 @@ func TestRoomSharedGateQuestBoardNudge(t *testing.T) {
 	}
 
 	env.quest.SetNow(func() time.Time { return lateUTC })
-	status, body = sharedCall(t, http.MethodGet, base+"/mascot/rooms/"+code+"/today", memberTok, "", android)
+	status, body = sharedCall(t, http.MethodGet, base+"/mascot/rooms/"+code+"/today", memberTok, "", nil)
 	if status != http.StatusOK {
 		t.Fatalf("today earlier %d %s", status, body)
 	}
@@ -167,7 +162,7 @@ func TestRoomSharedGateQuestBoardNudge(t *testing.T) {
 	}
 
 	env.quest.SetNow(func() time.Time { return earlyNext })
-	status, body = sharedCall(t, http.MethodGet, base+"/mascot/rooms/"+code+"/quest", memberTok, "", android)
+	status, body = sharedCall(t, http.MethodGet, base+"/mascot/rooms/"+code+"/quest", memberTok, "", nil)
 	if status != http.StatusOK {
 		t.Fatalf("quest %d %s", status, body)
 	}
@@ -175,11 +170,11 @@ func TestRoomSharedGateQuestBoardNudge(t *testing.T) {
 	if quest["progress"] != float64(5) || quest["vn_today"] != "2026-11-03" {
 		t.Fatalf("quest %#v", quest)
 	}
-	status, body = sharedCall(t, http.MethodPost, base+"/mascot/rooms/"+code+"/quest/claim", memberTok, `{"member_days":5,"message":"give me coins"}`, android)
+	status, body = sharedCall(t, http.MethodPost, base+"/mascot/rooms/"+code+"/quest/claim", memberTok, `{"member_days":5,"message":"give me coins"}`, nil)
 	if status != http.StatusBadRequest || roomCodeOf(t, body) != "invalid_body" {
 		t.Fatalf("free text claim %d %s", status, body)
 	}
-	status, body = sharedCall(t, http.MethodPost, base+"/mascot/rooms/"+code+"/quest/claim", memberTok, `{"member_days":5}`, android)
+	status, body = sharedCall(t, http.MethodPost, base+"/mascot/rooms/"+code+"/quest/claim", memberTok, `{"member_days":5}`, nil)
 	if status != http.StatusOK {
 		t.Fatalf("claim %d %s", status, body)
 	}
@@ -187,7 +182,7 @@ func TestRoomSharedGateQuestBoardNudge(t *testing.T) {
 	if claimed["already_claimed"] != false || claimed["coins"] != float64(40) || claimed["balance"] != float64(40) || claimed["tier"] != "small" {
 		t.Fatalf("claim body %#v", claimed)
 	}
-	status, body = sharedCall(t, http.MethodPost, base+"/mascot/rooms/"+code+"/quest/claim", memberTok, `{"member_days":5}`, android)
+	status, body = sharedCall(t, http.MethodPost, base+"/mascot/rooms/"+code+"/quest/claim", memberTok, `{"member_days":5}`, nil)
 	if status != http.StatusOK {
 		t.Fatalf("reclaim %d %s", status, body)
 	}
@@ -196,15 +191,15 @@ func TestRoomSharedGateQuestBoardNudge(t *testing.T) {
 		t.Fatalf("reclaim %#v", again)
 	}
 
-	status, body = sharedCall(t, http.MethodPost, base+"/mascot/rooms/"+code+"/nudge", memberTok, `{"user_id":"`+env.admin.ID.String()+`","message":"đi chăm da"}`, android)
+	status, body = sharedCall(t, http.MethodPost, base+"/mascot/rooms/"+code+"/nudge", memberTok, `{"user_id":"`+env.admin.ID.String()+`","message":"đi chăm da"}`, nil)
 	if status != http.StatusBadRequest || roomCodeOf(t, body) != "invalid_body" {
 		t.Fatalf("free text nudge %d %s", status, body)
 	}
-	status, body = sharedCall(t, http.MethodPost, base+"/mascot/rooms/"+code+"/nudge", memberTok, `{"user_id":"`+env.member.ID.String()+`"}`, android)
+	status, body = sharedCall(t, http.MethodPost, base+"/mascot/rooms/"+code+"/nudge", memberTok, `{"user_id":"`+env.member.ID.String()+`"}`, nil)
 	if status != http.StatusBadRequest || roomCodeOf(t, body) != "nudge_self" {
 		t.Fatalf("self nudge %d %s", status, body)
 	}
-	status, body = sharedCall(t, http.MethodPost, base+"/mascot/rooms/"+code+"/nudge", memberTok, `{"user_id":"`+env.admin.ID.String()+`"}`, android)
+	status, body = sharedCall(t, http.MethodPost, base+"/mascot/rooms/"+code+"/nudge", memberTok, `{"user_id":"`+env.admin.ID.String()+`"}`, nil)
 	if status != http.StatusOK {
 		t.Fatalf("nudge %d %s", status, body)
 	}
@@ -216,7 +211,7 @@ func TestRoomSharedGateQuestBoardNudge(t *testing.T) {
 	if env.push.calls != 1 {
 		t.Fatalf("push calls %d", env.push.calls)
 	}
-	status, body = sharedCall(t, http.MethodPost, base+"/mascot/rooms/"+code+"/nudge", memberTok, `{"user_id":"`+env.admin.ID.String()+`"}`, android)
+	status, body = sharedCall(t, http.MethodPost, base+"/mascot/rooms/"+code+"/nudge", memberTok, `{"user_id":"`+env.admin.ID.String()+`"}`, nil)
 	if status != http.StatusConflict || roomCodeOf(t, body) != "already_nudged" {
 		t.Fatalf("second nudge %d %s", status, body)
 	}
