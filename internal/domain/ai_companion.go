@@ -78,32 +78,32 @@ type CompanionLook struct {
 // the hall stays mixed while it has two or more of them.
 var aiCompanions = [...]AICompanion{
 	{
-		ID: AICompanionMay, Name: "Bé Mây", MemberID: uuid.MustParse("beda0a10-0000-4000-8000-000000000001"),
+		ID: AICompanionMay, Name: "Minh Anh", MemberID: uuid.MustParse("beda0a10-0000-4000-8000-000000000001"),
 		Gender: MascotGenderFemale, Hair: MascotItemHairSleepBuns, WeekdayOutfit: ClosetOutfitAoLen, WeekendOutfit: ClosetOutfitVayHoa,
 		DayAccessory: ClosetClipFlower, NightOutfit: MascotDefaultTrialOutfit, NightAccessory: MascotItemAccessoryPinkHeadband,
 	},
 	{
-		ID: AICompanionGio, Name: "Bé Gió", MemberID: uuid.MustParse("beda0a10-0000-4000-8000-000000000005"),
+		ID: AICompanionGio, Name: "Gia Huy", MemberID: uuid.MustParse("beda0a10-0000-4000-8000-000000000005"),
 		Gender: MascotGenderMale, Hair: ClosetHairBoyShort, WeekdayOutfit: ClosetOutfitBoyTee, WeekendOutfit: ClosetOutfitBoyHoodie,
 		NightOutfit: ClosetOutfitBoyPajamas, NightAccessory: ClosetBlueHeadband,
 	},
 	{
-		ID: AICompanionCam, Name: "Bé Cam", MemberID: uuid.MustParse("beda0a10-0000-4000-8000-000000000002"),
+		ID: AICompanionCam, Name: "Chii", MemberID: uuid.MustParse("beda0a10-0000-4000-8000-000000000002"),
 		Gender: MascotGenderFemale, Hair: ClosetHairHighPony, WeekdayOutfit: ClosetOutfitHoodie, WeekendOutfit: ClosetOutfitAoDai,
 		DayAccessory: ClosetClipRibbonBow, NightOutfit: MascotDefaultTrialOutfit, NightAccessory: MascotItemAccessoryPinkHeadband,
 	},
 	{
-		ID: AICompanionMam, Name: "Bé Mầm", MemberID: uuid.MustParse("beda0a10-0000-4000-8000-000000000006"),
+		ID: AICompanionMam, Name: "Bin", MemberID: uuid.MustParse("beda0a10-0000-4000-8000-000000000006"),
 		Gender: MascotGenderMale, Hair: ClosetHairBoyParted, WeekdayOutfit: ClosetOutfitBoyHoodie, WeekendOutfit: ClosetOutfitBoyTee,
 		NightOutfit: ClosetOutfitBoyPajamas,
 	},
 	{
-		ID: AICompanionTra, Name: "Bé Trà", MemberID: uuid.MustParse("beda0a10-0000-4000-8000-000000000003"),
+		ID: AICompanionTra, Name: "Thảo Vy", MemberID: uuid.MustParse("beda0a10-0000-4000-8000-000000000003"),
 		Gender: MascotGenderFemale, Hair: ClosetHairShortBob, WeekdayOutfit: ClosetOutfitAoThunYem, WeekendOutfit: ClosetOutfitVayHoa,
 		DayAccessory: ClosetClipFlower, NightOutfit: MascotDefaultTrialOutfit, NightAccessory: MascotItemAccessoryPinkHeadband,
 	},
 	{
-		ID: AICompanionSuong, Name: "Bé Sương", MemberID: uuid.MustParse("beda0a10-0000-4000-8000-000000000004"),
+		ID: AICompanionSuong, Name: "NaNa", MemberID: uuid.MustParse("beda0a10-0000-4000-8000-000000000004"),
 		Gender: MascotGenderFemale, Hair: ClosetHairTwinTails, WeekdayOutfit: ClosetOutfitHoodie, WeekendOutfit: ClosetOutfitAoDai,
 		DayAccessory: ClosetClipRibbonBow, NightOutfit: MascotDefaultTrialOutfit, NightAccessory: MascotItemAccessoryPinkHeadband,
 	},
