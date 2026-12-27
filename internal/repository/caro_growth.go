@@ -26,7 +26,7 @@ func caroDailyQuest(tx *gorm.DB, userID uuid.UUID, day string) (domain.CaroDaily
 	var zero domain.CaroDailyQuest
 	var wins int64
 	if err := tx.Model(&domain.CaroEntry{}).
-		Where("user_id = ? AND settled_day = ? AND result = ?", userID, day, domain.CaroResultWin).
+		Where("user_id = ? AND settled_day = ? AND result = ? AND unranked = ?", userID, day, domain.CaroResultWin, false).
 		Count(&wins).Error; err != nil {
 		return zero, err
 	}
