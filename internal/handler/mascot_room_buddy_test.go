@@ -141,7 +141,7 @@ func TestRoomAIBuddyREST(t *testing.T) {
 		}
 		buddy, _ := data["ai_buddy"].(map[string]any)
 		for _, got := range []map[string]any{bots[0], buddy} {
-			if got["kind"] != "ai" || got["is_bot"] != true || got["persona"] != "be_cam" || got["nickname"] != "Bé Cam" ||
+			if got["kind"] != "ai" || got["is_bot"] != true || got["persona"] != "be_cam" || got["nickname"] != "Chii" ||
 				got["care_streak"] != float64(0) || got["outfit"] != look.Outfit || got["hair"] != look.Hair || got["accessory"] != look.Accessory {
 				t.Fatalf("buddy %#v", got)
 			}
@@ -162,7 +162,7 @@ func TestRoomAIBuddyREST(t *testing.T) {
 		t.Fatalf("get %d %s", status, body)
 	}
 	check(body)
-	if status, body = r.call(t, 0, http.MethodGet, path+"/board", ""); status != http.StatusOK || strings.Contains(body, "be_cam") || strings.Contains(body, "Bé Cam") {
+	if status, body = r.call(t, 0, http.MethodGet, path+"/board", ""); status != http.StatusOK || strings.Contains(body, "be_cam") || strings.Contains(body, "Chii") {
 		t.Fatalf("board %d %s", status, body)
 	}
 	if status, body = r.call(t, 0, http.MethodPost, path+"/ai-buddy", ""); status != http.StatusConflict || roomCodeOf(t, body) != "ai_buddy_exists" {

@@ -280,7 +280,7 @@ func TestAIWashTimerHTTP(t *testing.T) {
 
 	start := a.post(t, "/wash-timer/start", "")
 	aiExpect(t, start, map[string]any{
-		"persona": "be_may", "persona_name": "Bé Mây", "target_seconds": float64(60),
+		"persona": "be_may", "persona_name": "Minh Anh", "target_seconds": float64(60),
 		"min_seconds": float64(55), "daily_reward_claimed": false,
 		"started_at": "2026-03-04T02:00:00Z", "expires_at": "2026-03-04T02:15:00Z",
 	})
@@ -380,7 +380,7 @@ func TestAICompanionsRoomVisitorAndSummaryHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	visitor := a.get(t, "/room-visitor")
-	aiExpect(t, visitor, map[string]any{"persona": "be_suong", "name": "Bé Sương", "gender": "female", "level": float64(4), "greeted_today": false})
+	aiExpect(t, visitor, map[string]any{"persona": "be_suong", "name": "NaNa", "gender": "female", "level": float64(4), "greeted_today": false})
 	if _, ok := visitor["reply_message"]; ok || visitor["greeting"] == "" {
 		t.Fatalf("visitor %#v", visitor)
 	}
