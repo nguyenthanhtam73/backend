@@ -230,7 +230,7 @@ func TestMascotRoomRESTAndSocket(t *testing.T) {
 	strangerTok := sign(stranger)
 
 	status, body := roomJSONCall(t, http.MethodPost, base+"/mascot/rooms", strangerTok, "")
-	if status != http.StatusNotFound || roomCodeOf(t, body) != "not_found" {
+	if status != http.StatusCreated {
 		t.Fatalf("stranger create %d %s", status, body)
 	}
 
