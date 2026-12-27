@@ -86,6 +86,8 @@ type ResultView struct {
 	DailyWinCap       int    `json:"daily_win_cap"`
 	Capped            bool   `json:"capped"`
 	HasCaroCrown      bool   `json:"has_caro_crown"`
+	// DailyQuestReady is true when this win unlocked an unclaimed daily quest.
+	DailyQuestReady bool `json:"daily_quest_ready,omitempty"`
 }
 
 // ChallengeView is a pending challenge. From and To are public lobby cards.
@@ -164,6 +166,7 @@ func (mt *match) view(viewer uint8, now time.Time) MatchView {
 			BossFirstWinBonus: res.BossBonus, BalanceXu: res.BalanceXu,
 			DailyWinXu: res.DailyWinXu, DailyWinCap: domain.CaroDailyWinCap,
 			Capped: res.Capped, HasCaroCrown: mt.crowned[mt.seats[viewer].userID],
+			DailyQuestReady: res.DailyQuestReady,
 		}
 	}
 	return v

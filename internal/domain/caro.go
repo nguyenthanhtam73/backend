@@ -152,6 +152,8 @@ type CaroOutcome struct {
 	Moves      string
 	WinnerExpr string
 	LoserExpr  string
+	// Nicknames are the players' Bé Da names, for the weekly board.
+	Nicknames map[uuid.UUID]string
 }
 
 // CaroPlayerResult is one account's settlement.
@@ -165,6 +167,8 @@ type CaroPlayerResult struct {
 	DailyWinXu int
 	// Capped is true when the daily cap reduced the payout.
 	Capped bool
+	// DailyQuestReady is true when this win unlocked an unclaimed daily quest.
+	DailyQuestReady bool
 }
 
 // CaroSettlement is the outcome of settling a match. Already is true when the
@@ -207,6 +211,8 @@ const (
 	CaroCodeChallengePending     = "challenge_pending"
 	CaroCodeChallengeCooldown    = "challenge_cooldown"
 	CaroCodeChallengeRateLimited = "challenge_rate_limited"
+	CaroCodeQuestNotReady        = "daily_quest_not_ready"
+	CaroCodeQuestClaimed         = "daily_quest_already_claimed"
 )
 
 var caroMessages = map[string]string{
@@ -232,6 +238,8 @@ var caroMessages = map[string]string{
 	CaroCodeChallengePending:     "Bạn đang chờ trả lời một lời thách đấu khác.",
 	CaroCodeChallengeCooldown:    "Bạn vừa thách bạn này. Đợi một chút nhé.",
 	CaroCodeChallengeRateLimited: "Bạn thách đấu hơi nhanh. Đợi một chút nhé.",
+	CaroCodeQuestNotReady:        "Thắng 1 ván caro hôm nay để nhận xu nhé.",
+	CaroCodeQuestClaimed:         "Bạn đã nhận xu nhiệm vụ caro hôm nay rồi.",
 }
 
 // CaroError is a refusal the client can act on.

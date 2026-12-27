@@ -230,6 +230,9 @@ func (r *CaroRepository) Settle(ctx context.Context, outcome domain.CaroOutcome,
 			if err != nil {
 				return err
 			}
+			if err := recordCaroWeekly(tx, e.UserID, got.Result, outcome.Nicknames[e.UserID], now); err != nil {
+				return err
+			}
 			out.Players[e.UserID] = got
 		}
 		return nil
@@ -288,6 +291,7 @@ func settleCaroEntry(tx *gorm.DB, match domain.CaroMatch, e domain.CaroEntry, no
 		}).Error; err != nil {
 		return zero, err
 	}
+	e.SettledDay = day
 	out, err := caroResultOf(tx, e, now)
 	out.Capped = capped
 	return out, err
@@ -303,6 +307,13 @@ func caroResultOf(tx *gorm.DB, e domain.CaroEntry, now time.Time) (domain.CaroPl
 		return out, err
 	}
 	out.DailyWinXu = max(0, net)
+	if e.Result == domain.CaroResultWin {
+		quest, err := caroDailyQuest(tx, e.UserID, caroDay(now))
+		if err != nil {
+			return out, err
+		}
+		out.DailyQuestReady = quest.UnlockedBy(e.Result, e.SettledDay)
+	}
 	out.BalanceXu, err = coinBalance(tx, e.UserID)
 	return out, err
 }
@@ -458,6 +469,14 @@ func deleteUserCaroRows(tx *gorm.DB, userID uuid.UUID) error {
 	}
 	if err := tx.Where("user_id = ?", userID).Delete(&domain.CaroBossWin{}).Error; err != nil {
 		return err
+	}
+	for _, model := range []any{&domain.CaroDailyQuestClaim{}, &domain.CaroWeeklyStat{}} {
+		if !tx.Migrator().HasTable(model) {
+			continue
+		}
+		if err := tx.Where("user_id = ?", userID).Delete(model).Error; err != nil {
+			return err
+		}
 	}
 	if err := tx.Where("mode = ? AND player_x = ?", domain.CaroModeBot, userID).Delete(&domain.CaroMatch{}).Error; err != nil {
 		return err

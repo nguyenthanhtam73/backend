@@ -97,6 +97,9 @@ type testHall struct {
 	hidden map[uuid.UUID]bool
 	// away holds accounts whose socket is closed.
 	away map[uuid.UUID]bool
+
+	badges      map[uuid.UUID]domain.CaroBadge
+	badgesUntil time.Time
 }
 
 func (h *testHall) Present(userID uuid.UUID) bool {
@@ -153,6 +156,12 @@ func (h *testHall) SetCrown(userID uuid.UUID, until time.Time) {
 	h.crowns[userID] = until
 }
 
+func (h *testHall) SetCaroBadges(badges map[uuid.UUID]domain.CaroBadge, until time.Time) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.badges, h.badgesUntil = badges, until
+}
+
 func (h *testHall) ResidentPersonas() []string { return companionIDs() }
 
 func (h *testHall) take(userID uuid.UUID) []sentFrame {
@@ -196,7 +205,8 @@ func newRigThink(t *testing.T, think time.Duration) *rig {
 	sqlDB.SetMaxOpenConns(4)
 	t.Cleanup(func() { _ = sqlDB.Close() })
 	if err := db.AutoMigrate(&domain.User{}, &domain.UserCoinWallet{}, &domain.UserCoinLedger{},
-		&domain.CaroMatch{}, &domain.CaroEntry{}, &domain.CaroBossWin{}); err != nil {
+		&domain.CaroMatch{}, &domain.CaroEntry{}, &domain.CaroBossWin{},
+		&domain.CaroDailyQuestClaim{}, &domain.CaroWeeklyStat{}); err != nil {
 		t.Fatal(err)
 	}
 	r := &rig{
