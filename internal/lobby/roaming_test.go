@@ -178,27 +178,37 @@ func checkApart(t *testing.T, at []point) {
 	}
 }
 
-func TestResidentsSpawnInFourQuarters(t *testing.T) {
+func TestResidentsSpawnOnThePlazaAndInFourQuarters(t *testing.T) {
 	mask := loadParkMask(t)
-	starts := map[point]bool{}
-	for seed := range uint64(200) {
+	fountain := point{FountainX, FountainY}
+	plaza, park := map[point]bool{}, map[point]bool{}
+	for seed := range uint64(500) {
 		h, _ := companionHub(t, wednesdayNoon)
 		h.rng = mrand.New(mrand.NewPCG(seed, 7))
 		_, _, hello := enterHall(t, h)
 		bots := botsIn(hello.People)
-		if len(bots) != 4 {
+		if len(bots) != 6 {
 			t.Fatalf("bots %d", len(bots))
 		}
 		quarters := map[int]bool{}
 		var at []point
-		for _, b := range bots {
+		for i, def := range domain.AICompanions() {
+			b := botByPersona(t, bots, def.ID)
 			p := point{b.X, b.Y}
 			at = append(at, p)
-			starts[p] = true
-			quarters[parkQuarter(p)] = true
 			mask.checkSegment(t, p, p)
-			if distance(p, point{FountainX, FountainY}) < companionSpawnRing {
-				t.Fatalf("seed %d: %s spawned by the fountain %v", seed, b.Persona, p)
+			if i < 2 {
+				plaza[p] = true
+				if distance(p, fountain) > 0.24 || distance(p, point{0.50, 0.62}) < 0.10 {
+					t.Fatalf("seed %d: %s spawned off the plaza or on the arrival spot %v", seed, def.ID, p)
+				}
+				continue
+			}
+			park[p] = true
+			quarters[parkQuarter(p)] = true
+			if distance(p, fountain) < companionSpawnRing ||
+				math.Abs(p.x-0.5) < companionSpawnAxis || math.Abs(p.y-0.5) < companionSpawnAxis {
+				t.Fatalf("seed %d: %s spawned outside a quarter %v", seed, def.ID, p)
 			}
 		}
 		checkApart(t, at)
@@ -206,34 +216,48 @@ func TestResidentsSpawnInFourQuarters(t *testing.T) {
 			t.Fatalf("seed %d: quarters %v at %v", seed, quarters, at)
 		}
 	}
-	if len(starts) < 12 {
-		t.Fatalf("only %d different start points", len(starts))
+	if len(plaza) < 8 || len(park) < 12 {
+		t.Fatalf("only %d plaza and %d park start points", len(plaza), len(park))
 	}
 }
 
-func TestReturningResidentsTakeAFreeQuarter(t *testing.T) {
-	for seed := range uint64(50) {
-		h, clock := companionHub(t, wednesdayNoon)
-		h.rng = mrand.New(mrand.NewPCG(seed, 11))
-		first, _, _ := enterHall(t, h)
-		// Let them wander off before residents leave and come back.
-		for range 400 {
-			clock.Advance(250 * time.Millisecond)
-			h.Flush()
-		}
-		h.mu.Lock()
-		h.residents = h.residents[:2]
-		h.syncResidentsLocked(clock.Now())
-		if len(h.residents) != 4 {
-			t.Fatalf("residents %d", len(h.residents))
-		}
-		for _, back := range h.residents[2:] {
-			if d := clearance(point{back.person.X, back.person.Y}, h.takenLocked(back)); d < companionSpacing {
-				t.Fatalf("seed %d: %s came back %f from another", seed, back.persona.ID, d)
+func TestPlazaSpawnWhenCrowdedStaysNearTheFountain(t *testing.T) {
+	h, _ := companionHub(t, wednesdayNoon)
+	var taken []point
+	for _, p := range parkGraph.nodes {
+		taken = append(taken, p)
+	}
+	p := parkGraph.nodes[h.plazaSpawnLocked(taken)]
+	if distance(p, point{FountainX, FountainY}) > companionPlazaRadius || distance(p, companionArrival) < companionArrivalClear {
+		t.Fatalf("crowded plaza spawn at %v", p)
+	}
+}
+
+func TestReturningResidentsTakeAFreeSpot(t *testing.T) {
+	for _, keep := range []int{0, 1, 2, 4, 5} {
+		for seed := range uint64(50) {
+			h, clock := companionHub(t, wednesdayNoon)
+			h.rng = mrand.New(mrand.NewPCG(seed, 11))
+			first, _, _ := enterHall(t, h)
+			// Let them wander off before residents leave and come back.
+			for range 400 {
+				clock.Advance(250 * time.Millisecond)
+				h.Flush()
 			}
+			h.mu.Lock()
+			h.residents = h.residents[:keep]
+			h.syncResidentsLocked(clock.Now())
+			if len(h.residents) != 6 {
+				t.Fatalf("residents %d", len(h.residents))
+			}
+			for _, back := range h.residents[keep:] {
+				if d := clearance(point{back.person.X, back.person.Y}, h.takenLocked(back)); d < companionSpacing {
+					t.Fatalf("keep %d seed %d: %s came back %f from another", keep, seed, back.persona.ID, d)
+				}
+			}
+			h.mu.Unlock()
+			first.drain()
 		}
-		h.mu.Unlock()
-		first.drain()
 	}
 }
 
@@ -242,9 +266,9 @@ func TestChooseDestinationKeepsItsDistance(t *testing.T) {
 	g := parkGraph
 	for trial := range 5000 {
 		from := rng.IntN(len(g.nodes))
-		// Three other residents, each with a position and a target.
+		// Five other residents, each with a position and a target.
 		var taken []point
-		for range 3 {
+		for range 5 {
 			a, b := g.nodes[rng.IntN(len(g.nodes))], g.nodes[rng.IntN(len(g.nodes))]
 			taken = append(taken, point{a.x + rng.Float64()*0.02, a.y}, b)
 		}
@@ -288,7 +312,7 @@ func TestChooseDestinationWithNoFreeNodeTakesTheRoomiest(t *testing.T) {
 func TestChooseDestinationMixesTripLengths(t *testing.T) {
 	g := parkGraph
 	rng := mrand.New(mrand.NewPCG(5, 6))
-	for _, others := range []int{0, 3} {
+	for _, others := range []int{0, 3, 5} {
 		var short, medium, long int
 		const trials = 6000
 		for range trials {
@@ -461,11 +485,14 @@ func TestResidentResumesFromWhereItPaused(t *testing.T) {
 
 func TestResidentsRoamTheWholePark(t *testing.T) {
 	mask := loadParkMask(t)
-	for _, seed := range []uint64{1, 2, 3} {
+	for _, seed := range []uint64{1, 2, 3, 4, 5} {
 		h, clock := companionHub(t, wednesdayNoon)
 		h.rng = mrand.New(mrand.NewPCG(seed, 99))
 		peer, _, hello := enterHall(t, h)
 		bots := botsIn(hello.People)
+		if len(bots) != 6 {
+			t.Fatalf("seed %d: bots %d", seed, len(bots))
+		}
 		last := map[string]Person{}
 		for _, b := range bots {
 			last[b.ID] = b
@@ -607,7 +634,7 @@ func departures(h *Hub, now time.Time) []time.Duration {
 
 func checkStaggered(t *testing.T, got []time.Duration) {
 	t.Helper()
-	if len(got) != 4 {
+	if len(got) != 6 {
 		t.Fatalf("departures %v", got)
 	}
 	for i, d := range got {
@@ -725,7 +752,7 @@ func TestResidentsGreetWhenPathsCross(t *testing.T) {
 	}
 }
 
-func TestResidentsAreTwoWomenAndTwoMen(t *testing.T) {
+func TestResidentsAreFourWomenAndTwoMen(t *testing.T) {
 	h, clock := companionHub(t, time.Date(2026, 3, 4, 13, 0, 0, 0, time.UTC)) // 20:00 in Vietnam.
 	peer, user := &memPeer{}, uuid.New()
 	out := h.Handle(peer, user, joinRaw("Ban", nil))
@@ -756,8 +783,9 @@ func TestResidentsAreTwoWomenAndTwoMen(t *testing.T) {
 	want := map[string]string{
 		domain.AICompanionMay: "female", domain.AICompanionGio: "male",
 		domain.AICompanionCam: "female", domain.AICompanionMam: "male",
+		domain.AICompanionTra: "female", domain.AICompanionSuong: "female",
 	}
-	if len(genders) != 4 {
+	if len(genders) != 6 {
 		t.Fatalf("residents %v", genders)
 	}
 	for persona, gender := range want {
@@ -771,7 +799,7 @@ func TestResidentsAreTwoWomenAndTwoMen(t *testing.T) {
 	peer.drain()
 	clock.Advance(12 * time.Hour)
 	upserts, _, _ := ticks(t, h, peer)
-	if len(botsIn(upserts)) != 4 {
+	if len(botsIn(upserts)) != 6 {
 		t.Fatalf("upserts %+v", upserts)
 	}
 	for _, b := range botsIn(upserts) {
@@ -781,25 +809,19 @@ func TestResidentsAreTwoWomenAndTwoMen(t *testing.T) {
 	}
 }
 
-func TestScaledDownResidentsStayMixed(t *testing.T) {
+func TestScaledDownResidentsLeaveFromTheEnd(t *testing.T) {
 	h, _ := companionHub(t, wednesdayNoon)
 	var peer *memPeer
-	want := map[int][]string{
-		3: {domain.AICompanionMay, domain.AICompanionGio, domain.AICompanionCam},
-		5: {domain.AICompanionMay, domain.AICompanionGio},
-		6: {domain.AICompanionMay},
-	}
-	for real := 1; real <= 6; real++ {
+	all := domain.AICompanions()
+	for real := 1; real <= 15; real++ {
 		var hello helloMsg
 		peer, _, hello = enterHall(t, h)
-		if names, ok := want[real]; ok {
-			bots := botsIn(hello.People)
-			if len(bots) != len(names) {
-				t.Fatalf("real %d: %+v", real, bots)
-			}
-			for _, persona := range names {
-				botByPersona(t, bots, persona)
-			}
+		bots := botsIn(hello.People)
+		if want := residentsWanted(real, LobbyCap); len(bots) != want {
+			t.Fatalf("real %d: %+v", real, bots)
+		}
+		for _, def := range all[:len(bots)] {
+			botByPersona(t, bots, def.ID)
 		}
 	}
 	peer.drain()

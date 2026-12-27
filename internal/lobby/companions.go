@@ -42,18 +42,25 @@ const (
 	companionPauseMin = 4 * time.Second
 	companionPauseMax = 18 * time.Second
 	// companionStagger separates the first departures of the residents, and
-	// companionStaggerJitter keeps them from being regular.
-	companionStagger       = 3 * time.Second
-	companionStaggerJitter = 2 * time.Second
+	// companionStaggerJitter keeps them from being regular. Together they let
+	// the sixth resident still first set off within companionPauseMax.
+	companionStagger       = 2400 * time.Millisecond
+	companionStaggerJitter = 1400 * time.Millisecond
 	companionLookMin       = 2 * time.Second
 	companionLookMax       = 5 * time.Second
 	companionLookChance    = 0.6
 
 	// companionSpacing is how far apart, in world units, residents spawn and
 	// how far a chosen destination is from where the others are and are going.
-	companionSpacing = 0.22
-	// companionSpawnRing keeps spawns out of the fountain plaza, and
-	// companionSpawnAxis keeps them clearly inside one quarter of the park.
+	companionSpacing = 0.2
+	// The first companionPlazaSlots residents spawn within companionPlazaRadius
+	// of the fountain, so a phone screen opens with someone on it, and at least
+	// companionArrivalClear from where people arrive.
+	companionPlazaSlots   = 2
+	companionPlazaRadius  = 0.24
+	companionArrivalClear = 0.1
+	// The others spawn beyond companionSpawnRing, and companionSpawnAxis keeps
+	// them clearly inside one quarter of the park.
 	companionSpawnRing = 0.25
 	companionSpawnAxis = 0.1
 
@@ -68,6 +75,9 @@ const (
 	companionMeetCooldown = 45 * time.Second
 	companionPairCooldown = 2 * time.Minute
 )
+
+// companionArrival is where the frontend puts a person entering the park.
+var companionArrival = point{0.50, 0.62}
 
 // companionTripChances is how often a trip is short, medium, or long.
 var companionTripChances = [...]float64{0.4, 0.4, 0.2}
@@ -169,13 +179,17 @@ type buddyAnswer struct {
 func residentsWanted(real, cap int) int {
 	n := 0
 	switch {
-	case real <= 2:
+	case real <= 3:
+		n = 6
+	case real <= 5:
+		n = 5
+	case real <= 7:
 		n = 4
-	case real <= 4:
+	case real <= 9:
 		n = 3
-	case real == 5:
+	case real <= 11:
 		n = 2
-	case real == 6:
+	case real <= 13:
 		n = 1
 	}
 	if free := cap - 1 - real; n > free {
@@ -389,17 +403,52 @@ func parkQuarter(p point) int {
 	}
 }
 
-// spawnNodeLocked picks a start node in a quarter of the park nobody else is
-// in or heading to, away from the fountain, preferring the slot's own quarter.
+// spawnNodeLocked picks the start node of the resident in slot. The first
+// companionPlazaSlots start around the fountain and the rest out in the park.
 func (h *Hub) spawnNodeLocked(slot int) int {
 	taken := h.takenLocked(nil)
+	if slot < companionPlazaSlots {
+		return h.plazaSpawnLocked(taken)
+	}
+	return h.parkSpawnLocked(slot-companionPlazaSlots, taken)
+}
+
+// plazaSpawnLocked picks a node near the fountain and clear of the arrival
+// spot. When others crowd all of them, it takes the one with the most room.
+func (h *Hub) plazaSpawnLocked(taken []point) int {
+	fountain := point{FountainX, FountainY}
+	var pool []int
+	roomiest, room := 0, -1.0
+	for n, p := range parkGraph.nodes {
+		if distance(p, fountain) > companionPlazaRadius || distance(p, companionArrival) < companionArrivalClear {
+			continue
+		}
+		space := clearance(p, taken)
+		if space > room {
+			roomiest, room = n, space
+		}
+		if space >= companionSpacing {
+			pool = append(pool, n)
+		}
+	}
+	if len(pool) == 0 {
+		return roomiest
+	}
+	return pool[h.rng.IntN(len(pool))]
+}
+
+// parkSpawnLocked picks a node away from the fountain, in a quarter of the park
+// no other resident out there is in or heading to, preferring quarter first.
+func (h *Hub) parkSpawnLocked(first int, taken []point) int {
+	fountain := point{FountainX, FountainY}
 	used := map[int]bool{}
 	for _, p := range taken {
-		used[parkQuarter(p)] = true
+		if distance(p, fountain) >= companionSpawnRing {
+			used[parkQuarter(p)] = true
+		}
 	}
-	fountain := point{FountainX, FountainY}
 	for i := range 4 {
-		quarter := (slot + i) % 4
+		quarter := (first + i) % 4
 		if used[quarter] {
 			continue
 		}

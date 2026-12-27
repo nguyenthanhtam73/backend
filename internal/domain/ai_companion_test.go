@@ -20,8 +20,8 @@ var companionCloset = map[string]bool{
 }
 
 func TestAICompanionsAreSixDistinctPeople(t *testing.T) {
-	// Order, member ids and genders are part of the wire contract: the first
-	// four are Hall 1's residents.
+	// Order, member ids and genders are part of the wire contract. The order is
+	// also the order Hall 1's residents join in.
 	want := []struct{ id, member, gender string }{
 		{AICompanionMay, "beda0a10-0000-4000-8000-000000000001", MascotGenderFemale},
 		{AICompanionGio, "beda0a10-0000-4000-8000-000000000005", MascotGenderMale},
