@@ -2,8 +2,10 @@ package lobby
 
 import (
 	"errors"
+	"maps"
 	"time"
 
+	"github.com/dadiary/backend/internal/domain"
 	"github.com/google/uuid"
 )
 
@@ -148,6 +150,53 @@ func (h *Hub) showCrownLocked(userID uuid.UUID, on bool) {
 	s.person.HasCaroCrown = on
 	if place := h.placeOf(s); place != nil {
 		place.upserts[s.id] = struct{}{}
+	}
+}
+
+// SetCaroBadges replaces the weekly Caro badges with badges, which hold until
+// until, the end of that week. Seats whose badge changed go out on the next
+// tick; seats opened later get theirs from this copy.
+func (h *Hub) SetCaroBadges(badges map[uuid.UUID]domain.CaroBadge, until time.Time) {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !h.clock.Now().Before(until) {
+		badges = nil
+	}
+	h.caroBadges, h.caroBadgesUntil = maps.Clone(badges), until
+	for _, s := range h.byUser {
+		h.showCaroBadgeLocked(s)
+	}
+}
+
+func (h *Hub) dressCaroBadgeLocked(s *session) {
+	var badge domain.CaroBadge
+	if h.clock.Now().Before(h.caroBadgesUntil) {
+		badge = h.caroBadges[s.userID]
+	}
+	s.person.CaroWeeklyRank, s.person.CaroWinStreak = badge.WeeklyRank, badge.WinStreak
+}
+
+func (h *Hub) showCaroBadgeLocked(s *session) {
+	rank, streak := s.person.CaroWeeklyRank, s.person.CaroWinStreak
+	h.dressCaroBadgeLocked(s)
+	if s.person.CaroWeeklyRank == rank && s.person.CaroWinStreak == streak {
+		return
+	}
+	if place := h.placeOf(s); place != nil {
+		place.upserts[s.id] = struct{}{}
+	}
+}
+
+func (h *Hub) expireCaroBadgesLocked(now time.Time) {
+	if len(h.caroBadges) == 0 || now.Before(h.caroBadgesUntil) {
+		return
+	}
+	h.caroBadges = nil
+	for _, s := range h.byUser {
+		h.showCaroBadgeLocked(s)
 	}
 }
 

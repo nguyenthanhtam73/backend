@@ -37,6 +37,10 @@ type Store interface {
 	BossWonOn(ctx context.Context, userID uuid.UUID, now time.Time) (bool, error)
 	WinStreak(ctx context.Context, userID uuid.UUID, opponentKey string, limit int) (int, error)
 	LastPvPFirst(ctx context.Context, a, b uuid.UUID) (uuid.UUID, bool, error)
+	DailyQuest(ctx context.Context, userID uuid.UUID, now time.Time) (domain.CaroDailyQuest, error)
+	ClaimDailyQuest(ctx context.Context, userID uuid.UUID, now time.Time) (domain.CaroDailyQuest, int64, error)
+	WeekBoard(ctx context.Context, userID uuid.UUID, limit int, now time.Time) ([]domain.CaroStanding, domain.CaroStanding, error)
+	WeekBadges(ctx context.Context, now time.Time) (map[uuid.UUID]domain.CaroBadge, error)
 }
 
 // Lobby is the part of *lobby.Hub the tables use. None of these may be called
@@ -47,6 +51,7 @@ type Lobby interface {
 	Present(userID uuid.UUID) bool
 	SendToUser(userID uuid.UUID, build func(channel string) []byte) bool
 	SetCrown(userID uuid.UUID, until time.Time)
+	SetCaroBadges(badges map[uuid.UUID]domain.CaroBadge, until time.Time)
 	ResidentPersonas() []string
 }
 
@@ -72,6 +77,9 @@ type Manager struct {
 
 	rmu sync.Mutex
 	rng *rand.Rand
+
+	// badgeMu orders the lobby badge refreshes.
+	badgeMu sync.Mutex
 
 	mu         sync.Mutex
 	live       map[uuid.UUID]*match
@@ -234,6 +242,7 @@ func (m *Manager) sweep() {
 	if n > 0 {
 		slog.Info("caro: refunded stale matches", "count", n)
 	}
+	m.refreshBadges()
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -489,9 +498,15 @@ func (m *Manager) finishLocked(mt *match, winner, reason string) {
 func (m *Manager) settleLocked(mt *match) {
 	ctx, cancel := storeContext()
 	now := m.clock.Now()
+	names := map[uuid.UUID]string{}
+	for _, s := range mt.seats {
+		if s.userID != uuid.Nil {
+			names[s.userID] = s.nickname
+		}
+	}
 	got, err := m.store.Settle(ctx, domain.CaroOutcome{
 		MatchID: mt.id, Winner: mt.winner, EndReason: mt.endReason, Moves: encodeMoves(mt.moves),
-		WinnerExpr: mt.winnerExpr, LoserExpr: mt.loserExpr,
+		WinnerExpr: mt.winnerExpr, LoserExpr: mt.loserExpr, Nicknames: names,
 	}, now)
 	cancel()
 	if err != nil {
@@ -527,6 +542,9 @@ func (m *Manager) settleLocked(mt *match) {
 	}
 	m.unregister(mt)
 	m.emitLocked(mt, lobby.OpCaroMatchEnd)
+	if mt.status == domain.CaroStatusFinished {
+		m.refreshBadges()
+	}
 }
 
 func (m *Manager) wonBossToday(userID uuid.UUID) (bool, error) {
@@ -729,10 +747,15 @@ func (m *Manager) replay(ctx context.Context, record domain.CaroMatch, entry dom
 		if err != nil {
 			return MatchView{}, err
 		}
+		quest, err := m.store.DailyQuest(ctx, entry.UserID, m.clock.Now())
+		if err != nil {
+			return MatchView{}, err
+		}
 		mt.results = map[uuid.UUID]domain.CaroPlayerResult{entry.UserID: {
 			Result: entry.Result, PayoutXu: entry.Payout, NetXu: entry.Net, BossBonus: entry.BossBonus,
 			BalanceXu: day.BalanceXu, DailyWinXu: day.DailyWinXu,
-			Capped: entry.Result == domain.CaroResultWin && entry.Net < entry.Stake,
+			Capped:          entry.Result == domain.CaroResultWin && entry.Net < entry.Stake,
+			DailyQuestReady: quest.UnlockedBy(entry.Result, entry.SettledDay),
 		}}
 		mt.crowned = map[uuid.UUID]bool{entry.UserID: day.BossBonusClaimed}
 	}
@@ -756,6 +779,9 @@ type StatusView struct {
 	ActiveMatch           *MatchView      `json:"active_match"`
 	IncomingChallenges    []ChallengeView `json:"incoming_challenges"`
 	OutgoingChallenges    []ChallengeView `json:"outgoing_challenges"`
+
+	DailyQuest domain.CaroDailyQuest `json:"daily_quest"`
+	Weekly     WeeklyView            `json:"weekly"`
 }
 
 // Status is userID's Caro numbers, live match, and pending challenges.
@@ -772,6 +798,12 @@ func (m *Manager) Status(ctx context.Context, userID uuid.UUID) (StatusView, err
 		PaidMatchesToday:   map[string]int{},
 		BossFirstWinBonus:  domain.CaroBossFirstWinBonus, BossBonusClaimedToday: day.BossBonusClaimed,
 		HasCaroCrown: day.BossBonusClaimed,
+	}
+	if out.DailyQuest, err = m.store.DailyQuest(ctx, userID, now); err != nil {
+		return StatusView{}, err
+	}
+	if out.Weekly, err = m.weekly(ctx, userID, now); err != nil {
+		return StatusView{}, err
 	}
 	for _, bot := range domain.AICompanions() {
 		if n := day.PaidByOpponent[domain.CaroBotOpponentKey(bot.ID)]; n > 0 {

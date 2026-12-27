@@ -229,6 +229,11 @@ type Person struct {
 	// HasCaroCrown is set for the rest of the Vietnam day after the account's
 	// first Caro Boss win. AI companions never have it.
 	HasCaroCrown bool `json:"has_caro_crown,omitempty"`
+	// CaroWeeklyRank is 1, 2, or 3 while the account holds that place on this
+	// Vietnam week's Caro board. CaroWinStreak is set from 3 wins in a row.
+	// AI companions never have either.
+	CaroWeeklyRank int `json:"caro_weekly_rank,omitempty"`
+	CaroWinStreak  int `json:"caro_win_streak,omitempty"`
 }
 
 // Count is one Sảnh occupancy line, e.g. label "Sảnh 1 · 12/28".

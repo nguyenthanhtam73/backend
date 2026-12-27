@@ -75,7 +75,8 @@ func newCaroApp(t *testing.T) *caroApp {
 		t.Fatal(err)
 	}
 	if err := db.AutoMigrate(&domain.User{}, &domain.UserCoinWallet{}, &domain.UserCoinLedger{},
-		&domain.CaroMatch{}, &domain.CaroEntry{}, &domain.CaroBossWin{}); err != nil {
+		&domain.CaroMatch{}, &domain.CaroEntry{}, &domain.CaroBossWin{},
+		&domain.CaroDailyQuestClaim{}, &domain.CaroWeeklyStat{}); err != nil {
 		t.Fatal(err)
 	}
 	hub := lobby.NewHub(lobby.Config{Companions: true})

@@ -100,6 +100,9 @@ type Hub struct {
 	lastCounts []Count
 	// crowns holds each Caro crown's expiry.
 	crowns map[uuid.UUID]time.Time
+	// caroBadges is the last weekly Caro snapshot, valid before caroBadgesUntil.
+	caroBadges      map[uuid.UUID]domain.CaroBadge
+	caroBadgesUntil time.Time
 
 	invites        map[string]*invite
 	inviteCooldown map[invitePair]time.Time
@@ -704,6 +707,7 @@ func (h *Hub) joinLocked(c *connState, msg clientMsg) Outcome {
 			hide:   map[string]struct{}{},
 		}
 		s.person.HasCaroCrown = h.crownedLocked(c.userID)
+		h.dressCaroBadgeLocked(s)
 		if hide != nil {
 			s.hide = hide
 		}
@@ -1469,6 +1473,7 @@ func (h *Hub) collect() []delivery {
 	h.pruneLocked()
 	h.pruneExpiredMateCacheLocked(h.clock.Now())
 	h.expireCrownsLocked(h.clock.Now())
+	h.expireCaroBadgesLocked(h.clock.Now())
 	h.pruneInviteLimitsLocked(h.clock.Now())
 	h.stepCompanionsLocked(h.clock.Now())
 
