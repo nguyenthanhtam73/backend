@@ -197,7 +197,7 @@ func TestAllSixResidentsGreetAQuietHall(t *testing.T) {
 				t.Fatalf("%s: %+v", def.ID, b)
 			}
 		}
-		// The six share five weekday outfits: Cam and Sương both wear the hoodie.
+		// The six share five weekday outfits: Chii and NaNa both wear the hoodie.
 		if len(ids) != 6 || len(names) != 6 || len(outfits) != 5 {
 			t.Fatalf("real %d: ids %d names %v outfits %v", real, len(ids), names, outfits)
 		}
@@ -219,7 +219,7 @@ func TestResidentsScaleAndAreNeverCounted(t *testing.T) {
 		names = append(names, b.Nickname)
 	}
 	sort.Strings(names)
-	want := []string{"Bé Cam", "Bé Gió", "Bé Mây", "Bé Mầm", "Bé Sương", "Bé Trà"}
+	want := []string{"Bin", "Chii", "Gia Huy", "Minh Anh", "NaNa", "Thảo Vy"}
 	if !slices.Equal(names, want) {
 		t.Fatalf("names %v", names)
 	}
@@ -456,7 +456,7 @@ func TestDailyGiftOncePerVietnamDay(t *testing.T) {
 
 	got := giftFrames(t, h.Handle(peer, user, emoteRaw(OpWave, may.ID)))
 	want := giftFrame{Op: OpAIGift, Channel: ChannelLobby, Coins: 5, Balance: 5, From: may.ID,
-		Name: "Bé Mây", Persona: domain.AICompanionMay, Day: "2026-03-04", Message: "Bé Mây tặng bạn 5 xu nè!"}
+		Name: "Minh Anh", Persona: domain.AICompanionMay, Day: "2026-03-04", Message: "Minh Anh tặng bạn 5 xu nè!"}
 	if len(got) != 1 || got[0] != want {
 		t.Fatalf("gift %+v", got)
 	}

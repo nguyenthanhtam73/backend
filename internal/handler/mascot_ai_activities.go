@@ -180,7 +180,7 @@ func (h *MascotHandler) ClaimAILostItem(c *fiber.Ctx) error {
 }
 
 // StartAIWash is POST /api/v1/mascot/ai-activities/wash-timer/start with
-// {"persona":"be_may"}. An empty body or persona means Bé Mây.
+// {"persona":"be_may"}. An empty body or persona means Minh Anh (be_may).
 func (h *MascotHandler) StartAIWash(c *fiber.Ctx) error {
 	uid, ok := h.allowAI(c)
 	if !ok {
