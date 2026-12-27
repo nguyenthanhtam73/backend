@@ -89,8 +89,12 @@ type CaroMatch struct {
 	IsBoss     bool      `gorm:"not null;default:false"`
 	Stake      int       `gorm:"not null;default:0"`
 	Status     string    `gorm:"size:16;not null;index:idx_caro_matches_status_heartbeat,priority:1"`
-	Winner     string    `gorm:"size:4;not null;default:''"`
-	EndReason  string    `gorm:"size:16;not null;default:''"`
+	// GuestSeat is set on a friend-invite match to the seat of the player
+	// without an account. That player's id column is uuid.Nil.
+	GuestSeat string `gorm:"size:1;not null;default:''"`
+	GuestName string `gorm:"size:96;not null;default:''"`
+	Winner    string `gorm:"size:4;not null;default:''"`
+	EndReason string `gorm:"size:16;not null;default:''"`
 	// Moves is the cell indexes (row*10+col) in play order, comma separated.
 	Moves      string    `gorm:"size:400;not null;default:''"`
 	WinnerExpr string    `gorm:"size:32;not null;default:''"`
@@ -119,6 +123,8 @@ type CaroEntry struct {
 	Net       int `gorm:"not null;default:0"`
 	Payout    int `gorm:"not null;default:0"`
 	BossBonus int `gorm:"not null;default:0"`
+	// Unranked wins do not count for the daily quest or the weekly board.
+	Unranked bool `gorm:"not null;default:false"`
 	// Day is the Vietnam date the match started. SettledDay is when it ended.
 	Day        string    `gorm:"size:10;not null;index:idx_caro_entries_user_day,priority:2"`
 	SettledDay string    `gorm:"size:10;not null;default:'';index:idx_caro_entries_user_settled,priority:2"`

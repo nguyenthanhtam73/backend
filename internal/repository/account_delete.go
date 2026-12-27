@@ -53,8 +53,9 @@ func (r *UserDataRepository) FindUser(ctx context.Context, userID uuid.UUID) (*d
 // mascot_room_active_seats, daily_quest_claims, user_ai_friendships,
 // ai_quiz_answers, ai_lost_item_claims, ai_wash_sessions, ai_room_visits,
 // ai_lobby_greets, caro_entries, caro_boss_wins, caro_daily_quest_claims,
-// caro_weekly_stats, caro_matches against an AI, subscriptions, admin_skin_reviews owned by this account, beta_signups whose
-// email matches.
+// caro_weekly_stats, caro_matches against an AI, caro_invites and the matches
+// they started, subscriptions, admin_skin_reviews owned by this account,
+// beta_signups whose email matches.
 //
 // Anonymized: funnel_events (user_id NULL, props scrubbed), paywall_views
 // (user_id NULL), email_send_receipts (user_id replaced; no email column),
