@@ -29,14 +29,14 @@ func TestAndroidTrialOpensMascotAndHidesTestShirt(t *testing.T) {
 	app, db, _ := newMascotAppFor(t, false)
 
 	status, env := mascotCall(t, app, http.MethodGet, "/api/v1/me/mascot", "")
-	if status != http.StatusNotFound || mascotCode(t, env) != "not_found" {
-		t.Fatalf("no header %d %#v", status, env)
+	if status != http.StatusOK {
+		t.Fatalf("web user %d %#v", status, env)
 	}
 	status, env = mascotCallHeader(t, app, http.MethodGet, "/api/v1/me/mascot", "", map[string]string{
 		"X-DaDiary-Client": "web",
 	})
-	if status != http.StatusNotFound || mascotCode(t, env) != "not_found" {
-		t.Fatalf("other client %d %#v", status, env)
+	if status != http.StatusOK {
+		t.Fatalf("web header %d %#v", status, env)
 	}
 
 	status, env = mascotCallHeader(t, app, http.MethodGet, "/api/v1/me/mascot", "", map[string]string{
@@ -68,33 +68,19 @@ func TestAndroidTrialOpensRooms(t *testing.T) {
 	base, memberTok, adminTok := startTrialRoomHTTP(t)
 
 	status, body := roomJSONCall(t, http.MethodPost, base+"/mascot/rooms", memberTok, "")
-	if status != http.StatusNotFound || roomCodeOf(t, body) != "not_found" {
-		t.Fatalf("no header %d %s", status, body)
-	}
-	status, body = roomJSONCall(t, http.MethodGet, base+"/mascot/rooms/mine", memberTok, "")
-	if status != http.StatusNotFound || roomCodeOf(t, body) != "not_found" {
-		t.Fatalf("mine no header %d %s", status, body)
-	}
-
-	status, body = roomCall(t, http.MethodPost, base+"/mascot/rooms", memberTok, "", map[string]string{
-		"X-DaDiary-Client": "android-app",
-	})
 	if status != http.StatusCreated {
-		t.Fatalf("create %d %s", status, body)
+		t.Fatalf("create without header %d %s", status, body)
 	}
 	code, _ := roomData(t, body)["code"].(string)
 	if code == "" {
 		t.Fatalf("create body %s", body)
 	}
-	status, body = roomCall(t, http.MethodGet, base+"/mascot/rooms/mine", memberTok, "", map[string]string{
-		"X-DaDiary-Client": "android-app",
-	})
+	status, body = roomJSONCall(t, http.MethodGet, base+"/mascot/rooms/mine", memberTok, "")
 	if status != http.StatusOK || !strings.Contains(body, code) {
 		t.Fatalf("mine %d %s", status, body)
 	}
-	status, body = roomCall(t, http.MethodPost, base+"/mascot/rooms/"+code+"/join", memberTok, "", map[string]string{
-		"X-DaDiary-Client": "android-app",
-	})
+
+	status, body = roomCall(t, http.MethodPost, base+"/mascot/rooms/"+code+"/join", memberTok, "", nil)
 	if status != http.StatusOK {
 		t.Fatalf("join %d %s", status, body)
 	}
@@ -118,23 +104,8 @@ func TestAndroidTrialHidesTestShirtOnLobby(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, resp, err := websocket.DefaultDialer.Dial(wsBase, http.Header{
-		"Authorization": []string{"Bearer " + memberAccess},
-	})
-	if err == nil {
-		t.Fatal("non-admin without the header upgraded")
-	}
-	if resp == nil || resp.StatusCode != http.StatusNotFound {
-		status := 0
-		if resp != nil {
-			status = resp.StatusCode
-		}
-		t.Fatalf("no header status %d err %v", status, err)
-	}
-
 	conn := dialLobby(t, wsBase, http.Header{
-		"Authorization":    []string{"Bearer " + memberAccess},
-		"X-DaDiary-Client": []string{"android-app"},
+		"Authorization": []string{"Bearer " + memberAccess},
 	})
 	defer conn.Close()
 	hello := joinOutfit(t, conn, domain.MascotAdminTestShirt)
