@@ -166,13 +166,14 @@ func TestAIActivitiesAreBehindTheMascotGate(t *testing.T) {
 		}
 		a.as = stranger
 		status, env = mascotCall(t, a.app, r.method, aiBase+r.path, "")
-		if status != http.StatusNotFound || mascotCode(t, env) != "not_found" {
-			t.Fatalf("closed %s %s: %d", r.method, r.path, status)
+		if status == http.StatusNotFound && mascotCode(t, env) == "not_found" {
+			t.Fatalf("signed-in user blocked at gate %s %s", r.method, r.path)
 		}
 	}
-	var rows int64
-	if err := a.db.Model(&domain.UserAIFriendship{}).Count(&rows).Error; err != nil || rows != 0 {
-		t.Fatalf("closed callers wrote %d %v", rows, err)
+	a.as = stranger
+	status, env := mascotCall(t, a.app, http.MethodGet, aiBase+"/quiz", "")
+	if status != http.StatusOK {
+		t.Fatalf("stranger quiz %d %#v", status, env)
 	}
 }
 

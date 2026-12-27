@@ -563,18 +563,14 @@ func TestLoadoutTopReplacesOutfitAndKeepsOmittedSlots(t *testing.T) {
 	}
 }
 
-func TestMascotHiddenFromNonAdmin(t *testing.T) {
+func TestMascotOpenToNonAdmin(t *testing.T) {
 	app, db, _ := newMascotAppFor(t, false)
 	status, env := mascotCall(t, app, http.MethodGet, "/api/v1/me/mascot", "")
-	if status != http.StatusNotFound || mascotCode(t, env) != "not_found" {
+	if status != http.StatusOK {
 		t.Fatalf("get %d %#v", status, env)
 	}
-	status, env = mascotCall(t, app, http.MethodPut, "/api/v1/me/mascot/loadout", `{"body":"body_chibi"}`)
-	if status != http.StatusNotFound {
-		t.Fatalf("put %d %#v", status, env)
-	}
 	status, env = mascotCall(t, app, http.MethodPost, "/api/v1/me/mascot/glow/seen", "")
-	if status != http.StatusNotFound || mascotCode(t, env) != "not_found" {
+	if status != http.StatusOK {
 		t.Fatalf("seen %d %#v", status, env)
 	}
 	var mascots, grants int64
@@ -584,8 +580,8 @@ func TestMascotHiddenFromNonAdmin(t *testing.T) {
 	if err := db.Model(&domain.UserMascotItem{}).Count(&grants).Error; err != nil {
 		t.Fatal(err)
 	}
-	if mascots != 0 || grants != 0 {
-		t.Fatalf("non-admin wrote mascot=%d grants=%d", mascots, grants)
+	if mascots != 1 || grants != int64(len(domain.DefaultMascotItems())) {
+		t.Fatalf("non-admin mascot=%d grants=%d", mascots, grants)
 	}
 }
 

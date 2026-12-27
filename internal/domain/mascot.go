@@ -46,7 +46,7 @@ const (
 // MascotOpenToEveryone opens Góc bình yên / Bé Da to every account.
 // While false, only the DADIARY_ADMIN_EMAILS allow-list can see it — the same
 // check as /admin. Flip this constant to open the feature without a migration.
-const MascotOpenToEveryone = false
+const MascotOpenToEveryone = true
 
 // MascotVisible reports whether this account should see Bé Da.
 // isAdmin comes from config.IsAdminEmail (already loaded on GET /me).

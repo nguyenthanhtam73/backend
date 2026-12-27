@@ -119,8 +119,8 @@ func TestMeFeaturesMascotFollowsAdminGate(t *testing.T) {
 	}
 	data, _ := me["data"].(map[string]any)
 	features, _ := data["features"].(map[string]any)
-	if features["mascot"] != false {
-		t.Fatalf("non-admin features: %#v", features)
+	if features["mascot"] != true {
+		t.Fatalf("everyone sees mascot: %#v", features)
 	}
 
 	adminApp := newAdminMeApp(t)
@@ -156,8 +156,8 @@ func TestMeFeaturesMascotOpensForAndroidTrialWithoutAdmin(t *testing.T) {
 	}
 	data, _ := me["data"].(map[string]any)
 	features, _ := data["features"].(map[string]any)
-	if features["mascot"] != false || data["is_admin"] == true {
-		t.Fatalf("web stay closed %#v", data)
+	if features["mascot"] != true || data["is_admin"] == true {
+		t.Fatalf("web open %#v", data)
 	}
 
 	status, me = doJSON(t, app, http.MethodGet, "/me", "", access, map[string]string{
