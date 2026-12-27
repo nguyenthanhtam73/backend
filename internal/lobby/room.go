@@ -397,6 +397,7 @@ func (h *Hub) joinRoomLocked(c *connState, msg clientMsg, code string, gateErr e
 		hide:   map[string]struct{}{},
 	}
 	s.person.HasCaroCrown = h.crownedLocked(c.userID)
+	h.dressCaroBadgeLocked(s)
 	if hide != nil {
 		s.hide = hide
 	}

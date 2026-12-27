@@ -45,6 +45,13 @@ func DateOf(t time.Time) time.Time {
 	return time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.UTC)
 }
 
+// WeekStart is Monday 00:00 in Location of the week holding t.
+func WeekStart(t time.Time) time.Time {
+	local := t.In(Location)
+	sinceMonday := (int(local.Weekday()) + 6) % 7
+	return time.Date(local.Year(), local.Month(), local.Day()-sinceMonday, 0, 0, 0, 0, Location)
+}
+
 // RoutineDayRollHour is when the routine care day rolls, Vietnam wall clock.
 // Morning opens at 04:00. Until then the evening session still belongs to
 // the previous civil day. Check-ins stay on DateOf (civil midnight).
