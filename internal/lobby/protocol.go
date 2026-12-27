@@ -226,6 +226,9 @@ type Person struct {
 	IsBot   bool   `json:"is_bot,omitempty"`
 	Kind    string `json:"kind,omitempty"`
 	Persona string `json:"persona,omitempty"`
+	// HasCaroCrown is set for the rest of the Vietnam day after the account's
+	// first Caro Boss win. AI companions never have it.
+	HasCaroCrown bool `json:"has_caro_crown,omitempty"`
 }
 
 // Count is one Sảnh occupancy line, e.g. label "Sảnh 1 · 12/28".
