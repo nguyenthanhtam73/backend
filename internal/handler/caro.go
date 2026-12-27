@@ -30,6 +30,8 @@ func NewCaroHandler(tables *caro.Manager, cfg *config.Config) *CaroHandler {
 // Register mounts the routes under /mascot/caro.
 func (h *CaroHandler) Register(r fiber.Router, jwt fiber.Handler) {
 	r.Get("/mascot/caro/status", jwt, h.Status)
+	r.Get("/mascot/caro/leaderboard", jwt, h.Leaderboard)
+	r.Post("/mascot/caro/daily-quest/claim", jwt, h.ClaimDailyQuest)
 	r.Post("/mascot/caro/matches", jwt, h.StartBot)
 	r.Get("/mascot/caro/matches/:id", jwt, h.Get)
 	r.Post("/mascot/caro/matches/:id/moves", jwt, h.Move)
@@ -92,6 +94,27 @@ func (h *CaroHandler) Status(c *fiber.Ctx) error {
 		return nil
 	}
 	view, err := h.tables.Status(c.UserContext(), uid)
+	return caroReply(c, fiber.StatusOK, view, err)
+}
+
+// Leaderboard is GET /api/v1/mascot/caro/leaderboard?limit=10.
+func (h *CaroHandler) Leaderboard(c *fiber.Ctx) error {
+	uid, ok := h.allow(c)
+	if !ok {
+		return nil
+	}
+	view, err := h.tables.Leaderboard(c.UserContext(), uid, c.QueryInt("limit"))
+	return caroReply(c, fiber.StatusOK, view, err)
+}
+
+// ClaimDailyQuest is POST /api/v1/mascot/caro/daily-quest/claim. It takes no
+// body: the server decides whether today's quest is done and what it pays.
+func (h *CaroHandler) ClaimDailyQuest(c *fiber.Ctx) error {
+	uid, ok := h.allow(c)
+	if !ok {
+		return nil
+	}
+	view, err := h.tables.ClaimDailyQuest(c.UserContext(), uid)
 	return caroReply(c, fiber.StatusOK, view, err)
 }
 

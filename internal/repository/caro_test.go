@@ -58,6 +58,15 @@ func TestCaroOnPostgres(t *testing.T) {
 		"stale":    TestCaroTouchAndVoidStale,
 		"streak":   TestCaroWinStreak,
 		"delete":   TestCaroRowsAreDeletedWithTheAccount,
+
+		"quest":          TestCaroDailyQuestUnlockAndClaim,
+		"quest-midnight": TestCaroDailyQuestResetsAtVietnamMidnight,
+		"quest-cap":      TestCaroDailyQuestIsOutsideTheWagerCap,
+		"quest-race":     TestCaroDailyQuestConcurrentClaimsPayOnce,
+		"weekly-streak":  TestCaroWeeklyStreak,
+		"weekly-monday":  TestCaroWeekRollsOverMondayVietnam,
+		"weekly-board":   TestCaroWeekBoardRanksAndBadges,
+		"growth-delete":  TestCaroGrowthRowsAreDeletedWithTheAccount,
 	} {
 		t.Run(name, run)
 	}
@@ -80,6 +89,9 @@ func openCaroSQLite(t *testing.T) *gorm.DB {
 		t.Fatal(err)
 	}
 	if err := applyCaro(db); err != nil {
+		t.Fatal(err)
+	}
+	if err := applyCaroGrowth(db); err != nil {
 		t.Fatal(err)
 	}
 	return db
