@@ -88,6 +88,13 @@ func deletePersonalRows(tx *gorm.DB, userID uuid.UUID, hard bool) error {
 			return err
 		}
 	}
+	// A diary wipe keeps the quota rows (otherwise it would refill the AI quota)
+	// and only clears what the check concluded.
+	if !hard && tx.Migrator().HasTable(&domain.CompatibilityCheck{}) {
+		if err := tx.Model(&domain.CompatibilityCheck{}).Where("user_id = ?", userID).Update("verdict", nil).Error; err != nil {
+			return err
+		}
+	}
 	// The mascot is the account's cosmetic, not diary data, so a diary wipe keeps it.
 	// Account deletion must remove it or the user row can fail its foreign key.
 	if hard && tx.Migrator().HasTable(&domain.UserMascotItem{}) {

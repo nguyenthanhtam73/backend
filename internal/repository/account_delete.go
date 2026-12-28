@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/dadiary/backend/internal/domain"
 	"github.com/dadiary/backend/internal/dto"
@@ -60,7 +61,9 @@ func (r *UserDataRepository) FindUser(ctx context.Context, userID uuid.UUID) (*d
 // Anonymized: funnel_events (user_id NULL, props scrubbed), paywall_views
 // (user_id NULL), email_send_receipts (user_id replaced; no email column),
 // email_engagement_events (user_id NULL, link scrubbed; the table has no
-// email or recipient column), usage_events (user_id replaced), payment_orders
+// email or recipient column), usage_events (user_id replaced),
+// compatibility_checks (user_id replaced, verdict cleared; ip_hash kept only
+// for rows still inside the one-hour IP cap), payment_orders
 // (user_id NULL, custom data and webhook cleared; invoice number, amounts,
 // and dates kept), payment_ops_events (invoice number unchanged),
 // plan_change_logs (user ids NULL, this account's actor email cleared),
@@ -222,6 +225,9 @@ func anonymizeAccountRows(tx *gorm.DB, user *domain.User) error {
 	if err := anonymizeEmailEngagement(tx, user.ID, email); err != nil {
 		return err
 	}
+	if err := anonymizeCompatibilityChecks(tx, user.ID); err != nil {
+		return err
+	}
 	if err := tx.Exec(
 		`UPDATE usage_events SET user_id = ? WHERE user_id = ?`,
 		uuid.New(), user.ID,
@@ -250,6 +256,22 @@ func (r *UserDataRepository) SaveAccountDeleteOrphanKey(ctx context.Context, use
 		LastError:  lastErr,
 	}
 	return db.WithContext(ctx).Create(row).Error
+}
+
+// anonymizeCompatibilityChecks keeps recent rows so deleting an account does
+// not reset the per-IP cap.
+func anonymizeCompatibilityChecks(tx *gorm.DB, userID uuid.UUID) error {
+	if !tx.Migrator().HasTable(&domain.CompatibilityCheck{}) {
+		return nil
+	}
+	if err := tx.Model(&domain.CompatibilityCheck{}).
+		Where("user_id = ? AND created_at <= ?", userID, time.Now().UTC().Add(-time.Hour)).
+		Update("ip_hash", "").Error; err != nil {
+		return err
+	}
+	return tx.Model(&domain.CompatibilityCheck{}).
+		Where("user_id = ?", userID).
+		Updates(map[string]any{"user_id": uuid.New(), "verdict": nil}).Error
 }
 
 func anonymizeEmailEngagement(tx *gorm.DB, userID uuid.UUID, email string) error {
