@@ -1,10 +1,13 @@
 package handler
 
 import (
+	"context"
+	"net/http"
 	"time"
 
 	"github.com/dadiary/backend/internal/caro"
 	"github.com/dadiary/backend/internal/config"
+	"github.com/dadiary/backend/internal/dto"
 	"github.com/dadiary/backend/internal/lobby"
 	"github.com/dadiary/backend/internal/middleware"
 	"github.com/dadiary/backend/internal/repository"
@@ -28,6 +31,7 @@ import (
 	betasignupuc "github.com/dadiary/backend/internal/usecase/betasignup"
 	checkinreminderuc "github.com/dadiary/backend/internal/usecase/checkinreminder"
 	coachcopyaudituc "github.com/dadiary/backend/internal/usecase/coachcopyaudit"
+	compatibilityuc "github.com/dadiary/backend/internal/usecase/compatibility"
 	dashboarduc "github.com/dadiary/backend/internal/usecase/dashboard"
 	feedbackuc "github.com/dadiary/backend/internal/usecase/feedback"
 	funneleventuc "github.com/dadiary/backend/internal/usecase/funnelevent"
@@ -214,6 +218,20 @@ func Router(app *fiber.App, cfg *config.Config, db *gorm.DB, tok *token.Service,
 		usageSvc.AttachShelfCounter(wardRepo)
 		usageH := NewMeUsageHandler(usageSvc)
 		api.Get("/me/usage", jwt, usageH.Get)
+
+		// Cosmetic compatibility check. Quota and the per-IP cap are enforced
+		// in the database, so no in-memory limiter is mounted here.
+		compatHTTP := &http.Client{Timeout: 45 * time.Second}
+		compatH := NewCompatibilityHandler(compatibilityuc.NewService(
+			repository.NewCompatibilityCheckRepository(db),
+			premiumSvc,
+			compatibilityuc.AnalyzerFunc(func(ctx context.Context, in ai.CompatibilityInput) (dto.CompatibilityAnalysis, error) {
+				return ai.CheckCompatibility(ctx, cfg, compatHTTP, in)
+			}),
+			cfg.JWT.Secret,
+		), cfg)
+		api.Get("/tools/check-compatibility/quota", jwt, compatH.Quota)
+		api.Post("/tools/check-compatibility", jwt, compatH.Check)
 
 		streakRepo := repository.NewStreakRepository(db)
 		streakSvc := streakuc.NewService(streakRepo, repo)
