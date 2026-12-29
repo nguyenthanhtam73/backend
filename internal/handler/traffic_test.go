@@ -222,7 +222,9 @@ func TestRegisterNeverFailsOnAttribution(t *testing.T) {
 		{"boolean", `true`, false},
 		{"wrong field types", `{"landing_path":{"a":1},"referrer":7,"utm_source":["x"]}`, false},
 		{"utm only, as old web clients send", `{"utm_source":"facebook"}`, false},
-		{"oversized path", `{"landing_path":"/` + long + `"}`, false},
+		// A browser path too long to store still counts as a first touch.
+		{"oversized path", `{"landing_path":"/` + long + `"}`, true},
+		{"double slash path", `{"landing_path":"//guides"}`, true},
 		{"malformed path", `{"landing_path":"not a path"}`, false},
 		{"oversized referrer", `{"referrer":"` + long + `"}`, true},
 		{"control characters", `{"landing_path":"/\u0000x","referrer":"https://a\u0000.com"}`, true},

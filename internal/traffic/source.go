@@ -10,7 +10,9 @@ import (
 )
 
 // Source groups. SourceUnknown marks an account or AI tool use that has no
-// stored attribution; a client can never produce it.
+// stored attribution. SourceAndroid marks a signup without attribution whose
+// registration session came from the Android app. A referrer can never produce
+// either one.
 const (
 	SourceGoogle      = "google"
 	SourceOtherSearch = "other_search"
@@ -18,6 +20,7 @@ const (
 	SourceDirect      = "direct"
 	SourceOther       = "other"
 	SourceUnknown     = "unknown"
+	SourceAndroid     = "android"
 )
 
 const (

@@ -118,6 +118,16 @@ func TestSEOTrafficPostgres(t *testing.T) {
 	signup("a@dadiary.test", today, google())
 	signup("b@dadiary.test", today.Add(-time.Second), google())
 	signup("c@dadiary.test", today, nil)
+	signup("app@dadiary.test", today, nil)
+	var app domain.User
+	if err := db.Where("email = ?", "app@dadiary.test").First(&app).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&domain.RefreshSession{
+		ID: uuid.New(), UserID: app.ID, TokenHash: "h", ExpiresAt: today, ClientKind: domain.RefreshClientAndroid,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
 	signup("qa@example.com", today, google())
 	signup("QA2@Example.COM", today, google())
 	signup("old@dadiary.test", today.AddDate(0, 0, -45), google())
@@ -144,7 +154,7 @@ func TestSEOTrafficPostgres(t *testing.T) {
 		"visit ": parallel + 2, "guide_view ": 1, "tool_use free": 2, "tool_use ai": 1, "signup_cta_click ": 1,
 		"landing /": parallel, "landing /pricing": 1, "landing /other": 1,
 		"pair bha+retinol": 1, "pair aha+retinol": 1,
-		"signup google /": 2, "signup unknown ": 1,
+		"signup google /": 2, "signup unknown ": 1, "signup android ": 1,
 	}
 	if !reflect.DeepEqual(sum, wantSum) {
 		t.Fatalf("aggregates %v", sum)
@@ -190,6 +200,7 @@ func TestSEOTrafficPostgres(t *testing.T) {
 		d0 + " social /pricing": {Visits: 1},
 		d0 + " direct /other":   {Visits: 1},
 		d0 + " unknown ":        {Signups: 1},
+		d0 + " android ":        {Signups: 1},
 		d1 + " google /":        {Signups: 1},
 	}
 	if len(got) != len(want) {
