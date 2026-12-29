@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"os"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -120,6 +121,34 @@ func TestSEOTrafficPostgres(t *testing.T) {
 	signup("qa@example.com", today, google())
 	signup("QA2@Example.COM", today, google())
 	signup("old@dadiary.test", today.AddDate(0, 0, -45), google())
+
+	// The admin report reads the same numbers, here over today and yesterday.
+	agg, err := repo.Aggregates(ctx, day.AddDate(0, 0, -1), day, today.AddDate(0, 0, -1), today.AddDate(0, 0, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := map[string]int64{}
+	for _, e := range agg.Events {
+		sum[e.Event+" "+e.Tier] += e.Hits
+	}
+	for _, v := range agg.Visits {
+		sum["landing "+v.LandingPath] += v.Hits
+	}
+	for _, p := range agg.Pairs {
+		sum["pair "+p.IngredientPair] += p.Hits
+	}
+	for _, s := range agg.Signups {
+		sum["signup "+s.SourceGroup+" "+s.LandingPath] += s.Signups
+	}
+	wantSum := map[string]int64{
+		"visit ": parallel + 2, "guide_view ": 1, "tool_use free": 2, "tool_use ai": 1, "signup_cta_click ": 1,
+		"landing /": parallel, "landing /pricing": 1, "landing /other": 1,
+		"pair bha+retinol": 1, "pair aha+retinol": 1,
+		"signup google /": 2, "signup unknown ": 1,
+	}
+	if !reflect.DeepEqual(sum, wantSum) {
+		t.Fatalf("aggregates %v", sum)
+	}
 
 	query, err := os.ReadFile("../../docs/seo-traffic-report.sql")
 	if err != nil {

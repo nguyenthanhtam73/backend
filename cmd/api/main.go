@@ -30,6 +30,7 @@ import (
 	pushuc "github.com/dadiary/backend/internal/usecase/push"
 	scheduledreminderuc "github.com/dadiary/backend/internal/usecase/scheduledreminder"
 	subscriptionuc "github.com/dadiary/backend/internal/usecase/subscription"
+	trafficuc "github.com/dadiary/backend/internal/usecase/traffic"
 	"github.com/dadiary/backend/pkg/alert"
 	"github.com/gofiber/fiber/v2"
 	"gorm.io/gorm"
@@ -108,6 +109,7 @@ func main() {
 	startPlanExpiryJob(ctx, cfg, db)
 	startCheckInReminderJob(ctx, cfg, db)
 	startPendingOrderExpiryJob(ctx, cfg, db)
+	startTrafficSummaryJob(ctx, db)
 
 	go func() {
 		addr := fmt.Sprintf(":%d", cfg.HTTP.Port)
@@ -309,4 +311,13 @@ func startPendingOrderExpiryJob(ctx context.Context, cfg *config.Config, db *gor
 	}
 	jobLocks := repository.NewPushJobLockRepository(db)
 	scheduler.NewPendingOrderExpiryJob(paySvc, jobLocks).Start(ctx)
+}
+
+// startTrafficSummaryJob writes anonymous traffic totals to the log.
+func startTrafficSummaryJob(ctx context.Context, db *gorm.DB) {
+	if db == nil {
+		slog.Warn("traffic_summary_job: skipped — database not available")
+		return
+	}
+	scheduler.NewTrafficSummaryJob(trafficuc.NewService(repository.NewTrafficRepository(db))).Start(ctx)
 }
