@@ -33,6 +33,9 @@ type AuthHandler struct {
 	subs *subscriptionuc.Service
 	// Optional: sets UserPublic.OnboardingCompleted from skin profile.
 	onboarding onboardingStatusReader
+	// Optional: emailed-code login and password reset. Nil or without an email
+	// provider, those routes answer email_code_unavailable.
+	emailCodes *authuc.EmailCodes
 }
 
 // NewAuthHandler constructs an AuthHandler.
@@ -90,6 +93,7 @@ func (h *AuthHandler) RegisterRoutes(public fiber.Router, jwt fiber.Handler) {
 	g.Post("/register", h.Register)
 	g.Post("/login", h.Login)
 	g.Post("/refresh", h.Refresh)
+	h.registerEmailCodeRoutes(g)
 }
 
 // Register handles POST /auth/register.

@@ -1,0 +1,701 @@
+package handler
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/glebarez/sqlite"
+	"github.com/gofiber/fiber/v2"
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
+
+	"github.com/dadiary/backend/internal/config"
+	"github.com/dadiary/backend/internal/domain"
+	"github.com/dadiary/backend/internal/middleware"
+	"github.com/dadiary/backend/internal/repository"
+	"github.com/dadiary/backend/internal/service/email"
+	"github.com/dadiary/backend/internal/token"
+	authuc "github.com/dadiary/backend/internal/usecase/auth"
+)
+
+type codeMailer struct {
+	mu   sync.Mutex
+	off  bool
+	err  error
+	sent []email.Message
+}
+
+func (m *codeMailer) Configured() bool { return !m.off }
+
+func (m *codeMailer) Send(_ context.Context, msg email.Message) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.sent = append(m.sent, msg)
+	return "id", m.err
+}
+
+func (m *codeMailer) count() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.sent)
+}
+
+var sentCodePattern = regexp.MustCompile(`(?m)^\d{6}$`)
+
+func (m *codeMailer) lastCode(t *testing.T) string {
+	t.Helper()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.sent) == 0 {
+		t.Fatal("no email sent")
+	}
+	code := sentCodePattern.FindString(m.sent[len(m.sent)-1].Text)
+	if code == "" {
+		t.Fatal("email has no code line")
+	}
+	return code
+}
+
+type codeApp struct {
+	t      *testing.T
+	app    *fiber.App
+	db     *gorm.DB
+	codes  *authuc.EmailCodes
+	mailer *codeMailer
+	cfg    *config.Config
+	mu     sync.Mutex
+	skew   time.Duration
+}
+
+func newCodeApp(t *testing.T, dailyCap int) *codeApp {
+	t.Helper()
+	db, err := gorm.Open(sqlite.Open("file:codes_"+uuid.NewString()+"?mode=memory&cache=shared"), &gorm.Config{
+		Logger: logger.Default.LogMode(logger.Silent),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(&domain.User{}, &domain.RefreshSession{}, &domain.AuthEmailCode{}, &domain.AuthEmailLimitHit{}); err != nil {
+		t.Fatal(err)
+	}
+	a := &codeApp{
+		t:      t,
+		db:     db,
+		mailer: &codeMailer{},
+		cfg: &config.Config{
+			AdminEmails:      []string{"admin@example.com"},
+			SkinReviewEmails: []string{"reviewer@example.com"},
+		},
+	}
+	a.mount(dailyCap)
+	return a
+}
+
+// mount builds a fresh process over the same database.
+func (a *codeApp) mount(dailyCap int) {
+	a.t.Helper()
+	tok, err := token.NewService(config.JWTConfig{
+		Secret:        handlerAuthSecret,
+		AccessTTL:     24 * time.Hour,
+		RefreshTTL:    7 * 24 * time.Hour,
+		AppRefreshTTL: 90 * 24 * time.Hour,
+	})
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	uc := authuc.NewUsecase(repository.NewAuthRepository(a.db), tok)
+	uc.AttachSessions(repository.NewRefreshSessionRepository(a.db))
+	a.codes = authuc.NewEmailCodes(uc, repository.NewAuthEmailCodeRepository(a.db), a.mailer,
+		a.cfg.CanSkinReviewEmail, handlerAuthSecret, dailyCap)
+	a.codes.SetClockForTest(func() time.Time {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return time.Now().Add(a.skew)
+	})
+	h := NewAuthHandler(uc, a.cfg)
+	h.AttachEmailCodes(a.codes)
+	a.app = fiber.New()
+	h.RegisterRoutes(a.app, middleware.RequireAccessJWT(tok, repository.NewUserRepository(a.db).GetByID))
+}
+
+func (a *codeApp) advance(d time.Duration) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.skew += d
+}
+
+func (a *codeApp) post(path, ip string, body map[string]string) (int, *http.Response, map[string]any) {
+	a.t.Helper()
+	raw, err := json.Marshal(body)
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	status, res, payload := doJSONRes(a.t, a.app, http.MethodPost, path, string(raw), "", map[string]string{"X-Real-IP": ip})
+	a.codes.Wait()
+	return status, res, payload
+}
+
+const testIP = "203.0.113.7"
+
+func (a *codeApp) register(addr, password string) (access, refresh string) {
+	a.t.Helper()
+	status, _, payload := a.post("/auth/register", testIP, map[string]string{"email": addr, "password": password})
+	if status != http.StatusCreated {
+		a.t.Fatalf("register %d %+v", status, payload)
+	}
+	return tokensFrom(a.t, payload)
+}
+
+func (a *codeApp) requestCode(path, addr string) string {
+	a.t.Helper()
+	before := a.mailer.count()
+	status, _, payload := a.post(path, testIP, map[string]string{"email": addr})
+	if status != http.StatusOK {
+		a.t.Fatalf("request %d %+v", status, payload)
+	}
+	if a.mailer.count() != before+1 {
+		a.t.Fatalf("expected one email, got %d", a.mailer.count()-before)
+	}
+	return a.mailer.lastCode(a.t)
+}
+
+func (a *codeApp) userCount() int64 {
+	a.t.Helper()
+	var n int64
+	if err := a.db.Model(&domain.User{}).Count(&n).Error; err != nil {
+		a.t.Fatal(err)
+	}
+	return n
+}
+
+const (
+	loginRequestPath = "/auth/email-code/request"
+	loginPath        = "/auth/email-code/login"
+	resetRequestPath = "/auth/password-reset/request"
+	resetConfirmPath = "/auth/password-reset/confirm"
+)
+
+func emailCodeError(payload map[string]any) string {
+	e, _ := payload["error"].(map[string]any)
+	code, _ := e["code"].(string)
+	return code
+}
+
+func wrongCode(code string) string {
+	n, _ := strconv.Atoi(code)
+	s := strconv.Itoa((n + 1) % 1000000)
+	return strings.Repeat("0", 6-len(s)) + s
+}
+
+func wantError(t *testing.T, status int, payload map[string]any, wantStatus int, wantCode string) {
+	t.Helper()
+	if status != wantStatus || emailCodeError(payload) != wantCode {
+		t.Fatalf("got %d %+v, want %d %s", status, payload, wantStatus, wantCode)
+	}
+}
+
+func TestEmailCodeLoginReturnsPasswordSession(t *testing.T) {
+	a := newCodeApp(t, 0)
+	a.register("lan@example.com", "password1")
+	_, _, byPassword := a.post("/auth/login", testIP, map[string]string{"email": "lan@example.com", "password": "password1"})
+
+	status, _, requested := a.post(loginRequestPath, testIP, map[string]string{"email": " LAN@Example.com "})
+	if status != http.StatusOK || requested["message"] != "code_requested" {
+		t.Fatalf("request %d %+v", status, requested)
+	}
+	data := requested["data"].(map[string]any)
+	if data["expires_in"] != float64(600) || data["resend_after"] != float64(60) {
+		t.Fatalf("request data %+v", data)
+	}
+	msg := a.mailer.sent[0]
+	code := a.mailer.lastCode(t)
+	if msg.To != "lan@example.com" || !msg.Quiet || strings.Contains(msg.Subject, code) {
+		t.Fatalf("message to=%q quiet=%v subject=%q", msg.To, msg.Quiet, msg.Subject)
+	}
+	var stored domain.AuthEmailCode
+	if err := a.db.First(&stored).Error; err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(stored.CodeHash, code) || len(stored.CodeHash) != 64 || stored.EmailHash != email.AddressHash("lan@example.com") {
+		t.Fatalf("stored row is not hashed: %+v", stored)
+	}
+
+	status, res, byCode := a.post(loginPath, testIP, map[string]string{
+		"email": "lan@example.com", "code": code[:3] + " " + code[3:],
+	})
+	if status != http.StatusOK || byCode["message"] != "logged_in" {
+		t.Fatalf("code login %d %+v", status, byCode)
+	}
+	access, refresh := tokensFrom(t, byCode)
+	assertAccessCookie(t, mustAccessCookie(t, res), access, time.Now().UTC().Add(24*time.Hour))
+	for _, key := range []string{"tokens", "user"} {
+		want := byPassword["data"].(map[string]any)[key].(map[string]any)
+		got := byCode["data"].(map[string]any)[key].(map[string]any)
+		if len(want) != len(got) {
+			t.Fatalf("%s shape differs: %v vs %v", key, got, want)
+		}
+		for field := range want {
+			if _, ok := got[field]; !ok {
+				t.Fatalf("%s lacks %s", key, field)
+			}
+		}
+	}
+	if status, _, me := doJSONRes(t, a.app, http.MethodGet, "/me", "", access, nil); status != http.StatusOK {
+		t.Fatalf("me %d %+v", status, me)
+	}
+	if status, _, out := a.post("/auth/refresh", testIP, map[string]string{"refresh_token": refresh}); status != http.StatusOK {
+		t.Fatalf("refresh %d %+v", status, out)
+	}
+
+	status, _, again := a.post(loginPath, testIP, map[string]string{"email": "lan@example.com", "code": code})
+	wantError(t, status, again, http.StatusBadRequest, "invalid_code")
+}
+
+func TestEmailCodeAndroidClientGetsAppSession(t *testing.T) {
+	a := newCodeApp(t, 0)
+	a.register("app@example.com", "password1")
+	code := a.requestCode(loginRequestPath, "app@example.com")
+	status, _, payload := a.post(loginPath, testIP, map[string]string{
+		"email": "app@example.com", "code": code, "client": domain.RefreshClientAndroid,
+	})
+	if status != http.StatusOK {
+		t.Fatalf("login %d %+v", status, payload)
+	}
+	var n int64
+	a.db.Model(&domain.RefreshSession{}).Where("client_kind = ?", domain.RefreshClientAndroid).Count(&n)
+	if n != 1 {
+		t.Fatalf("android sessions %d", n)
+	}
+}
+
+// Unknown, admin, skin-reviewer and inactive addresses must look like a member
+// at every step, and get no email and no account.
+func TestEmailCodeDoesNotRevealAccounts(t *testing.T) {
+	a := newCodeApp(t, 0)
+	for _, addr := range []string{"member@example.com", "admin@example.com", "reviewer@example.com", "off@example.com"} {
+		a.register(addr, "password1")
+	}
+	if err := a.db.Model(&domain.User{}).Where("email = ?", "off@example.com").Update("is_active", false).Error; err != nil {
+		t.Fatal(err)
+	}
+	users := a.userCount()
+
+	flows := []struct{ request, confirm string }{
+		{loginRequestPath, loginPath},
+		{resetRequestPath, resetConfirmPath},
+	}
+	addresses := []string{"member@example.com", "nobody@example.com", "admin@example.com", "reviewer@example.com", "off@example.com"}
+	for _, flow := range flows {
+		var want []string
+		for i, addr := range addresses {
+			ip := "198.51.100." + strconv.Itoa(i+1)
+			mailed := a.mailer.count()
+			var got []string
+			record := func(path string, body map[string]string) {
+				status, res, payload := a.post(path, ip, body)
+				raw, _ := json.Marshal(payload)
+				got = append(got, strconv.Itoa(status)+" "+string(raw)+" "+cookieHeader(res))
+			}
+			record(flow.request, map[string]string{"email": addr})
+			sent := a.mailer.count() - mailed
+			if wantSent := boolInt(addr == "member@example.com"); sent != wantSent {
+				t.Fatalf("%s %s: sent %d emails", flow.request, addr, sent)
+			}
+			guess := "123456"
+			if sent == 1 {
+				guess = wrongCode(a.mailer.lastCode(t))
+			}
+			record(flow.request, map[string]string{"email": addr}) // cooldown
+			for range authuc.EmailCodeMaxAttempts + 1 {
+				record(flow.confirm, map[string]string{"email": addr, "code": guess, "new_password": "password2"})
+			}
+			got[1] = regexp.MustCompile(`"retry_after_seconds":\d+`).ReplaceAllString(got[1], "")
+			if want == nil {
+				want = got
+				continue
+			}
+			for step := range want {
+				if got[step] != want[step] {
+					t.Fatalf("%s %s step %d differs:\n%s\n%s", flow.request, addr, step, got[step], want[step])
+				}
+			}
+		}
+	}
+	if a.userCount() != users {
+		t.Fatal("the flow created an account")
+	}
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// A code that was mailed before the account became an admin, or for a
+// non-password account, does not work.
+func TestEmailCodeEligibilityIsRecheckedOnRedeem(t *testing.T) {
+	a := newCodeApp(t, 0)
+	a.register("later@example.com", "password1")
+	a.register("google@example.com", "password1")
+
+	code := a.requestCode(loginRequestPath, "later@example.com")
+	a.cfg.AdminEmails = append(a.cfg.AdminEmails, "later@example.com")
+	status, res, payload := a.post(loginPath, testIP, map[string]string{"email": "later@example.com", "code": code})
+	wantError(t, status, payload, http.StatusBadRequest, "invalid_code")
+	if cookieHeader(res) != "" {
+		t.Fatal("admin got a cookie")
+	}
+	if status, _, out := a.post("/auth/login", testIP, map[string]string{"email": "later@example.com", "password": "password1"}); status != http.StatusOK {
+		t.Fatalf("admin password login %d %+v", status, out)
+	}
+
+	code = a.requestCode(resetRequestPath, "google@example.com")
+	a.db.Model(&domain.User{}).Where("email = ?", "google@example.com").Update("provider", "google")
+	status, _, payload = a.post(resetConfirmPath, testIP, map[string]string{
+		"email": "google@example.com", "code": code, "new_password": "password2",
+	})
+	wantError(t, status, payload, http.StatusBadRequest, "invalid_code")
+}
+
+func TestEmailCodeExpiryPurposeAndReplacement(t *testing.T) {
+	a := newCodeApp(t, 0)
+	a.register("lan@example.com", "password1")
+
+	loginCode := a.requestCode(loginRequestPath, "lan@example.com")
+	status, _, payload := a.post(resetConfirmPath, testIP, map[string]string{
+		"email": "lan@example.com", "code": loginCode, "new_password": "password2",
+	})
+	wantError(t, status, payload, http.StatusBadRequest, "invalid_code")
+
+	resetCode := a.requestCode(resetRequestPath, "lan@example.com")
+	if resetCode != loginCode {
+		status, _, payload = a.post(loginPath, testIP, map[string]string{"email": "lan@example.com", "code": resetCode})
+		wantError(t, status, payload, http.StatusBadRequest, "invalid_code")
+	}
+
+	a.advance(2 * time.Minute)
+	newer := a.requestCode(loginRequestPath, "lan@example.com")
+	if newer != loginCode {
+		status, _, payload = a.post(loginPath, testIP, map[string]string{"email": "lan@example.com", "code": loginCode})
+		wantError(t, status, payload, http.StatusBadRequest, "invalid_code")
+	}
+	a.advance(authuc.EmailCodeTTL + time.Second)
+	status, _, payload = a.post(loginPath, testIP, map[string]string{"email": "lan@example.com", "code": newer})
+	wantError(t, status, payload, http.StatusBadRequest, "invalid_code")
+
+	fresh := a.requestCode(loginRequestPath, "lan@example.com")
+	a.advance(authuc.EmailCodeTTL - time.Minute)
+	if status, _, out := a.post(loginPath, testIP, map[string]string{"email": "lan@example.com", "code": fresh}); status != http.StatusOK {
+		t.Fatalf("code within its lifetime: %d %+v", status, out)
+	}
+}
+
+func TestEmailCodeAttemptCap(t *testing.T) {
+	a := newCodeApp(t, 0)
+	a.register("lan@example.com", "password1")
+	code := a.requestCode(loginRequestPath, "lan@example.com")
+
+	for i := 1; i <= authuc.EmailCodeMaxAttempts; i++ {
+		status, _, payload := a.post(loginPath, testIP, map[string]string{"email": "lan@example.com", "code": wrongCode(code)})
+		if i < authuc.EmailCodeMaxAttempts {
+			wantError(t, status, payload, http.StatusBadRequest, "invalid_code")
+		} else {
+			wantError(t, status, payload, http.StatusTooManyRequests, "code_attempts_exceeded")
+		}
+	}
+	status, _, payload := a.post(loginPath, testIP, map[string]string{"email": "lan@example.com", "code": code})
+	wantError(t, status, payload, http.StatusTooManyRequests, "code_attempts_exceeded")
+
+	a.advance(2 * time.Minute)
+	fresh := a.requestCode(loginRequestPath, "lan@example.com")
+	if status, _, out := a.post(loginPath, testIP, map[string]string{"email": "lan@example.com", "code": fresh}); status != http.StatusOK {
+		t.Fatalf("new code after lockout: %d %+v", status, out)
+	}
+}
+
+func assertRetryAfter(t *testing.T, res *http.Response, payload map[string]any, atMost int) {
+	t.Helper()
+	e, _ := payload["error"].(map[string]any)
+	seconds, _ := e["retry_after_seconds"].(float64)
+	if seconds < 1 || int(seconds) > atMost || res.Header.Get("Retry-After") != strconv.Itoa(int(seconds)) {
+		t.Fatalf("retry_after %v header %q", seconds, res.Header.Get("Retry-After"))
+	}
+	if msg, _ := e["message"].(string); !strings.Contains(msg, "Bạn") && !strings.Contains(msg, "Hôm nay") {
+		t.Fatalf("message was replaced: %q", msg)
+	}
+}
+
+func TestEmailCodeSendLimitsSurviveRestart(t *testing.T) {
+	a := newCodeApp(t, 500)
+	request := func(path, addr, ip string) (int, *http.Response, map[string]any) {
+		return a.post(path, ip, map[string]string{"email": addr})
+	}
+	mustOK := func(path, addr, ip string) {
+		t.Helper()
+		if status, _, payload := request(path, addr, ip); status != http.StatusOK {
+			t.Fatalf("%s %s: %d %+v", path, addr, status, payload)
+		}
+	}
+
+	mustOK(loginRequestPath, "one@example.com", testIP)
+	status, res, payload := request(loginRequestPath, "one@example.com", testIP)
+	wantError(t, status, payload, http.StatusTooManyRequests, "code_cooldown")
+	assertRetryAfter(t, res, payload, 60)
+	a.mount(500)
+	status, _, payload = request(loginRequestPath, "one@example.com", testIP)
+	wantError(t, status, payload, http.StatusTooManyRequests, "code_cooldown")
+
+	// Per address: five an hour across both purposes and any IP.
+	mustOK(resetRequestPath, "one@example.com", testIP)
+	for i := range 3 {
+		a.advance(61 * time.Second)
+		mustOK(loginRequestPath, "one@example.com", "192.0.2."+strconv.Itoa(i+1))
+	}
+	a.advance(61 * time.Second)
+	a.mount(500)
+	status, res, payload = request(loginRequestPath, "one@example.com", "192.0.2.99")
+	wantError(t, status, payload, http.StatusTooManyRequests, "code_rate_limited")
+	assertRetryAfter(t, res, payload, 3600)
+
+	// Ten a day.
+	a.advance(time.Hour)
+	for range 5 {
+		mustOK(loginRequestPath, "one@example.com", "192.0.2.50")
+		a.advance(61 * time.Second)
+	}
+	a.advance(time.Hour)
+	status, res, payload = request(loginRequestPath, "one@example.com", "192.0.2.51")
+	wantError(t, status, payload, http.StatusTooManyRequests, "code_rate_limited")
+	assertRetryAfter(t, res, payload, 24*3600)
+
+	// Per IP: fifteen an hour.
+	for i := range authuc.EmailCodePerIPHourly {
+		mustOK(loginRequestPath, "ip"+strconv.Itoa(i)+"@example.com", "198.51.100.9")
+	}
+	status, _, payload = request(loginRequestPath, "ip-over@example.com", "198.51.100.9")
+	wantError(t, status, payload, http.StatusTooManyRequests, "code_rate_limited")
+
+	// IPv6 addresses in one /64 share a bucket.
+	for i := range authuc.EmailCodePerIPHourly {
+		mustOK(loginRequestPath, "v6-"+strconv.Itoa(i)+"@example.com", "2001:db8:1:2::"+strconv.Itoa(i+1))
+	}
+	status, _, payload = request(loginRequestPath, "v6-over@example.com", "2001:db8:1:2:ffff::1")
+	wantError(t, status, payload, http.StatusTooManyRequests, "code_rate_limited")
+}
+
+func TestEmailCodeDailySendCap(t *testing.T) {
+	a := newCodeApp(t, 2)
+	for _, addr := range []string{"ann@example.com", "bob@example.com", "cat@example.com"} {
+		a.register(addr, "password1")
+	}
+	a.requestCode(loginRequestPath, "ann@example.com")
+	a.requestCode(resetRequestPath, "bob@example.com")
+	a.mount(2)
+	for _, addr := range []string{"cat@example.com", "nobody@example.com"} {
+		status, res, payload := a.post(loginRequestPath, testIP, map[string]string{"email": addr})
+		wantError(t, status, payload, http.StatusTooManyRequests, "code_daily_limit")
+		assertRetryAfter(t, res, payload, 24*3600)
+	}
+	if a.mailer.count() != 2 {
+		t.Fatalf("sent %d", a.mailer.count())
+	}
+	if status, _, out := a.post("/auth/login", testIP, map[string]string{"email": "cat@example.com", "password": "password1"}); status != http.StatusOK {
+		t.Fatalf("password login at the cap: %d %+v", status, out)
+	}
+	a.advance(24*time.Hour + time.Second)
+	a.requestCode(loginRequestPath, "cat@example.com")
+}
+
+func TestEmailCodeVerifyLimitPerIP(t *testing.T) {
+	a := newCodeApp(t, 0)
+	for i := range authuc.EmailCodeVerifyPerIP {
+		status, _, payload := a.post(loginPath, testIP, map[string]string{"email": "x" + strconv.Itoa(i) + "@example.com", "code": "000000"})
+		wantError(t, status, payload, http.StatusBadRequest, "invalid_code")
+	}
+	status, res, payload := a.post(loginPath, testIP, map[string]string{"email": "x@example.com", "code": "000000"})
+	wantError(t, status, payload, http.StatusTooManyRequests, "code_rate_limited")
+	assertRetryAfter(t, res, payload, 15*60)
+}
+
+func TestPasswordResetByCode(t *testing.T) {
+	a := newCodeApp(t, 0)
+	access, refresh := a.register("lan@example.com", "old-password")
+	_, otherRefresh := a.register("other@example.com", "password1")
+	loginCode := a.requestCode(loginRequestPath, "lan@example.com")
+	code := a.requestCode(resetRequestPath, "lan@example.com")
+	// Access tokens carry whole seconds.
+	time.Sleep(1100 * time.Millisecond)
+
+	confirm := func(password string) (int, *http.Response, map[string]any) {
+		return a.post(resetConfirmPath, testIP, map[string]string{"email": "lan@example.com", "code": code, "new_password": password})
+	}
+	for _, bad := range []string{"short", "   1234567   ", strings.Repeat("a", 73)} {
+		for range authuc.EmailCodeMaxAttempts + 1 {
+			status, _, payload := confirm(bad)
+			wantError(t, status, payload, http.StatusBadRequest, "invalid_password")
+		}
+	}
+	status, res, payload := confirm(" new-password ")
+	if status != http.StatusOK || payload["message"] != "password_reset" ||
+		payload["data"].(map[string]any)["password_reset"] != true {
+		t.Fatalf("reset %d %+v", status, payload)
+	}
+	if _, ok := payload["data"].(map[string]any)["tokens"]; ok || !cookieCleared(mustAccessCookie(t, res)) {
+		t.Fatal("reset must not sign in")
+	}
+
+	status, _, payload = confirm("third-password")
+	wantError(t, status, payload, http.StatusBadRequest, "invalid_code")
+	status, _, payload = a.post(loginPath, testIP, map[string]string{"email": "lan@example.com", "code": loginCode})
+	wantError(t, status, payload, http.StatusBadRequest, "invalid_code")
+
+	status, _, payload = a.post("/auth/login", testIP, map[string]string{"email": "lan@example.com", "password": "old-password"})
+	wantError(t, status, payload, http.StatusUnauthorized, "invalid_credentials")
+	status, _, payload = a.post("/auth/refresh", testIP, map[string]string{"refresh_token": refresh})
+	wantError(t, status, payload, http.StatusUnauthorized, "invalid_refresh")
+	status, _, payload = doJSONRes(t, a.app, http.MethodGet, "/me", "", access, nil)
+	wantError(t, status, payload, http.StatusUnauthorized, "invalid_token")
+
+	status, _, payload = a.post("/auth/login", testIP, map[string]string{"email": "lan@example.com", "password": "new-password"})
+	if status != http.StatusOK {
+		t.Fatalf("new password %d %+v", status, payload)
+	}
+	newAccess, _ := tokensFrom(t, payload)
+	if status, _, me := doJSONRes(t, a.app, http.MethodGet, "/me", "", newAccess, nil); status != http.StatusOK {
+		t.Fatalf("me after reset %d %+v", status, me)
+	}
+	if status, _, out := a.post("/auth/refresh", testIP, map[string]string{"refresh_token": otherRefresh}); status != http.StatusOK {
+		t.Fatalf("another account was signed out: %d %+v", status, out)
+	}
+}
+
+func TestEmailCodeOffWithoutEmailProvider(t *testing.T) {
+	a := newCodeApp(t, 0)
+	a.register("lan@example.com", "password1")
+	methods := func() map[string]any {
+		status, _, payload := doJSONRes(t, a.app, http.MethodGet, "/auth/methods", "", "", nil)
+		if status != http.StatusOK {
+			t.Fatalf("methods %d %+v", status, payload)
+		}
+		return payload["data"].(map[string]any)
+	}
+	if on := methods(); on["password"] != true || on["email_code"] != true || on["password_reset"] != true || on["code_length"] != float64(6) {
+		t.Fatalf("methods on: %+v", on)
+	}
+
+	a.mailer.off = true
+	if off := methods(); off["password"] != true || off["email_code"] != false || off["password_reset"] != false {
+		t.Fatalf("methods off: %+v", off)
+	}
+	for _, path := range []string{loginRequestPath, loginPath, resetRequestPath, resetConfirmPath} {
+		status, _, payload := a.post(path, testIP, map[string]string{"email": "lan@example.com", "code": "123456", "new_password": "password2"})
+		wantError(t, status, payload, http.StatusServiceUnavailable, "email_code_unavailable")
+	}
+	var hits, codes int64
+	a.db.Model(&domain.AuthEmailLimitHit{}).Count(&hits)
+	a.db.Model(&domain.AuthEmailCode{}).Count(&codes)
+	if hits != 0 || codes != 0 || a.mailer.count() != 0 {
+		t.Fatalf("off state wrote hits=%d codes=%d mail=%d", hits, codes, a.mailer.count())
+	}
+	if status, _, out := a.post("/auth/login", testIP, map[string]string{"email": "lan@example.com", "password": "password1"}); status != http.StatusOK {
+		t.Fatalf("password login %d %+v", status, out)
+	}
+}
+
+func TestEmailCodeRejectsBadInput(t *testing.T) {
+	a := newCodeApp(t, 0)
+	status, _, payload := doJSONRes(t, a.app, http.MethodPost, loginRequestPath, "{", "", nil)
+	wantError(t, status, payload, http.StatusBadRequest, "invalid_json")
+	for _, path := range []string{loginRequestPath, resetRequestPath} {
+		status, _, payload = a.post(path, testIP, map[string]string{"email": "not-an-email"})
+		wantError(t, status, payload, http.StatusBadRequest, "invalid_email")
+	}
+	for _, code := range []string{"", "12345", "1234567", "12a456"} {
+		status, _, payload = a.post(loginPath, testIP, map[string]string{"email": "lan@example.com", "code": code})
+		wantError(t, status, payload, http.StatusBadRequest, "invalid_code")
+	}
+}
+
+func TestEmailCodeNeverLogged(t *testing.T) {
+	var logs bytes.Buffer
+	var mu sync.Mutex
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(lockedWriter{&mu, &logs}, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	a := newCodeApp(t, 1)
+	a.register("lan@example.com", "password1")
+	a.register("bob@example.com", "password1")
+	a.mailer.err = errors.New("provider down")
+	code := a.requestCode(loginRequestPath, "lan@example.com")
+	a.post(loginPath, testIP, map[string]string{"email": "lan@example.com", "code": wrongCode(code)})
+	a.post(loginPath, testIP, map[string]string{"email": "lan@example.com", "code": code})
+
+	mu.Lock()
+	defer mu.Unlock()
+	out := logs.String()
+	if !strings.Contains(out, "send failed") {
+		t.Fatalf("send failure not logged: %s", out)
+	}
+	for _, secret := range []string{code, wrongCode(code), "lan@example.com"} {
+		if strings.Contains(out, secret) {
+			t.Fatalf("logs contain %q:\n%s", secret, out)
+		}
+	}
+}
+
+type lockedWriter struct {
+	mu  *sync.Mutex
+	buf *bytes.Buffer
+}
+
+func (w lockedWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.buf.Write(p)
+}
+
+func TestDeleteAccountRemovesEmailCodeRows(t *testing.T) {
+	app, db, _ := newAccountApp(t)
+	const addr = "gone@dadiary.test"
+	access, _, _ := registerAccount(t, app, addr, "password1")
+	now := time.Now().UTC()
+	hash := email.AddressHash(addr)
+	for _, row := range []any{
+		&domain.AuthEmailCode{Purpose: domain.AuthEmailPurposeLogin, EmailHash: hash, CodeHash: "x", ExpiresAt: now.Add(time.Minute), CreatedAt: now},
+		&domain.AuthEmailCode{Purpose: domain.AuthEmailPurposeReset, EmailHash: "someone-else", CodeHash: "y", ExpiresAt: now.Add(time.Minute), CreatedAt: now},
+		&domain.AuthEmailLimitHit{ID: uuid.New(), Scope: domain.AuthEmailHitRequestEmail, Purpose: "login", KeyHash: hash, CreatedAt: now},
+		&domain.AuthEmailLimitHit{ID: uuid.New(), Scope: domain.AuthEmailHitSend, Purpose: "login", CreatedAt: now},
+	} {
+		if err := db.Create(row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	status, raw := callJSON(t, app, http.MethodDelete, "/api/v1/me", access, `{"password":"password1"}`)
+	if status != http.StatusNoContent {
+		t.Fatalf("delete %d %s", status, raw)
+	}
+	var codes []domain.AuthEmailCode
+	var hits []domain.AuthEmailLimitHit
+	db.Find(&codes)
+	db.Find(&hits)
+	if len(codes) != 1 || codes[0].EmailHash != "someone-else" {
+		t.Fatalf("codes left: %+v", codes)
+	}
+	if len(hits) != 1 || hits[0].Scope != domain.AuthEmailHitSend {
+		t.Fatalf("hits left: %+v", hits)
+	}
+}
