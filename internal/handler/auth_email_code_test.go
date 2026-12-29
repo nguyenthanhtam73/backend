@@ -148,13 +148,40 @@ func (a *codeApp) post(path, ip string, body map[string]string) (int, *http.Resp
 
 const testIP = "203.0.113.7"
 
+// register creates an account old enough that the new-account limits do not apply.
 func (a *codeApp) register(addr, password string) (access, refresh string) {
+	a.t.Helper()
+	access, refresh = a.registerNew(addr, password)
+	a.setUser(addr, "created_at", time.Now().UTC().Add(-48*time.Hour))
+	return access, refresh
+}
+
+func (a *codeApp) registerNew(addr, password string) (access, refresh string) {
 	a.t.Helper()
 	status, _, payload := a.post("/auth/register", testIP, map[string]string{"email": addr, "password": password})
 	if status != http.StatusCreated {
 		a.t.Fatalf("register %d %+v", status, payload)
 	}
 	return tokensFrom(a.t, payload)
+}
+
+func (a *codeApp) setUser(addr, column string, value any) {
+	a.t.Helper()
+	if err := a.db.Model(&domain.User{}).Where("email = ?", addr).UpdateColumn(column, value).Error; err != nil {
+		a.t.Fatal(err)
+	}
+}
+
+// accepted requests a code and reports how many emails it caused. The response
+// must be the ordinary success either way.
+func (a *codeApp) accepted(path, addr, ip string) int {
+	a.t.Helper()
+	before := a.mailer.count()
+	status, _, payload := a.post(path, ip, map[string]string{"email": addr})
+	if status != http.StatusOK || payload["message"] != "code_requested" {
+		a.t.Fatalf("request %s: %d %+v", addr, status, payload)
+	}
+	return a.mailer.count() - before
 }
 
 func (a *codeApp) requestCode(path, addr string) string {
@@ -497,26 +524,175 @@ func TestEmailCodeSendLimitsSurviveRestart(t *testing.T) {
 }
 
 func TestEmailCodeDailySendCap(t *testing.T) {
-	a := newCodeApp(t, 2)
-	for _, addr := range []string{"ann@example.com", "bob@example.com", "cat@example.com"} {
-		a.register(addr, "password1")
+	// Cap 5: 2 login codes, the other 3 only for password reset, 1 per IP.
+	a := newCodeApp(t, 5)
+	names := []string{"ann", "bob", "cat", "dan", "eve", "fay"}
+	for _, name := range names {
+		a.register(name+"@example.com", "password1")
 	}
-	a.requestCode(loginRequestPath, "ann@example.com")
-	a.requestCode(resetRequestPath, "bob@example.com")
-	a.mount(2)
-	for _, addr := range []string{"cat@example.com", "nobody@example.com"} {
-		status, res, payload := a.post(loginRequestPath, testIP, map[string]string{"email": addr})
+	send := func(path, name, ip string) {
+		t.Helper()
+		if n := a.accepted(path, name+"@example.com", ip); n != 1 {
+			t.Fatalf("%s: %d emails", name, n)
+		}
+	}
+	refused := func(path, addr string) {
+		t.Helper()
+		status, res, payload := a.post(path, "192.0.2.200", map[string]string{"email": addr})
 		wantError(t, status, payload, http.StatusTooManyRequests, "code_daily_limit")
 		assertRetryAfter(t, res, payload, 24*3600)
 	}
-	if a.mailer.count() != 2 {
-		t.Fatalf("sent %d", a.mailer.count())
-	}
-	if status, _, out := a.post("/auth/login", testIP, map[string]string{"email": "cat@example.com", "password": "password1"}); status != http.StatusOK {
+
+	send(loginRequestPath, "ann", "192.0.2.1")
+	send(loginRequestPath, "bob", "192.0.2.2")
+	a.mount(5)
+	refused(loginRequestPath, "cat@example.com")
+	refused(loginRequestPath, "nobody@example.com")
+
+	send(resetRequestPath, "cat", "192.0.2.3")
+	send(resetRequestPath, "dan", "192.0.2.4")
+	send(resetRequestPath, "eve", "192.0.2.5")
+	refused(resetRequestPath, "fay@example.com")
+	refused(resetRequestPath, "nobody@example.com")
+
+	if status, _, out := a.post("/auth/login", testIP, map[string]string{"email": "fay@example.com", "password": "password1"}); status != http.StatusOK {
 		t.Fatalf("password login at the cap: %d %+v", status, out)
 	}
 	a.advance(24*time.Hour + time.Second)
-	a.requestCode(loginRequestPath, "cat@example.com")
+	send(loginRequestPath, "fay", "192.0.2.6")
+}
+
+func TestEmailCodeSlotIsReleasedWhenNothingIsSent(t *testing.T) {
+	a := newCodeApp(t, 1)
+	a.register("lan@example.com", "password1")
+	a.register("admin@example.com", "password1")
+	for i, addr := range []string{"nobody@example.com", "admin@example.com", "other@example.com"} {
+		if n := a.accepted(loginRequestPath, addr, "192.0.2."+strconv.Itoa(i+1)); n != 0 {
+			t.Fatalf("%s: %d emails", addr, n)
+		}
+	}
+	if n := a.accepted(loginRequestPath, "lan@example.com", testIP); n != 1 {
+		t.Fatalf("member after unknown addresses: %d emails", n)
+	}
+}
+
+func TestEmailCodeNewAccountLimits(t *testing.T) {
+	// Default cap 20: 2 a day per new account, 5 for all new accounts together.
+	a := newCodeApp(t, 0)
+	for _, name := range []string{"new1", "new2", "new3", "new4"} {
+		a.registerNew(name+"@example.com", "password1")
+	}
+	a.register("old@example.com", "password1")
+	ip := 0
+	want := func(path, name string, emails int) {
+		t.Helper()
+		ip++
+		a.advance(61 * time.Second)
+		if n := a.accepted(path, name+"@example.com", "192.0.2."+strconv.Itoa(ip)); n != emails {
+			t.Fatalf("request %d %s: %d emails, want %d", ip, name, n, emails)
+		}
+	}
+	want(loginRequestPath, "new1", 1)
+	want(resetRequestPath, "new1", 1)
+	want(loginRequestPath, "new1", 0)
+	want(resetRequestPath, "new2", 1)
+	want(resetRequestPath, "new2", 1)
+	want(resetRequestPath, "new3", 1)
+	want(resetRequestPath, "new3", 0)
+	want(resetRequestPath, "new4", 0)
+	want(resetRequestPath, "old", 1)
+
+	// A day later nothing counts and the accounts are no longer new.
+	a.advance(24 * time.Hour)
+	for range 3 {
+		want(resetRequestPath, "new4", 1)
+	}
+}
+
+func TestEmailCodeShareOfCapPerIP(t *testing.T) {
+	a := newCodeApp(t, 0)
+	for i := range 7 {
+		a.register("user"+strconv.Itoa(i)+"@example.com", "password1")
+	}
+	for i := range 5 {
+		if n := a.accepted(resetRequestPath, "user"+strconv.Itoa(i)+"@example.com", testIP); n != 1 {
+			t.Fatalf("u%d: %d emails", i, n)
+		}
+	}
+	if n := a.accepted(resetRequestPath, "user5@example.com", testIP); n != 0 {
+		t.Fatalf("sixth from one IP: %d emails", n)
+	}
+	if n := a.accepted(resetRequestPath, "user6@example.com", "192.0.2.77"); n != 1 {
+		t.Fatalf("another IP: %d emails", n)
+	}
+}
+
+func TestEmailCodeSkipsOnlyRejectedAddresses(t *testing.T) {
+	a := newCodeApp(t, 0)
+	cases := []struct {
+		name  string
+		fails int
+		hash  string
+		unsub bool
+		want  int
+	}{
+		{name: "invalid-address", fails: 1, want: 0},
+		{name: "soft-failures", fails: domain.ReminderSuppressAfterRejections, want: 1},
+		{name: "old-mailbox", fails: 1, hash: "another-address", want: 1},
+		{name: "unsubscribed", unsub: true, want: 1},
+	}
+	for i, tc := range cases {
+		addr := tc.name + "@example.com"
+		a.register(addr, "password1")
+		if tc.unsub {
+			a.setUser(addr, "email_unsubscribed_at", time.Now().UTC())
+		} else {
+			hash := tc.hash
+			if hash == "" {
+				hash = email.AddressHash(addr)
+			}
+			a.setUser(addr, "email_reminder_suppressed_at", time.Now().UTC())
+			a.setUser(addr, "email_reminder_hash", hash)
+			a.setUser(addr, "email_reminder_fail_count", tc.fails)
+		}
+		if n := a.accepted(resetRequestPath, addr, "192.0.2."+strconv.Itoa(i+1)); n != tc.want {
+			t.Fatalf("%s: %d emails", tc.name, n)
+		}
+	}
+}
+
+func TestEmailCodeWarnsOnceAtHalfOfCap(t *testing.T) {
+	var logs bytes.Buffer
+	var mu sync.Mutex
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(lockedWriter{&mu, &logs}, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	a := newCodeApp(t, 8)
+	for i := range 6 {
+		a.register("user"+strconv.Itoa(i)+"@example.com", "password1")
+	}
+	warnings := func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return strings.Count(logs.String(), "half of daily cap used")
+	}
+	for i := range 6 {
+		a.accepted(resetRequestPath, "user"+strconv.Itoa(i)+"@example.com", "192.0.2."+strconv.Itoa(i+1))
+		if want := boolInt(i >= 3); warnings() != want {
+			t.Fatalf("after send %d: %d warnings", i+1, warnings())
+		}
+	}
+}
+
+// A refresh session that slips in while a reset is revoking the others still
+// carries the old password version.
+func TestRefreshFromBeforePasswordResetIsRejected(t *testing.T) {
+	a := newCodeApp(t, 0)
+	_, refresh := a.register("lan@example.com", "password1")
+	a.setUser("lan@example.com", "password_version", 1)
+	status, _, payload := a.post("/auth/refresh", testIP, map[string]string{"refresh_token": refresh})
+	wantError(t, status, payload, http.StatusUnauthorized, "invalid_refresh")
 }
 
 func TestEmailCodeVerifyLimitPerIP(t *testing.T) {
@@ -536,9 +712,6 @@ func TestPasswordResetByCode(t *testing.T) {
 	_, otherRefresh := a.register("other@example.com", "password1")
 	loginCode := a.requestCode(loginRequestPath, "lan@example.com")
 	code := a.requestCode(resetRequestPath, "lan@example.com")
-	// Access tokens carry whole seconds.
-	time.Sleep(1100 * time.Millisecond)
-
 	confirm := func(password string) (int, *http.Response, map[string]any) {
 		return a.post(resetConfirmPath, testIP, map[string]string{"email": "lan@example.com", "code": code, "new_password": password})
 	}
