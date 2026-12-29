@@ -30,7 +30,7 @@ func TestCaroGuestTokenIsOnlyAGuestToken(t *testing.T) {
 	if _, err := s.ParseAccessToken(raw); err == nil {
 		t.Fatal("accepted as an access token")
 	}
-	if _, _, err := s.ParseRefreshToken(raw); err == nil {
+	if _, _, _, err := s.ParseRefreshToken(raw); err == nil {
 		t.Fatal("accepted as a refresh token")
 	}
 	// Signed with another key, so claims alone cannot turn it into a session.

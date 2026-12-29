@@ -313,22 +313,22 @@ func TestDeliverDue_RepeatedRejectionThenStops(t *testing.T) {
 	mailer := &stubMailer{ready: true, sendErr: &email.Failure{Status: 409}}
 	svc.AttachOutbound(mailer, repository.NewEmailSendReceiptRepository(db), nil, nil, "https://dadiary.vn/check-in")
 
-	for i := 1; i <= reminderEmailSuppressAfter; i++ {
+	for i := 1; i <= domain.ReminderSuppressAfterRejections; i++ {
 		if _, err := svc.DeliverDue(context.Background()); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if mailer.Attempts() != reminderEmailSuppressAfter {
+	if mailer.Attempts() != domain.ReminderSuppressAfterRejections {
 		t.Fatalf("attempts=%d", mailer.Attempts())
 	}
 	got, err := users.GetByID(context.Background(), u.ID)
 	if err != nil || got == nil || got.EmailReminderSuppressedAt == nil {
-		t.Fatalf("expected suppression after %d rejections: %+v err=%v", reminderEmailSuppressAfter, got, err)
+		t.Fatalf("expected suppression after %d rejections: %+v err=%v", domain.ReminderSuppressAfterRejections, got, err)
 	}
 	if _, err := svc.DeliverDue(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if mailer.Attempts() != reminderEmailSuppressAfter {
+	if mailer.Attempts() != domain.ReminderSuppressAfterRejections {
 		t.Fatalf("kept retrying after suppression: attempts=%d", mailer.Attempts())
 	}
 }
@@ -382,7 +382,7 @@ func TestDeliverDue_SuccessClearsRejectionCount(t *testing.T) {
 	mailer := &stubMailer{ready: true, sendErr: &email.Failure{Status: 409}}
 	svc.AttachOutbound(mailer, repository.NewEmailSendReceiptRepository(db), nil, nil, "https://dadiary.vn/check-in")
 
-	for i := 0; i < reminderEmailSuppressAfter-1; i++ {
+	for i := 0; i < domain.ReminderSuppressAfterRejections-1; i++ {
 		if _, err := svc.DeliverDue(context.Background()); err != nil {
 			t.Fatal(err)
 		}

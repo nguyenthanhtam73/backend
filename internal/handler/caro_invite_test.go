@@ -585,7 +585,7 @@ func TestCaroGuestTokenGrantsNothingElsewhere(t *testing.T) {
 	if got := status(http.MethodGet, "/api/v1/mascot/caro/invites/AAAAAAAAAAAA/match", guest); got != http.StatusNotFound {
 		t.Fatalf("guest route: %d", got)
 	}
-	if _, _, err := tok.ParseRefreshToken(guest); err == nil {
+	if _, _, _, err := tok.ParseRefreshToken(guest); err == nil {
 		t.Fatal("guest token works as a refresh token")
 	}
 }

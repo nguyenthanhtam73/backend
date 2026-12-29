@@ -49,7 +49,7 @@ func RequireAccessJWT(svc *token.Service, lookup ...UserLookup) fiber.Handler {
 		if tok == "" {
 			return response.Error(c, fiber.StatusUnauthorized, "unauthorized", "empty bearer token")
 		}
-		userID, issuedAt, err := svc.ParseAccessTokenIssued(tok)
+		userID, passwordVersion, err := svc.ParseAccessTokenVersion(tok)
 		if err != nil {
 			return response.Error(c, fiber.StatusUnauthorized, "invalid_token", "access token invalid or expired")
 		}
@@ -58,7 +58,7 @@ func RequireAccessJWT(svc *token.Service, lookup ...UserLookup) fiber.Handler {
 			if lookupErr != nil {
 				return response.Error(c, fiber.StatusServiceUnavailable, "database_unavailable", "database is not available")
 			}
-			if user == nil || user.AccessTokenRevoked(issuedAt) {
+			if user == nil || user.TokenRevoked(passwordVersion) {
 				return response.Error(c, fiber.StatusUnauthorized, "invalid_token", "access token invalid or expired")
 			}
 			c.Locals(LocalsUserID, userID)
@@ -89,7 +89,7 @@ func OptionalAccessJWT(svc *token.Service, lookup ...UserLookup) fiber.Handler {
 		if tok == "" {
 			return c.Next()
 		}
-		userID, issuedAt, err := svc.ParseAccessTokenIssued(tok)
+		userID, passwordVersion, err := svc.ParseAccessTokenVersion(tok)
 		if err != nil {
 			return c.Next()
 		}
@@ -99,7 +99,7 @@ func OptionalAccessJWT(svc *token.Service, lookup ...UserLookup) fiber.Handler {
 				c.Locals(LocalsUserID, userID)
 				return c.Next()
 			}
-			if user == nil || user.AccessTokenRevoked(issuedAt) {
+			if user == nil || user.TokenRevoked(passwordVersion) {
 				return c.Next()
 			}
 			c.Locals(LocalsUserID, userID)
