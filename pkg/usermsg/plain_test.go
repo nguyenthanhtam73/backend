@@ -50,6 +50,12 @@ func TestPlain_NotEnoughCoins(t *testing.T) {
 	}
 }
 
+func TestPlain_CheckoutDisabled(t *testing.T) {
+	if got := Plain("Self-serve checkout is not available yet"); got != "Thanh toán tự phục vụ chưa khả dụng." {
+		t.Fatalf("checkout disabled: %q", got)
+	}
+}
+
 func TestPlain_UnknownEnglishIsPlain(t *testing.T) {
 	got := Plain("pq: duplicate key value violates unique constraint")
 	if got != Generic {
