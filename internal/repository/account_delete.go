@@ -261,7 +261,8 @@ func deleteAuthEmailRows(tx *gorm.DB, address string) error {
 	if !tx.Migrator().HasTable(&domain.AuthEmailLimitHit{}) {
 		return nil
 	}
-	return tx.Where("scope = ? AND key_hash = ?", domain.AuthEmailHitRequestEmail, hash).
+	return tx.Where("scope IN ? AND key_hash = ?",
+		[]string{domain.AuthEmailHitRequestEmail, domain.AuthEmailHitSendAccount}, hash).
 		Delete(&domain.AuthEmailLimitHit{}).Error
 }
 

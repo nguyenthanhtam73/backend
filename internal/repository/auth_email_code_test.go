@@ -140,13 +140,14 @@ func TestAuthEmailCodesPostgres(t *testing.T) {
 	})
 
 	limits := AuthEmailLimits{
-		Cooldown: time.Minute, EmailHourly: 5, EmailDaily: 10, IPHourly: 3, IPDaily: 40, DailySends: 100,
+		Cooldown: time.Minute, EmailHourly: 5, EmailDaily: 10, IPHourly: 3, IPDaily: 40,
+		DailySends: 100, LoginSends: 100, IPSends: 100, NewAccountSends: 2, NewPoolSends: 100,
 	}
 
 	t.Run("concurrent requests get one cooldown slot", func(t *testing.T) {
 		var ok atomic.Int32
 		race(12, func(i int) {
-			_, err := repo.ReserveRequest(ctx, domain.AuthEmailPurposeLogin, "cool", "ip-"+uuid.NewString(), limits, now)
+			_, _, err := repo.ReserveRequest(ctx, domain.AuthEmailPurposeLogin, "cool", "ip-"+uuid.NewString(), limits, now)
 			switch {
 			case err == nil:
 				ok.Add(1)
@@ -162,7 +163,7 @@ func TestAuthEmailCodesPostgres(t *testing.T) {
 	t.Run("concurrent requests cannot pass the IP cap", func(t *testing.T) {
 		var ok atomic.Int32
 		race(12, func(int) {
-			_, err := repo.ReserveRequest(ctx, domain.AuthEmailPurposeLogin, "e-"+uuid.NewString(), "one-ip", limits, now)
+			_, _, err := repo.ReserveRequest(ctx, domain.AuthEmailPurposeLogin, "e-"+uuid.NewString(), "one-ip", limits, now)
 			switch {
 			case err == nil:
 				ok.Add(1)
@@ -175,19 +176,84 @@ func TestAuthEmailCodesPostgres(t *testing.T) {
 		}
 	})
 
-	t.Run("concurrent sends cannot pass the daily cap", func(t *testing.T) {
+	t.Run("every accepted request holds a slot it can send", func(t *testing.T) {
+		if err := db.Where("1 = 1").Delete(&domain.AuthEmailLimitHit{}).Error; err != nil {
+			t.Fatal(err)
+		}
+		capped := limits
+		capped.DailySends, capped.LoginSends = 6, 4
+		reserve := func(purpose string) (uuid.UUID, error) {
+			slot, _, err := repo.ReserveRequest(ctx, purpose, "e-"+uuid.NewString(), "ip-"+uuid.NewString(), capped, now)
+			return slot, err
+		}
+		var mu sync.Mutex
+		var slots []uuid.UUID
+		fill := func(purpose string) {
+			race(16, func(int) {
+				slot, err := reserve(purpose)
+				switch {
+				case err == nil:
+					mu.Lock()
+					slots = append(slots, slot)
+					mu.Unlock()
+				case !errors.Is(err, ErrAuthEmailDailyCap):
+					t.Error(err)
+				}
+			})
+		}
+		fill(domain.AuthEmailPurposeLogin)
+		if len(slots) != 4 {
+			t.Fatalf("login slots %d", len(slots))
+		}
+		fill(domain.AuthEmailPurposeReset)
+		if len(slots) != 6 {
+			t.Fatalf("all slots %d", len(slots))
+		}
+		for i, slot := range slots {
+			used, refused, err := repo.ClaimSend(ctx, AuthEmailClaim{
+				Slot: slot, Purpose: domain.AuthEmailPurposeLogin, EmailHash: "c" + uuid.NewString(), IPHash: "claim-ip-" + uuid.NewString(),
+			}, capped, now)
+			if err != nil || refused != "" || used != 6 {
+				t.Fatalf("claim %d: used %d refused %q err %v", i, used, refused, err)
+			}
+		}
+		if err := repo.ReleaseSend(ctx, slots[0]); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := reserve(domain.AuthEmailPurposeReset); err != nil {
+			t.Fatalf("released slot: %v", err)
+		}
+	})
+
+	t.Run("concurrent claims cannot pass a share", func(t *testing.T) {
+		if err := db.Where("1 = 1").Delete(&domain.AuthEmailLimitHit{}).Error; err != nil {
+			t.Fatal(err)
+		}
+		shares := limits
+		shares.IPSends, shares.NewPoolSends = 100, 3
 		var ok atomic.Int32
-		race(16, func(int) {
-			err := repo.ReserveSend(ctx, domain.AuthEmailPurposeLogin, 4, now)
-			switch {
-			case err == nil:
-				ok.Add(1)
-			case !errors.Is(err, ErrAuthEmailDailyCap):
+		race(12, func(int) {
+			slot, _, err := repo.ReserveRequest(ctx, domain.AuthEmailPurposeLogin, "n-"+uuid.NewString(), "ip-"+uuid.NewString(), shares, now)
+			if err != nil {
 				t.Error(err)
+				return
+			}
+			_, refused, err := repo.ClaimSend(ctx, AuthEmailClaim{
+				Slot: slot, Purpose: domain.AuthEmailPurposeLogin, EmailHash: "n" + uuid.NewString(), IPHash: "p-" + uuid.NewString(), NewAccount: true,
+			}, shares, now)
+			switch {
+			case err != nil:
+				t.Error(err)
+			case refused == "":
+				ok.Add(1)
+			case refused != AuthEmailShareNewAccountPool:
+				t.Errorf("refused %q", refused)
 			}
 		})
-		if ok.Load() != 4 {
-			t.Fatalf("sent %d", ok.Load())
+		var held int64
+		db.Model(&domain.AuthEmailLimitHit{}).Where("scope = ?", domain.AuthEmailHitSend).Count(&held)
+		if ok.Load() != 3 || held != 3 {
+			t.Fatalf("claimed %d, slots held %d", ok.Load(), held)
 		}
 	})
 

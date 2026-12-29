@@ -42,9 +42,18 @@ const (
 	EmailCodeVerifyPerIP  = 30
 	EmailCodeVerifyWindow = 15 * time.Minute
 
-	// DefaultEmailCodeDailyCap leaves room for reminder email on the same
+	// DefaultEmailCodeDailyCap is small because reminder email shares the same
 	// Resend account. Override with DADIARY_AUTH_EMAIL_DAILY_CAP.
-	DefaultEmailCodeDailyCap = 50
+	DefaultEmailCodeDailyCap = 20
+
+	// Shares of the daily cap, in percent. Registration is open and does not
+	// verify addresses, so no one group may use all of it.
+	emailCodeResetPercent   = 60 // kept for password reset
+	emailCodeIPPercent      = 25 // most one IP can cause
+	emailCodeNewPoolPercent = 25 // most all new accounts can use together
+
+	EmailCodeNewAccountAge   = 24 * time.Hour
+	EmailCodeNewAccountDaily = 2
 
 	// bcrypt refuses longer passwords.
 	maxPasswordBytes = 72
@@ -105,6 +114,9 @@ type EmailCodes struct {
 	limits   repository.AuthEmailLimits
 	now      func() time.Time
 	wg       sync.WaitGroup
+
+	warnMu     sync.Mutex
+	halfWarned time.Time
 }
 
 // NewEmailCodes wires the flow. secret is the server secret the code HMAC key
@@ -128,15 +140,24 @@ func NewEmailCodes(
 		mailer:   mailer,
 		excluded: excluded,
 		key:      mac.Sum(nil),
-		limits: repository.AuthEmailLimits{
-			Cooldown:    EmailCodeResendCooldown,
-			EmailHourly: EmailCodePerEmailHourly,
-			EmailDaily:  EmailCodePerEmailDaily,
-			IPHourly:    EmailCodePerIPHourly,
-			IPDaily:     EmailCodePerIPDaily,
-			DailySends:  dailyCap,
-		},
-		now: time.Now,
+		limits:   emailCodeLimits(dailyCap),
+		now:      time.Now,
+	}
+}
+
+func emailCodeLimits(dailyCap int) repository.AuthEmailLimits {
+	share := func(percent int) int { return max(1, dailyCap*percent/100) }
+	return repository.AuthEmailLimits{
+		Cooldown:        EmailCodeResendCooldown,
+		EmailHourly:     EmailCodePerEmailHourly,
+		EmailDaily:      EmailCodePerEmailDaily,
+		IPHourly:        EmailCodePerIPHourly,
+		IPDaily:         EmailCodePerIPDaily,
+		DailySends:      dailyCap,
+		LoginSends:      dailyCap - dailyCap*emailCodeResetPercent/100,
+		IPSends:         share(emailCodeIPPercent),
+		NewAccountSends: EmailCodeNewAccountDaily,
+		NewPoolSends:    share(emailCodeNewPoolPercent),
 	}
 }
 
@@ -167,31 +188,44 @@ func (e *EmailCodes) Request(ctx context.Context, purpose, rawEmail, locale, cli
 	if err != nil {
 		return err
 	}
-	retryAfter, err := e.store.ReserveRequest(ctx, purpose, email.AddressHash(addr), e.ipHash(clientIP), e.limits, e.now())
+	ipHash := e.ipHash(clientIP)
+	slot, retryAfter, err := e.store.ReserveRequest(ctx, purpose, email.AddressHash(addr), ipHash, e.limits, e.now())
 	switch {
 	case errors.Is(err, repository.ErrAuthEmailCooldown):
 		return codeLimitError(ErrCodeCooldown, retryAfter)
 	case errors.Is(err, repository.ErrAuthEmailRateLimited):
 		return codeLimitError(ErrCodeRateLimited, retryAfter)
 	case errors.Is(err, repository.ErrAuthEmailDailyCap):
+		slog.Warn("auth email code: daily cap reached, request refused", "purpose", purpose, "cap", e.limits.DailySends)
 		return codeLimitError(ErrCodeDailyLimit, retryAfter)
 	case err != nil:
 		return appDatabase(err)
 	}
 	e.wg.Add(1)
 	// Fiber reuses request buffers after the handler returns.
-	go e.deliver(strings.Clone(purpose), strings.Clone(addr), strings.Clone(locale))
+	go e.deliver(strings.Clone(purpose), strings.Clone(addr), strings.Clone(locale), ipHash, slot)
 	return nil
 }
 
 // deliver stores a code for the address and emails it when the address belongs
 // to an eligible account. Other addresses get a stored code that is never sent,
 // so verifying behaves the same for them. The code is never logged.
-func (e *EmailCodes) deliver(purpose, addr, locale string) {
+func (e *EmailCodes) deliver(purpose, addr, locale, ipHash string, slot uuid.UUID) {
 	defer e.wg.Done()
 	defer func() {
 		if rec := recover(); rec != nil {
 			slog.Error("auth email code: panic", "purpose", purpose, "recover", fmt.Sprint(rec))
+		}
+	}()
+	claimed := false
+	defer func() {
+		if claimed {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), emailCodeDeliveryTimeout)
+		defer cancel()
+		if err := e.store.ReleaseSend(ctx, slot); err != nil {
+			slog.Warn("auth email code: release failed", "purpose", purpose, "err_type", fmt.Sprintf("%T", err))
 		}
 	}()
 	ctx, cancel := context.WithTimeout(context.Background(), emailCodeDeliveryTimeout)
@@ -219,7 +253,11 @@ func (e *EmailCodes) deliver(purpose, addr, locale string) {
 		slog.Error("auth email code: store failed", "purpose", purpose, "err_type", fmt.Sprintf("%T", err))
 		return
 	}
-	if e.eligible(user) {
+	if e.eligible(user) && e.claim(ctx, user, repository.AuthEmailClaim{
+		Slot: slot, Purpose: purpose, EmailHash: emailHash, IPHash: ipHash,
+		NewAccount: now.Sub(user.CreatedAt) < EmailCodeNewAccountAge,
+	}) {
+		claimed = true
 		e.send(ctx, purpose, locale, user.Email, code)
 	}
 	if err := e.store.Purge(ctx, now); err != nil {
@@ -227,18 +265,45 @@ func (e *EmailCodes) deliver(purpose, addr, locale string) {
 	}
 }
 
-func (e *EmailCodes) send(ctx context.Context, purpose, locale, to, code string) {
-	err := e.store.ReserveSend(ctx, purpose, e.limits.DailySends, e.now())
-	if errors.Is(err, repository.ErrAuthEmailDailyCap) {
-		slog.Warn("auth email code: daily cap reached, not sent", "purpose", purpose, "cap", e.limits.DailySends)
-		return
+// claim reports whether this account may be sent an email now. A refusal is
+// silent to the caller: it depends on whether the account exists and how old
+// it is.
+func (e *EmailCodes) claim(ctx context.Context, user *domain.User, c repository.AuthEmailClaim) bool {
+	if user.EmailAddressRejected(c.EmailHash) {
+		slog.Info("auth email code: address was rejected as invalid, not sent", "purpose", c.Purpose)
+		return false
 	}
+	now := e.now()
+	used, refused, err := e.store.ClaimSend(ctx, c, e.limits, now)
 	if err != nil {
-		slog.Error("auth email code: reserve send failed", "purpose", purpose, "err_type", fmt.Sprintf("%T", err))
+		slog.Error("auth email code: claim send failed", "purpose", c.Purpose, "err_type", fmt.Sprintf("%T", err))
+		return false
+	}
+	if refused != "" {
+		slog.Warn("auth email code: share of daily cap full, not sent", "purpose", c.Purpose, "share", refused)
+		return false
+	}
+	e.warnHalfCap(used, now)
+	return true
+}
+
+// warnHalfCap warns once a day when half the daily cap is taken.
+func (e *EmailCodes) warnHalfCap(used int, now time.Time) {
+	if used*2 < e.limits.DailySends {
 		return
 	}
+	e.warnMu.Lock()
+	defer e.warnMu.Unlock()
+	if now.Sub(e.halfWarned) < 24*time.Hour {
+		return
+	}
+	e.halfWarned = now
+	slog.Warn("auth email code: half of daily cap used", "used", used, "cap", e.limits.DailySends)
+}
+
+func (e *EmailCodes) send(ctx context.Context, purpose, locale, to, code string) {
 	tpl := email.BuildCodeTemplate(email.CodeKind(purpose), locale, code, int(EmailCodeTTL/time.Minute))
-	_, err = e.mailer.Send(ctx, email.Message{
+	_, err := e.mailer.Send(ctx, email.Message{
 		To:      to,
 		Subject: tpl.Subject,
 		Text:    tpl.Text,

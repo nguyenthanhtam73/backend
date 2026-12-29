@@ -18,9 +18,14 @@ const (
 	AuthEmailHitRequestEmail = "request_email"
 	AuthEmailHitRequestIP    = "request_ip"
 	AuthEmailHitVerifyIP     = "verify_ip"
-	// AuthEmailHitSend is one email handed to the provider. It has no key, so
-	// the daily cap survives account deletion without identifying anyone.
+	// AuthEmailHitSend is one slot of the daily cap: taken when a request is
+	// accepted and released if nothing is sent. It has no key, so the cap
+	// survives account deletion without identifying anyone.
 	AuthEmailHitSend = "send"
+	// The next three mark a sent email against a smaller share of the cap.
+	AuthEmailHitSendIP      = "send_ip"      // keyed by IP hash
+	AuthEmailHitSendNew     = "send_new"     // any new account, no key
+	AuthEmailHitSendAccount = "send_account" // one new account, keyed by address hash
 )
 
 // AuthEmailCode is the single outstanding code for one (purpose, address).

@@ -31,6 +31,8 @@ const (
 	authEmailDay  = 24 * time.Hour
 	// authEmailHitRetention outlives every window above.
 	authEmailHitRetention = 48 * time.Hour
+	// authEmailSendLock serialises changes to the daily cap.
+	authEmailSendLock = "authmail:send"
 )
 
 // AuthEmailLimits are the caps checked before a code request is accepted.
@@ -40,8 +42,17 @@ type AuthEmailLimits struct {
 	EmailDaily  int
 	IPHourly    int
 	IPDaily     int
-	// DailySends caps emails handed to the provider in any 24 hours.
+	// DailySends caps emails handed to the provider in any 24 hours. The fields
+	// below are shares of it, and each must be at least 1.
 	DailySends int
+	// LoginSends caps login codes; the rest is only usable by password reset.
+	LoginSends int
+	// IPSends caps the emails one IP can cause.
+	IPSends int
+	// NewAccountSends caps emails to one new account, NewPoolSends to all of
+	// them together.
+	NewAccountSends int
+	NewPoolSends    int
 }
 
 // AuthEmailCodeRepository persists emailed codes and their rate limits.
@@ -79,12 +90,15 @@ func (r *AuthEmailCodeRepository) locked(ctx context.Context, keys []string, fn 
 	})
 }
 
-func authEmailHitTimes(tx *gorm.DB, scope, keyHash string, since time.Time) ([]time.Time, error) {
+// authEmailHitTimes lists hits oldest first. An empty purpose counts both.
+func authEmailHitTimes(tx *gorm.DB, scope, keyHash, purpose string, since time.Time) ([]time.Time, error) {
+	q := tx.Select("created_at").
+		Where("scope = ? AND key_hash = ? AND created_at > ?", scope, keyHash, since)
+	if purpose != "" {
+		q = q.Where("purpose = ?", purpose)
+	}
 	var rows []domain.AuthEmailLimitHit
-	if err := tx.Select("created_at").
-		Where("scope = ? AND key_hash = ? AND created_at > ?", scope, keyHash, since).
-		Order("created_at ASC").
-		Find(&rows).Error; err != nil {
+	if err := q.Order("created_at ASC").Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	out := make([]time.Time, len(rows))
@@ -96,7 +110,11 @@ func authEmailHitTimes(tx *gorm.DB, scope, keyHash string, since time.Time) ([]t
 
 // authEmailWindowWait is how long until the window has room, or 0 if it does now.
 func authEmailWindowWait(tx *gorm.DB, scope, keyHash string, limit int, window time.Duration, now time.Time) (time.Duration, error) {
-	times, err := authEmailHitTimes(tx, scope, keyHash, now.Add(-window))
+	return authEmailPurposeWait(tx, scope, keyHash, "", limit, window, now)
+}
+
+func authEmailPurposeWait(tx *gorm.DB, scope, keyHash, purpose string, limit int, window time.Duration, now time.Time) (time.Duration, error) {
+	times, err := authEmailHitTimes(tx, scope, keyHash, purpose, now.Add(-window))
 	if err != nil || len(times) < limit {
 		return 0, err
 	}
@@ -107,12 +125,14 @@ func authEmailHit(scope, purpose, keyHash string, now time.Time) *domain.AuthEma
 	return &domain.AuthEmailLimitHit{ID: uuid.New(), Scope: scope, Purpose: purpose, KeyHash: keyHash, CreatedAt: now}
 }
 
-// ReserveRequest checks every request limit and records the request. It does
-// not know whether the address has an account. On a limit error retryAfter is
+// ReserveRequest checks every request limit, records the request and takes a
+// slot of the daily cap, so an accepted request can always be sent. It does not
+// know whether the address has an account. The caller passes slot to ClaimSend,
+// or to ReleaseSend when nothing will be sent. On a limit error retryAfter is
 // how long the caller has to wait.
-func (r *AuthEmailCodeRepository) ReserveRequest(ctx context.Context, purpose, emailHash, ipHash string, lim AuthEmailLimits, now time.Time) (retryAfter time.Duration, err error) {
+func (r *AuthEmailCodeRepository) ReserveRequest(ctx context.Context, purpose, emailHash, ipHash string, lim AuthEmailLimits, now time.Time) (slot uuid.UUID, retryAfter time.Duration, err error) {
 	now = now.UTC()
-	keys := []string{"authmail:email:" + emailHash, "authmail:ip:" + ipHash}
+	keys := []string{"authmail:email:" + emailHash, "authmail:ip:" + ipHash, authEmailSendLock}
 	err = r.locked(ctx, keys, func(tx *gorm.DB) error {
 		var recent []domain.AuthEmailLimitHit
 		if err := tx.Select("created_at").
@@ -151,33 +171,96 @@ func (r *AuthEmailCodeRepository) ReserveRequest(ctx context.Context, purpose, e
 		if err != nil {
 			return err
 		}
+		if purpose == domain.AuthEmailPurposeLogin {
+			loginWait, err := authEmailPurposeWait(tx, domain.AuthEmailHitSend, "", purpose, lim.LoginSends, authEmailDay, now)
+			if err != nil {
+				return err
+			}
+			wait = max(wait, loginWait)
+		}
 		if wait > 0 {
 			retryAfter = wait
 			return ErrAuthEmailDailyCap
 		}
 
+		send := authEmailHit(domain.AuthEmailHitSend, purpose, "", now)
+		slot = send.ID
 		return tx.Create([]*domain.AuthEmailLimitHit{
+			send,
 			authEmailHit(domain.AuthEmailHitRequestEmail, purpose, emailHash, now),
 			authEmailHit(domain.AuthEmailHitRequestIP, purpose, ipHash, now),
 		}).Error
 	})
-	return retryAfter, err
+	if err != nil {
+		slot = uuid.Nil
+	}
+	return slot, retryAfter, err
 }
 
-// ReserveSend takes one slot of the service-wide daily cap. Call it right
-// before handing an email to the provider.
-func (r *AuthEmailCodeRepository) ReserveSend(ctx context.Context, purpose string, limit int, now time.Time) error {
+// AuthEmailClaim is one email about to be handed to the provider.
+type AuthEmailClaim struct {
+	Slot       uuid.UUID
+	Purpose    string
+	EmailHash  string
+	IPHash     string
+	NewAccount bool
+}
+
+// Shares of the daily cap that ClaimSend can report as full.
+const (
+	AuthEmailShareIP             = "ip"
+	AuthEmailShareNewAccount     = "new_account"
+	AuthEmailShareNewAccountPool = "new_account_pool"
+)
+
+// ClaimSend keeps the slot for this recipient if the per-IP and new-account
+// shares allow it. Otherwise it releases the slot and names the full share in
+// refused. used is how many slots of the daily cap are taken.
+func (r *AuthEmailCodeRepository) ClaimSend(ctx context.Context, c AuthEmailClaim, lim AuthEmailLimits, now time.Time) (used int, refused string, err error) {
 	now = now.UTC()
-	return r.locked(ctx, []string{"authmail:send"}, func(tx *gorm.DB) error {
-		wait, err := authEmailWindowWait(tx, domain.AuthEmailHitSend, "", limit, authEmailDay, now)
-		if err != nil {
+	type share struct {
+		name, scope, key string
+		limit            int
+	}
+	shares := []share{{AuthEmailShareIP, domain.AuthEmailHitSendIP, c.IPHash, lim.IPSends}}
+	if c.NewAccount {
+		shares = append(shares,
+			share{AuthEmailShareNewAccount, domain.AuthEmailHitSendAccount, c.EmailHash, lim.NewAccountSends},
+			share{AuthEmailShareNewAccountPool, domain.AuthEmailHitSendNew, "", lim.NewPoolSends},
+		)
+	}
+	err = r.locked(ctx, []string{authEmailSendLock}, func(tx *gorm.DB) error {
+		marks := make([]*domain.AuthEmailLimitHit, 0, len(shares))
+		for _, s := range shares {
+			wait, err := authEmailWindowWait(tx, s.scope, s.key, s.limit, authEmailDay, now)
+			if err != nil {
+				return err
+			}
+			if wait > 0 {
+				refused = s.name
+				return releaseAuthEmailSlot(tx, c.Slot)
+			}
+			marks = append(marks, authEmailHit(s.scope, c.Purpose, s.key, now))
+		}
+		if err := tx.Create(marks).Error; err != nil {
 			return err
 		}
-		if wait > 0 {
-			return ErrAuthEmailDailyCap
-		}
-		return tx.Create(authEmailHit(domain.AuthEmailHitSend, purpose, "", now)).Error
+		times, err := authEmailHitTimes(tx, domain.AuthEmailHitSend, "", "", now.Add(-authEmailDay))
+		used = len(times)
+		return err
 	})
+	return used, refused, err
+}
+
+// ReleaseSend gives back a slot that will not be used.
+func (r *AuthEmailCodeRepository) ReleaseSend(ctx context.Context, slot uuid.UUID) error {
+	return r.locked(ctx, []string{authEmailSendLock}, func(tx *gorm.DB) error {
+		return releaseAuthEmailSlot(tx, slot)
+	})
+}
+
+func releaseAuthEmailSlot(tx *gorm.DB, slot uuid.UUID) error {
+	return tx.Where("id = ? AND scope = ?", slot, domain.AuthEmailHitSend).Delete(&domain.AuthEmailLimitHit{}).Error
 }
 
 // ReserveVerify counts one code submission from an IP.
