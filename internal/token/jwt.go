@@ -116,19 +116,28 @@ func (s *Service) sign(userID uuid.UUID, use string, now, expiresAt time.Time, j
 
 // ParseAccessToken validates an access JWT and returns the embedded user ID.
 func (s *Service) ParseAccessToken(tokenString string) (uuid.UUID, error) {
-	userID, _, err := s.parse(tokenString, claimTokenUseAccess)
+	userID, _, err := s.ParseAccessTokenIssued(tokenString)
 	return userID, err
+}
+
+// ParseAccessTokenIssued is ParseAccessToken plus the token's iat, which callers
+// compare with domain.User.AccessTokenRevoked. A token without iat gets the
+// zero time.
+func (s *Service) ParseAccessTokenIssued(tokenString string) (uuid.UUID, time.Time, error) {
+	userID, _, issuedAt, err := s.parse(tokenString, claimTokenUseAccess)
+	return userID, issuedAt, err
 }
 
 // ParseRefreshToken validates a refresh JWT and returns user ID + jti.
 func (s *Service) ParseRefreshToken(tokenString string) (userID, jti uuid.UUID, err error) {
-	return s.parse(tokenString, claimTokenUseRefresh)
+	userID, jti, _, err = s.parse(tokenString, claimTokenUseRefresh)
+	return userID, jti, err
 }
 
-func (s *Service) parse(tokenString, expectedUse string) (userID, jti uuid.UUID, err error) {
+func (s *Service) parse(tokenString, expectedUse string) (userID, jti uuid.UUID, issuedAt time.Time, err error) {
 	tokenString = strings.TrimSpace(tokenString)
 	if tokenString == "" {
-		return uuid.Nil, uuid.Nil, ErrInvalidToken
+		return uuid.Nil, uuid.Nil, time.Time{}, ErrInvalidToken
 	}
 
 	parsed, err := jwt.ParseWithClaims(tokenString, &diaryClaims{}, func(t *jwt.Token) (any, error) {
@@ -138,26 +147,29 @@ func (s *Service) parse(tokenString, expectedUse string) (userID, jti uuid.UUID,
 		return s.secret, nil
 	})
 	if err != nil {
-		return uuid.Nil, uuid.Nil, fmt.Errorf("%w: %v", ErrInvalidToken, err)
+		return uuid.Nil, uuid.Nil, time.Time{}, fmt.Errorf("%w: %v", ErrInvalidToken, err)
 	}
 
 	claims, ok := parsed.Claims.(*diaryClaims)
 	if !ok || !parsed.Valid {
-		return uuid.Nil, uuid.Nil, ErrInvalidToken
+		return uuid.Nil, uuid.Nil, time.Time{}, ErrInvalidToken
 	}
 	if claims.TokenUse != expectedUse {
-		return uuid.Nil, uuid.Nil, ErrInvalidToken
+		return uuid.Nil, uuid.Nil, time.Time{}, ErrInvalidToken
 	}
 
 	id, err := uuid.Parse(strings.TrimSpace(claims.Subject))
 	if err != nil || id == uuid.Nil {
-		return uuid.Nil, uuid.Nil, ErrInvalidToken
+		return uuid.Nil, uuid.Nil, time.Time{}, ErrInvalidToken
 	}
 	if expectedUse == claimTokenUseRefresh {
 		jti, err = uuid.Parse(strings.TrimSpace(claims.ID))
 		if err != nil || jti == uuid.Nil {
-			return uuid.Nil, uuid.Nil, ErrInvalidToken
+			return uuid.Nil, uuid.Nil, time.Time{}, ErrInvalidToken
 		}
 	}
-	return id, jti, nil
+	if claims.IssuedAt != nil {
+		issuedAt = claims.IssuedAt.Time
+	}
+	return id, jti, issuedAt, nil
 }

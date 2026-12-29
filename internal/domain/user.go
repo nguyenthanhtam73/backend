@@ -105,6 +105,10 @@ type User struct {
 	// Empty or invalid uses Asia/Ho_Chi_Minh.
 	ReminderTimezone *string `gorm:"column:reminder_timezone;size:64" json:"-"`
 
+	// PasswordChangedAt is set by a password reset. Access tokens issued before
+	// it are rejected. Nil for accounts that never reset.
+	PasswordChangedAt *time.Time `gorm:"column:password_changed_at" json:"-"`
+
 	// First-touch attribution captured at register. Nil means the client did
 	// not send a value, or the value was dropped (it contained '@', or a
 	// click id failed its pattern). UTM text is trimmed, sanitized, and
@@ -120,6 +124,15 @@ type User struct {
 	CreatedAt time.Time      `json:"created_at"`
 	UpdatedAt time.Time      `json:"updated_at"`
 	DeletedAt gorm.DeletedAt `gorm:"index" json:"-"`
+}
+
+// AccessTokenRevoked reports whether an access token issued at issuedAt
+// predates the last password reset. JWT times have one-second precision.
+func (u *User) AccessTokenRevoked(issuedAt time.Time) bool {
+	if u == nil || u.PasswordChangedAt == nil {
+		return false
+	}
+	return issuedAt.Before(u.PasswordChangedAt.Truncate(time.Second))
 }
 
 // EffectivePlanTier returns the entitlements tier at `now` using DefaultGraceDays.
