@@ -28,6 +28,7 @@ import (
 	paymentuc "github.com/dadiary/backend/internal/usecase/payment"
 	premiumuc "github.com/dadiary/backend/internal/usecase/premium"
 	pushuc "github.com/dadiary/backend/internal/usecase/push"
+	retentionuc "github.com/dadiary/backend/internal/usecase/retention"
 	scheduledreminderuc "github.com/dadiary/backend/internal/usecase/scheduledreminder"
 	subscriptionuc "github.com/dadiary/backend/internal/usecase/subscription"
 	trafficuc "github.com/dadiary/backend/internal/usecase/traffic"
@@ -110,6 +111,7 @@ func main() {
 	startCheckInReminderJob(ctx, cfg, db)
 	startPendingOrderExpiryJob(ctx, cfg, db)
 	startTrafficSummaryJob(ctx, db)
+	startRetentionSummaryJob(ctx, cfg, db)
 
 	go func() {
 		addr := fmt.Sprintf(":%d", cfg.HTTP.Port)
@@ -311,6 +313,15 @@ func startPendingOrderExpiryJob(ctx context.Context, cfg *config.Config, db *gor
 	}
 	jobLocks := repository.NewPushJobLockRepository(db)
 	scheduler.NewPendingOrderExpiryJob(paySvc, jobLocks).Start(ctx)
+}
+
+// startRetentionSummaryJob writes overall retention to the log.
+func startRetentionSummaryJob(ctx context.Context, cfg *config.Config, db *gorm.DB) {
+	if db == nil {
+		slog.Warn("retention_summary_job: skipped — database not available")
+		return
+	}
+	scheduler.NewRetentionSummaryJob(retentionuc.NewService(repository.NewRetentionRepository(db), cfg)).Start(ctx)
 }
 
 // startTrafficSummaryJob writes anonymous traffic totals to the log.
