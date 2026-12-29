@@ -32,8 +32,9 @@ const (
 )
 
 // RequireAccessJWT parses a Bearer access token and stores the user UUID in c.Locals(LocalsUserID).
-// When lookup is set, a token whose account no longer exists is rejected. Access JWTs
-// live for hours, so account deletion has to fail closed here instead of waiting for expiry.
+// When lookup is set, a token whose account no longer exists, or that was issued before
+// the account's last password reset, is rejected. Access JWTs live for hours, so both
+// have to fail closed here instead of waiting for expiry.
 func RequireAccessJWT(svc *token.Service, lookup ...UserLookup) fiber.Handler {
 	resolve := firstLookup(lookup)
 	return func(c *fiber.Ctx) error {
@@ -48,7 +49,7 @@ func RequireAccessJWT(svc *token.Service, lookup ...UserLookup) fiber.Handler {
 		if tok == "" {
 			return response.Error(c, fiber.StatusUnauthorized, "unauthorized", "empty bearer token")
 		}
-		userID, err := svc.ParseAccessToken(tok)
+		userID, issuedAt, err := svc.ParseAccessTokenIssued(tok)
 		if err != nil {
 			return response.Error(c, fiber.StatusUnauthorized, "invalid_token", "access token invalid or expired")
 		}
@@ -57,7 +58,7 @@ func RequireAccessJWT(svc *token.Service, lookup ...UserLookup) fiber.Handler {
 			if lookupErr != nil {
 				return response.Error(c, fiber.StatusServiceUnavailable, "database_unavailable", "database is not available")
 			}
-			if user == nil {
+			if user == nil || user.AccessTokenRevoked(issuedAt) {
 				return response.Error(c, fiber.StatusUnauthorized, "invalid_token", "access token invalid or expired")
 			}
 			c.Locals(LocalsUserID, userID)
@@ -71,9 +72,9 @@ func RequireAccessJWT(svc *token.Service, lookup ...UserLookup) fiber.Handler {
 
 // OptionalAccessJWT attaches the user UUID when a valid Bearer token is present;
 // anonymous requests continue without auth (for guest onboarding trial flows).
-// A token for a deleted account is treated as anonymous so later analytics rows
-// are not stamped with that user id. A lookup error keeps the token subject:
-// narrow tests open a database that has no users table.
+// A token for a deleted account, or one issued before a password reset, is treated
+// as anonymous so later analytics rows are not stamped with that user id. A lookup
+// error keeps the token subject: narrow tests open a database that has no users table.
 func OptionalAccessJWT(svc *token.Service, lookup ...UserLookup) fiber.Handler {
 	resolve := firstLookup(lookup)
 	return func(c *fiber.Ctx) error {
@@ -88,7 +89,7 @@ func OptionalAccessJWT(svc *token.Service, lookup ...UserLookup) fiber.Handler {
 		if tok == "" {
 			return c.Next()
 		}
-		userID, err := svc.ParseAccessToken(tok)
+		userID, issuedAt, err := svc.ParseAccessTokenIssued(tok)
 		if err != nil {
 			return c.Next()
 		}
@@ -98,7 +99,7 @@ func OptionalAccessJWT(svc *token.Service, lookup ...UserLookup) fiber.Handler {
 				c.Locals(LocalsUserID, userID)
 				return c.Next()
 			}
-			if user == nil {
+			if user == nil || user.AccessTokenRevoked(issuedAt) {
 				return c.Next()
 			}
 			c.Locals(LocalsUserID, userID)
