@@ -499,6 +499,8 @@ func newAccountApp(t *testing.T) (*fiber.App, *gorm.DB, storage.Storage) {
 		&domain.PaymentOpsEvent{},
 		&domain.PlanChangeLog{},
 		&domain.SignupAttribution{},
+		&domain.AuthEmailCode{},
+		&domain.AuthEmailLimitHit{},
 	); err != nil {
 		t.Fatal(err)
 	}

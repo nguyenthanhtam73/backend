@@ -156,6 +156,9 @@ func AutoMigrate(db *gorm.DB) error {
 	if err := applySEOTraffic(db); err != nil {
 		return err
 	}
+	if err := applyAuthEmailCodes(db); err != nil {
+		return err
+	}
 	return PrepareOutageApologySchema(db)
 }
 
