@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/dadiary/backend/internal/domain"
+	"github.com/dadiary/backend/internal/dto"
 	"github.com/dadiary/backend/internal/repository"
 	"github.com/google/uuid"
 )
@@ -15,6 +16,13 @@ type AuthRepository = repository.AuthRepository
 
 // RefreshSessionStore tracks refresh JWTs so logout / rotation can revoke them.
 type RefreshSessionStore = repository.RefreshSessionRepository
+
+// SignupRecorder stores the first-touch source of a new account. Every signup
+// path calls it, and only after it created the account. It returns nothing so
+// it cannot fail the signup.
+type SignupRecorder interface {
+	RecordSignup(ctx context.Context, userID uuid.UUID, attr *dto.RegisterAttribution)
+}
 
 // TokenIssuer creates signed access and refresh JWTs for a subject user.
 type TokenIssuer interface {
