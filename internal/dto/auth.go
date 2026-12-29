@@ -1,6 +1,7 @@
 package dto
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/dadiary/backend/internal/domain"
@@ -29,6 +30,21 @@ type RegisterAttribution struct {
 	UTMContent  string `json:"utm_content,omitempty"`
 	FBCLID      string `json:"fbclid,omitempty"`
 	TTCLID      string `json:"ttclid,omitempty"`
+	// LandingPath and Referrer describe the visitor's first page. They are
+	// stored in signup_attributions, not on users.
+	LandingPath string `json:"landing_path,omitempty"`
+	Referrer    string `json:"referrer,omitempty"`
+}
+
+// UnmarshalJSON never fails: attribution must not reject a signup. A value of
+// the wrong type is skipped and the other fields are still read.
+func (a *RegisterAttribution) UnmarshalJSON(data []byte) error {
+	type plain RegisterAttribution
+	var p plain
+	// encoding/json skips a mistyped field, decodes the rest, then reports it.
+	_ = json.Unmarshal(data, &p)
+	*a = RegisterAttribution(p)
+	return nil
 }
 
 // LoginRequest is the JSON body for POST /api/v1/auth/login.

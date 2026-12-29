@@ -167,6 +167,9 @@ func TestDeleteAccount_Contract(t *testing.T) {
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
+	if err := db.Create(&domain.SignupAttribution{UserID: userID, SourceGroup: "google", LandingPath: "/"}).Error; err != nil {
+		t.Fatal(err)
+	}
 	if err := db.Create(&domain.UsageEvent{
 		UserID:  userID,
 		Feature: domain.UsageRoutineSuggest,
@@ -307,6 +310,14 @@ func TestDeleteAccount_Contract(t *testing.T) {
 	}
 	if betas != 0 {
 		t.Fatalf("beta signup left: %d", betas)
+	}
+
+	var touches int64
+	if err := db.Model(&domain.SignupAttribution{}).Where("user_id = ?", userID).Count(&touches).Error; err != nil {
+		t.Fatal(err)
+	}
+	if touches != 0 {
+		t.Fatalf("signup attribution left: %d", touches)
 	}
 
 	var ev domain.FunnelEvent
@@ -487,6 +498,7 @@ func newAccountApp(t *testing.T) (*fiber.App, *gorm.DB, storage.Storage) {
 		&domain.PaymentOrder{},
 		&domain.PaymentOpsEvent{},
 		&domain.PlanChangeLog{},
+		&domain.SignupAttribution{},
 	); err != nil {
 		t.Fatal(err)
 	}
