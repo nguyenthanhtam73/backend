@@ -60,9 +60,9 @@ func TestAccessTokenFromBeforePasswordReset(t *testing.T) {
 		}
 	}
 
-	changed := time.Now().UTC().Add(2 * time.Second)
+	// Same second as the token was issued: the version decides, not the clock.
 	if err := a.db.Model(&domain.User{}).Where("email = ?", "lan@example.com").
-		Update("password_changed_at", changed).Error; err != nil {
+		Update("password_version", 1).Error; err != nil {
 		t.Fatal(err)
 	}
 	if got := status("/optional"); got != http.StatusNoContent {

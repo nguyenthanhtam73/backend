@@ -3,6 +3,8 @@ package checkinreminder
 import (
 	"testing"
 	"time"
+
+	"github.com/dadiary/backend/internal/domain"
 )
 
 func TestApplyReminderEmailRejection(t *testing.T) {
@@ -19,7 +21,7 @@ func TestApplyReminderEmailRejection(t *testing.T) {
 	}
 
 	var soft reminderEmailState
-	for i := 1; i < reminderEmailSuppressAfter; i++ {
+	for i := 1; i < domain.ReminderSuppressAfterRejections; i++ {
 		var marked bool
 		soft, marked = applyReminderEmailRejection(soft, hash, false, now)
 		if marked || soft.SuppressedAt != nil || soft.FailCount != i {
@@ -27,7 +29,7 @@ func TestApplyReminderEmailRejection(t *testing.T) {
 		}
 	}
 	soft, newly = applyReminderEmailRejection(soft, hash, false, now)
-	if !newly || soft.SuppressedAt == nil || soft.FailCount != reminderEmailSuppressAfter {
+	if !newly || soft.SuppressedAt == nil || soft.FailCount != domain.ReminderSuppressAfterRejections {
 		t.Fatalf("threshold: newly=%v state=%+v", newly, soft)
 	}
 

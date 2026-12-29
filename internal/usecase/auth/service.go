@@ -195,7 +195,7 @@ func (s *Service) Refresh(ctx context.Context, refreshToken, clientHint string) 
 		return zero, appInvalidRefresh()
 	}
 
-	userID, jti, err := s.tokens.ParseRefreshToken(raw)
+	userID, jti, passwordVersion, err := s.tokens.ParseRefreshToken(raw)
 	if err != nil || userID == uuid.Nil || jti == uuid.Nil {
 		return zero, appInvalidRefresh()
 	}
@@ -225,6 +225,10 @@ func (s *Service) Refresh(ctx context.Context, refreshToken, clientHint string) 
 	}
 	if !user.IsActive {
 		return zero, appUserInactive()
+	}
+	// A session created while a reset was revoking the others stops here.
+	if user.TokenRevoked(passwordVersion) {
+		return zero, appInvalidRefresh()
 	}
 
 	// Issue the new pair FIRST so a DB blip after revoke can't lock the user out.
@@ -314,7 +318,7 @@ func (s *Service) revokeOwnedSession(ctx context.Context, userID uuid.UUID, raw 
 	if s.tokens == nil {
 		return nil
 	}
-	tokenUser, jti, err := s.tokens.ParseRefreshToken(raw)
+	tokenUser, jti, _, err := s.tokens.ParseRefreshToken(raw)
 	if err != nil || jti == uuid.Nil || tokenUser != userID {
 		return nil
 	}
@@ -337,11 +341,11 @@ func (s *Service) issueResult(ctx context.Context, user *domain.User, clientKind
 	}
 	clientKind = domain.NormalizeRefreshClient(clientKind)
 	ttl := s.refreshTTLFor(clientKind)
-	access, err := s.tokens.SignAccess(user.ID)
+	access, err := s.tokens.SignAccessFor(user.ID, user.PasswordVersion)
 	if err != nil {
 		return Result{}, domain.Internal("token_error", "could not issue access token", err)
 	}
-	refresh, jti, expiresAt, err := s.tokens.SignRefreshWithTTL(user.ID, ttl)
+	refresh, jti, expiresAt, err := s.tokens.SignRefreshFor(user.ID, user.PasswordVersion, ttl)
 	if err != nil {
 		return Result{}, domain.Internal("token_error", "could not issue refresh token", err)
 	}

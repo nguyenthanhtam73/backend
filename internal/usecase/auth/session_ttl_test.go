@@ -76,7 +76,7 @@ func assertExpiryNear(t *testing.T, got, start time.Time, ttl time.Duration) {
 
 func sessionByRefresh(t *testing.T, sessions *memSessions, tok *token.Service, raw string) *domain.RefreshSession {
 	t.Helper()
-	_, jti, err := tok.ParseRefreshToken(raw)
+	_, jti, _, err := tok.ParseRefreshToken(raw)
 	if err != nil {
 		t.Fatal(err)
 	}

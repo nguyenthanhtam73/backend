@@ -49,8 +49,8 @@ func TestAuthEmailCodesPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if !db.Migrator().HasColumn(&domain.User{}, "password_changed_at") {
-		t.Fatal("users.password_changed_at missing")
+	if !db.Migrator().HasColumn(&domain.User{}, "password_version") {
+		t.Fatal("users.password_version missing")
 	}
 	ctx := context.Background()
 	repo := NewAuthEmailCodeRepository(db)
@@ -226,8 +226,8 @@ func TestAuthEmailCodesPostgres(t *testing.T) {
 		if err := db.First(&got, "id = ?", user.ID).Error; err != nil {
 			t.Fatal(err)
 		}
-		if got.PasswordHash != "new" || !got.AccessTokenRevoked(now.Add(-2*time.Second)) || got.AccessTokenRevoked(now.Truncate(time.Second)) {
-			t.Fatalf("user after reset: %q %v", got.PasswordHash, got.PasswordChangedAt)
+		if got.PasswordHash != "new" || got.PasswordVersion != 1 || !got.TokenRevoked(0) || got.TokenRevoked(1) {
+			t.Fatalf("user after reset: %q %d", got.PasswordHash, got.PasswordVersion)
 		}
 		var live, codes int64
 		db.Model(&domain.RefreshSession{}).Where("user_id = ? AND revoked_at IS NULL", user.ID).Count(&live)

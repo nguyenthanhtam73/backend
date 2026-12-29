@@ -40,20 +40,16 @@ func (registerFailRepo) UsernameExists(context.Context, string) (bool, error) {
 
 type registerFailTokens struct{}
 
-func (registerFailTokens) SignAccess(uuid.UUID) (string, error) {
+func (registerFailTokens) SignAccessFor(uuid.UUID, int) (string, error) {
 	return "", errors.New("token should not be issued")
 }
 
-func (registerFailTokens) SignRefresh(uuid.UUID) (string, uuid.UUID, error) {
-	return "", uuid.Nil, errors.New("token should not be issued")
-}
-
-func (registerFailTokens) SignRefreshWithTTL(uuid.UUID, time.Duration) (string, uuid.UUID, time.Time, error) {
+func (registerFailTokens) SignRefreshFor(uuid.UUID, int, time.Duration) (string, uuid.UUID, time.Time, error) {
 	return "", uuid.Nil, time.Time{}, errors.New("token should not be issued")
 }
 
-func (registerFailTokens) ParseRefreshToken(string) (uuid.UUID, uuid.UUID, error) {
-	return uuid.Nil, uuid.Nil, errors.New("token should not be parsed")
+func (registerFailTokens) ParseRefreshToken(string) (uuid.UUID, uuid.UUID, int, error) {
+	return uuid.Nil, uuid.Nil, 0, errors.New("token should not be parsed")
 }
 
 func (registerFailTokens) AccessTTL() time.Duration     { return time.Hour }

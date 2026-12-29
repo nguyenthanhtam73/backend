@@ -282,13 +282,13 @@ func (r *AuthEmailCodeRepository) Purge(ctx context.Context, now time.Time) erro
 }
 
 // ApplyPasswordResetTx stores a new password hash, revokes every refresh
-// session, marks older access tokens invalid, and drops outstanding codes.
+// session, invalidates issued JWTs, and drops outstanding codes.
 func ApplyPasswordResetTx(tx *gorm.DB, userID uuid.UUID, passwordHash, emailHash string, at time.Time) error {
 	at = at.UTC()
 	res := tx.Model(&domain.User{}).Where("id = ?", userID).Updates(map[string]any{
-		"password_hash":       passwordHash,
-		"password_changed_at": at.Truncate(time.Second),
-		"updated_at":          at,
+		"password_hash":    passwordHash,
+		"password_version": gorm.Expr("password_version + 1"),
+		"updated_at":       at,
 	})
 	if res.Error != nil {
 		return res.Error
