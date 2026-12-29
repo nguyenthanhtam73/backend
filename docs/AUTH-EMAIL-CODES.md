@@ -1,7 +1,8 @@
 # Email codes: passwordless login and password reset
 
 A 6-digit code is emailed for either flow. No magic links, so it works inside
-in-app browsers. Existing password register and login are unchanged.
+in-app browsers. The paths and bodies of password register and login are
+unchanged.
 
 ## Configuration
 
@@ -9,7 +10,7 @@ in-app browsers. Existing password register and login are unchanged.
 |-----|----------|---------|
 | `RESEND_API_KEY` / `DADIARY_RESEND_API_KEY` | yes | Resend API key |
 | `EMAIL_FROM` / `DADIARY_EMAIL_FROM` | yes | Verified sender |
-| `DADIARY_AUTH_EMAIL_DAILY_CAP` | no | Most code emails in any 24 hours. Default 50 |
+| `DADIARY_AUTH_EMAIL_DAILY_CAP` | no | Most code emails in any 24 hours. Default 20 |
 
 Without both Resend values the feature is off: `GET /api/v1/auth/methods`
 reports it and the four POST routes answer 503 `email_code_unavailable`.
@@ -32,12 +33,15 @@ All paths are under `/api/v1`. Bodies are JSON. Success is
 {"email":"an@example.com","locale":"vi"}
 ```
 
-`locale` is optional: `vi` (default) or `en`. 200 for every well-formed address,
-with or without an account:
+`locale` is optional: `vi` (default) or `en`. A well-formed address within the
+limits gets the same 200 with or without an account:
 
 ```json
 {"success":true,"data":{"expires_in":600,"resend_after":60},"message":"code_requested"}
 ```
+
+200 means the request was accepted, not that an email was sent. See
+[Accepted but not sent](#accepted-but-not-sent).
 
 ### `POST /auth/email-code/login`
 
@@ -56,7 +60,7 @@ same as password login: `data.tokens`, `data.user`, the access cookie, message
 ```
 
 200 `{"data":{"password_reset":true},"message":"password_reset"}`. It does not
-sign in; call `/auth/login` next.
+sign in; call `/auth/login` next. That works immediately.
 
 ### Errors
 
@@ -69,7 +73,7 @@ sign in; call `/auth/login` next.
 | 429 | `code_attempts_exceeded` | Five wrong guesses. Request a new code |
 | 429 | `code_cooldown` | Same address and flow within 60 seconds |
 | 429 | `code_rate_limited` | Per-address or per-IP limit |
-| 429 | `code_daily_limit` | The service-wide cap is used up. Password login still works |
+| 429 | `code_daily_limit` | The daily cap for this flow is used up. Login can run out while reset still works. Password login still works |
 | 503 | `email_code_unavailable` | Email is not configured |
 | 503 | `database_unavailable` | Database error |
 
@@ -86,22 +90,90 @@ sign in; call `/auth/login` next.
 | Requests per address, both flows | 5 per hour, 10 per 24 hours |
 | Requests per IP (IPv6 per /64) | 15 per hour, 40 per 24 hours |
 | Code submissions per IP | 30 per 15 minutes |
-| Code emails, whole service | 50 per 24 hours (env override) |
 
 All are stored in Postgres and survive restarts.
+
+### Daily cap on code emails
+
+Registration is open and does not verify addresses, so no one group may use the
+whole cap. All windows are rolling 24 hours; shares round down, with a floor of 1.
+
+| Limit | Share | At the default 20 | When full |
+|-------|-------|-------------------|-----------|
+| All code emails | 100% | 20 | 429 `code_daily_limit` |
+| Login codes | 40% (the other 60% is only for reset) | 8 | 429 `code_daily_limit` |
+| Caused by one IP | 25% | 5 | accepted, not sent |
+| To one account under 24 hours old | fixed | 2 | accepted, not sent |
+| To all accounts under 24 hours old together | 25% | 5 | accepted, not sent |
+
+A slot of the cap is taken when the request is accepted and given back if
+nothing is sent, so an accepted request is never dropped for the total or login
+limit.
+
+### Accepted but not sent
+
+These answer the normal 200, because saying otherwise would reveal whether the
+account exists or how old it is:
+
+- no account, an inactive or non-password account, or an admin or skin reviewer;
+- the per-IP or new-account limits above;
+- an address Resend has already rejected as invalid on a reminder
+  (`email_reminder_suppressed_at` with fewer than 3 failures). Unsubscribes and
+  suppressions built from other 4xx errors do not count.
+
+A real user behind a busy carrier IP can hit the per-IP limit; password login
+still works for them.
 
 ## Behaviour
 
 - Only active password (`local`) accounts get a code. Accounts in
-  `DADIARY_ADMIN_EMAILS` or `DADIARY_SKIN_REVIEW_EMAILS` do not, and answer the
-  same as an unknown address. Neither flow creates an account.
+  `DADIARY_ADMIN_EMAILS` or `DADIARY_SKIN_REVIEW_EMAILS` do not. Neither flow
+  creates an account.
 - The request answers before the account lookup, so timing does not depend on
   whether the address exists.
 - One live code per address and flow; a new request replaces it.
 - Codes are stored as an HMAC keyed from `DADIARY_JWT_SECRET` and are not logged.
-- A password reset revokes every refresh session and rejects access tokens
-  issued before it. A lobby WebSocket already open stays open until it
-  disconnects, and signed media URLs stay valid until they expire.
+- A password reset revokes every refresh session and raises
+  `users.password_version`. Access and refresh tokens carry that number (`pwv`)
+  and are rejected once it moves, including ones issued in the same second. A
+  lobby WebSocket already open stays open until it disconnects, and signed media
+  URLs stay valid until they expire.
+
+## Resend quota and rate limits
+
+The same Resend account sends reminder email.
+
+- A 429 rate limit is retried up to twice, waiting `Retry-After` (at least 1s,
+  then 2s). A wait over 10s, or past the request's deadline, is not attempted.
+  Daily and monthly quota errors are not retried. This covers reminders too.
+- At most once an hour per process, a send logs `email: resend quota headers`
+  with `daily_present`, `daily_used` and `monthly_used`. Resend
+  [documents](https://resend.com/docs/api-reference/rate-limit) that
+  `x-resend-daily-quota` is sent only to Free plan accounts.
+
+## Logs to watch
+
+| Message | Meaning |
+|---------|---------|
+| `auth email code: half of daily cap used` | Warning, at most once a day per process |
+| `auth email code: daily cap reached, request refused` | A request got `code_daily_limit` |
+| `auth email code: share of daily cap full, not sent` | `share` is `ip`, `new_account` or `new_account_pool` |
+
+## Client IP
+
+The per-IP limits use `X-Real-IP` (`internal/middleware/clientip.go`).
+
+- Tested on `api.dadiary.vn` on 2026-12-29 from one non-Cloudflare IPv4 source:
+  forged `X-Real-IP` values, including duplicate and lower-case copies, and a
+  forged `CF-Connecting-IP` all landed in the caller's own rate-limit bucket.
+  Railway's edge replaced them.
+- Not tested: an IPv6 source, or a source inside Cloudflare's ranges. Railway's
+  [support answers](https://station.railway.com/questions/how-should-an-http-service-verify-railwa-6ba6f7aa)
+  say a request from those ranges has its `CF-Connecting-IP` copied into
+  `X-Real-IP`. To check, repeat the test from a Cloudflare Worker or WARP and
+  see whether changing that header changes `X-RateLimit-Remaining` buckets.
+- Callers on Railway's private network skip the edge and can send any value. The
+  service has no TCP proxy, so only services in the same project can do this.
 
 ## Real delivery test
 
@@ -121,5 +193,6 @@ curl -s -X POST $API/auth/password-reset/confirm -H 'Content-Type: application/j
   -d '{"email":"you@example.com","code":"<code from the email>","new_password":"new-password-1"}'
 ```
 
-Do not register an address listed in the admin or skin-review variables: it
-gets no code by design.
+A new account gets 2 code emails in its first 24 hours, which is just enough for
+the commands above. Do not register an address listed in the admin or
+skin-review variables: it gets no code by design.
