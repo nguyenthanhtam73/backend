@@ -44,7 +44,7 @@ func (r *UserDataRepository) FindUser(ctx context.Context, userID uuid.UUID) (*d
 // Deleted (hard): users (including reminder columns push_opt_in_skipped_at,
 // push_opt_in_reshow_used_at, reminder_enabled, reminder_time,
 // reminder_timezone, email unsubscribe, and first-touch attribution),
-// refresh_sessions, skin_checks (including photo_context: close-up zone and
+// signup_attributions, refresh_sessions, skin_checks (including photo_context: close-up zone and
 // touch answers), skin_analyses, skin_profiles, routine_entries,
 // skincare_products, ai_user_feedbacks, feedbacks, affiliate_clicks,
 // progress_logs, push_subscriptions, push_send_receipts, push_click_events,
@@ -111,6 +111,11 @@ func (r *UserDataRepository) DeleteAccount(ctx context.Context, userID uuid.UUID
 		}
 		if err := tx.Where("user_id = ?", userID).Delete(&domain.PushClickEvent{}).Error; err != nil {
 			return err
+		}
+		if tx.Migrator().HasTable(&domain.SignupAttribution{}) {
+			if err := tx.Where("user_id = ?", userID).Delete(&domain.SignupAttribution{}).Error; err != nil {
+				return err
+			}
 		}
 		if err := tx.Unscoped().Where("user_id = ?", userID).Delete(&domain.RefreshSession{}).Error; err != nil {
 			return err

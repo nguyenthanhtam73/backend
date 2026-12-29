@@ -34,6 +34,7 @@ type Service struct {
 	repo     AuthRepository
 	sessions RefreshSessionStore // optional in unit tests; required for revoke/refresh in prod
 	tokens   TokenIssuer
+	signups  SignupRecorder // optional
 }
 
 // Usecase is an alias for Service (Clean Architecture naming).
@@ -53,6 +54,13 @@ func NewUsecase(repo AuthRepository, tokens TokenIssuer) *Usecase {
 func (s *Service) AttachSessions(sessions RefreshSessionStore) {
 	if s != nil {
 		s.sessions = sessions
+	}
+}
+
+// AttachSignupRecorder records the traffic source of each new account.
+func (s *Service) AttachSignupRecorder(signups SignupRecorder) {
+	if s != nil {
+		s.signups = signups
 	}
 }
 
@@ -131,6 +139,9 @@ func (s *Service) Register(ctx context.Context, req dto.RegisterRequest) (Result
 			return zero, appUsernameTaken()
 		}
 		return zero, registerDatabase("create_user", email, username, password, err)
+	}
+	if s.signups != nil {
+		s.signups.RecordSignup(ctx, user.ID, req.Attribution)
 	}
 
 	return s.issueResult(ctx, user, domain.NormalizeRefreshClient(req.Client))

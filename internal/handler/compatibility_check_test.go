@@ -44,6 +44,7 @@ const (
 type compatFixture struct {
 	t      *testing.T
 	app    *fiber.App
+	h      *CompatibilityHandler
 	db     *gorm.DB
 	tok    *token.Service
 	now    time.Time
@@ -139,6 +140,7 @@ func newCompatFixture(t *testing.T) *compatFixture {
 	)
 	svc.SetClockForTest(func() time.Time { return f.now })
 	h := NewCompatibilityHandler(svc, cfg)
+	f.h = h
 	jwt := middleware.RequireAccessJWT(f.tok, users.GetByID)
 	f.app = fiber.New(fiber.Config{BodyLimit: 100 * 1024 * 1024})
 	f.app.Get(compatPath+"/quota", jwt, h.Quota)

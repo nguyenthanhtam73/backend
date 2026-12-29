@@ -52,6 +52,7 @@ import (
 	skincheckuc "github.com/dadiary/backend/internal/usecase/skincheck"
 	streakuc "github.com/dadiary/backend/internal/usecase/streak"
 	subscriptionuc "github.com/dadiary/backend/internal/usecase/subscription"
+	trafficuc "github.com/dadiary/backend/internal/usecase/traffic"
 	usageuc "github.com/dadiary/backend/internal/usecase/usage"
 	userdatauc "github.com/dadiary/backend/internal/usecase/userdata"
 	usermemoryuc "github.com/dadiary/backend/internal/usecase/usermemory"
@@ -150,6 +151,16 @@ func Router(app *fiber.App, cfg *config.Config, db *gorm.DB, tok *token.Service,
 		authSvc = authuc.NewUsecase(authRepo, tok)
 		authSvc.AttachSessions(repository.NewRefreshSessionRepository(db))
 	}
+	var trafficSvc *trafficuc.Service
+	if db != nil {
+		trafficSvc = trafficuc.NewService(repository.NewTrafficRepository(db))
+		if authSvc != nil {
+			authSvc.AttachSignupRecorder(trafficSvc)
+		}
+		api.Post("/analytics/events", trafficEventHandlers(
+			NewTrafficHandler(trafficSvc), trafficIPRateMax, trafficGlobalRateMax, trafficRateWindow,
+		)...)
+	}
 	authH := NewAuthHandler(authSvc, cfg)
 	authH.RegisterRoutes(api, jwt)
 
@@ -230,6 +241,7 @@ func Router(app *fiber.App, cfg *config.Config, db *gorm.DB, tok *token.Service,
 			}),
 			cfg.JWT.Secret,
 		), cfg)
+		compatH.AttachTraffic(trafficSvc)
 		api.Get("/tools/check-compatibility/quota", jwt, compatH.Quota)
 		api.Post("/tools/check-compatibility", jwt, compatH.Check)
 
