@@ -10,6 +10,7 @@ import (
 
 	"github.com/dadiary/backend/internal/domain"
 	"github.com/dadiary/backend/internal/dto"
+	"github.com/dadiary/backend/internal/service/email"
 	"github.com/dadiary/backend/internal/storage"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -56,7 +57,9 @@ func (r *UserDataRepository) FindUser(ctx context.Context, userID uuid.UUID) (*d
 // ai_lobby_greets, caro_entries, caro_boss_wins, caro_daily_quest_claims,
 // caro_weekly_stats, caro_matches against an AI, caro_invites and the matches
 // they started, subscriptions, admin_skin_reviews owned by this account,
-// beta_signups whose email matches.
+// beta_signups whose email matches, and auth_email_codes plus
+// auth_email_limit_hits rows keyed by this address. Keyless send and IP-hash
+// rows stay until they age out, so deleting an account resets no send cap.
 //
 // Anonymized: funnel_events (user_id NULL, props scrubbed), paywall_views
 // (user_id NULL), email_send_receipts (user_id replaced; no email column),
@@ -73,10 +76,9 @@ func (r *UserDataRepository) FindUser(ctx context.Context, userID uuid.UUID) (*d
 // Nullability of payment_orders.user_id and plan_change_logs user ids is
 // applied once at startup (migration 024). This path only reads that state.
 //
-// There is no device-token table and no email-verification or password-reset
-// token table. First-touch attribution columns live on users and go away
-// with that row. Active Premium is removed with the account; nothing here
-// issues a refund.
+// There is no device-token table. First-touch attribution columns live on users
+// and go away with that row. Active Premium is removed with the account; nothing
+// here issues a refund.
 func (r *UserDataRepository) DeleteAccount(ctx context.Context, userID uuid.UUID) ([]string, error) {
 	db, err := r.dbOrErr()
 	if err != nil {
@@ -129,6 +131,9 @@ func (r *UserDataRepository) DeleteAccount(ctx context.Context, userID uuid.UUID
 		email := strings.ToLower(strings.TrimSpace(user.Email))
 		if email != "" {
 			if err := tx.Where("LOWER(email) = ?", email).Delete(&domain.BetaSignup{}).Error; err != nil {
+				return err
+			}
+			if err := deleteAuthEmailRows(tx, email); err != nil {
 				return err
 			}
 		}
@@ -243,6 +248,21 @@ func anonymizeAccountRows(tx *gorm.DB, user *domain.User) error {
 		return err
 	}
 	return anonymizePlanChangeLogs(tx, user.ID, email)
+}
+
+// deleteAuthEmailRows removes emailed codes and per-address limit rows.
+func deleteAuthEmailRows(tx *gorm.DB, address string) error {
+	hash := email.AddressHash(address)
+	if tx.Migrator().HasTable(&domain.AuthEmailCode{}) {
+		if err := tx.Where("email_hash = ?", hash).Delete(&domain.AuthEmailCode{}).Error; err != nil {
+			return err
+		}
+	}
+	if !tx.Migrator().HasTable(&domain.AuthEmailLimitHit{}) {
+		return nil
+	}
+	return tx.Where("scope = ? AND key_hash = ?", domain.AuthEmailHitRequestEmail, hash).
+		Delete(&domain.AuthEmailLimitHit{}).Error
 }
 
 // SaveAccountDeleteOrphanKey records an object that background photo
