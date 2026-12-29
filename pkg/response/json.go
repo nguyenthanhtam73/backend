@@ -2,6 +2,8 @@
 package response
 
 import (
+	"strconv"
+
 	"github.com/dadiary/backend/internal/domain"
 	"github.com/dadiary/backend/pkg/usermsg"
 	"github.com/gofiber/fiber/v2"
@@ -44,6 +46,20 @@ func Error(c *fiber.Ctx, status int, code, message string) error {
 		"error": fiber.Map{
 			"code":    code,
 			"message": usermsg.Plain(message),
+		},
+	})
+}
+
+// ErrorWithRetryAfter writes a limit error with the wait in seconds, both as
+// error.retry_after_seconds and as the Retry-After header.
+func ErrorWithRetryAfter(c *fiber.Ctx, status int, code, message string, retryAfterSeconds int) error {
+	c.Set(fiber.HeaderRetryAfter, strconv.Itoa(retryAfterSeconds))
+	return c.Status(status).JSON(fiber.Map{
+		"success": false,
+		"error": fiber.Map{
+			"code":                code,
+			"message":             usermsg.Plain(message),
+			"retry_after_seconds": retryAfterSeconds,
 		},
 	})
 }
