@@ -37,7 +37,7 @@ var codeCopies = map[string]map[CodeKind]codeCopy{
 			expiry:    "Mã dùng được một lần, hết hạn sau %d phút.",
 			ignore:    "Nếu bạn không yêu cầu mã này, bạn cứ bỏ qua email. Không có mã thì không ai đăng nhập được.",
 			safety:    "DaDiary không bao giờ hỏi bạn mã này.",
-			footer:    "DaDiary · Nhật ký da của bạn · dadiary.vn",
+			footer:    "DaDiary — Nhật ký da · Trợ lý của riêng bạn",
 		},
 		CodeKindReset: {
 			subject:   "Mã đặt lại mật khẩu DaDiary",
@@ -48,7 +48,7 @@ var codeCopies = map[string]map[CodeKind]codeCopy{
 			expiry:    "Mã dùng được một lần, hết hạn sau %d phút.",
 			ignore:    "Nếu bạn không yêu cầu đặt lại mật khẩu, bạn cứ bỏ qua email. Mật khẩu của bạn vẫn giữ nguyên.",
 			safety:    "DaDiary không bao giờ hỏi bạn mã này.",
-			footer:    "DaDiary · Nhật ký da của bạn · dadiary.vn",
+			footer:    "DaDiary — Nhật ký da · Trợ lý của riêng bạn",
 		},
 	},
 	"en": {
@@ -61,7 +61,7 @@ var codeCopies = map[string]map[CodeKind]codeCopy{
 			expiry:    "The code expires in %d minutes and works once.",
 			ignore:    "If you did not ask for this code, you can ignore this email. Nobody can sign in without the code.",
 			safety:    "DaDiary will never message or call you to ask for it.",
-			footer:    "DaDiary · Your skin diary · dadiary.vn",
+			footer:    "DaDiary — Skin diary · Your own assistant",
 		},
 		CodeKindReset: {
 			subject:   "Your DaDiary password reset code",
@@ -72,7 +72,7 @@ var codeCopies = map[string]map[CodeKind]codeCopy{
 			expiry:    "The code expires in %d minutes and works once.",
 			ignore:    "If you did not ask to reset your password, you can ignore this email. Your password has not changed.",
 			safety:    "DaDiary will never message or call you to ask for it.",
-			footer:    "DaDiary · Your skin diary · dadiary.vn",
+			footer:    "DaDiary — Skin diary · Your own assistant",
 		},
 	},
 }
