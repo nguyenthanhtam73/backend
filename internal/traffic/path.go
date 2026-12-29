@@ -24,8 +24,8 @@ var flatSections = map[string]bool{
 	"delete-account": true, "login": true, "register": true, "pricing": true,
 	"privacy": true, "terms": true, "check-in": true, "onboarding": true,
 	"progress": true, "routine": true, "cabinet": true, "wardrobe": true,
-	"be-da": true, "goc-binh-yen": true, "me": true, "settings": true,
-	"feedback": true,
+	"be-da": true, "goc-binh-yen": true, "gioi-thieu-be-da": true, "ve-dadiary": true,
+	"me": true, "settings": true, "feedback": true,
 }
 
 // Path is a canonical site path.
