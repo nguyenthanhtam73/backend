@@ -798,7 +798,7 @@ func MapError(err error) (status int, code, message string) {
 	case errors.Is(err, ErrNotConfigured):
 		return 503, "sepay_not_configured", "SePay is not configured"
 	case errors.Is(err, ErrCheckoutDisabled):
-		return 503, "checkout_disabled", "Self-serve checkout is disabled during Beta"
+		return 503, "checkout_disabled", "Self-serve checkout is not available yet"
 	case errors.Is(err, ErrUnavailable):
 		return 503, "service_unavailable", "payment service unavailable"
 	case errors.Is(err, ErrInvalidRequest):

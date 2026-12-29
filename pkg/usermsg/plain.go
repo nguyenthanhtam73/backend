@@ -139,7 +139,7 @@ var exact = map[string]string{
 
 	"invalid sepay secret":                        "Mã thanh toán không khớp.",
 	"SePay is not configured":                     "Thanh toán đang tạm ngưng. Bạn thử lại sau nhé.",
-	"Self-serve checkout is disabled during Beta": "Thanh toán tự phục vụ đang tắt trong giai đoạn thử nghiệm.",
+	"Self-serve checkout is not available yet": "Thanh toán tự phục vụ chưa khả dụng.",
 	"payment service unavailable":                 "Thanh toán đang tạm ngưng. Bạn thử lại sau nhé.",
 	"payment unavailable":                         "Thanh toán đang tạm ngưng. Bạn thử lại sau nhé.",
 	"payment order not found":                     "Không tìm thấy đơn thanh toán.",
