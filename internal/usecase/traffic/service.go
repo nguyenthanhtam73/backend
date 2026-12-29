@@ -79,10 +79,11 @@ func (s *Service) RecordSignup(ctx context.Context, userID uuid.UUID, attr *dto.
 	if s == nil || attr == nil || userID == uuid.Nil {
 		return
 	}
-	landing, hasLanding := rules.NormalizePath(attr.LandingPath)
 	// Clients that only send utm values have no first touch to record. Calling
-	// them "direct" would be wrong.
-	if !hasLanding && strings.TrimSpace(attr.Referrer) == "" {
+	// them "direct" would be wrong. A path that cannot be stored (too long, or
+	// "//x") still comes from a client that records first touch.
+	landing, _ := rules.NormalizePath(attr.LandingPath)
+	if !strings.HasPrefix(strings.TrimSpace(attr.LandingPath), "/") && strings.TrimSpace(attr.Referrer) == "" {
 		return
 	}
 	group, domainName := rules.Classify(attr.Referrer)

@@ -43,7 +43,7 @@ func getTrafficStats(t *testing.T, app *fiber.App, auth, query string) (int, []b
 
 func migrateTraffic(t *testing.T, db *gorm.DB) {
 	t.Helper()
-	if err := db.AutoMigrate(&domain.SignupAttribution{}, &domain.TrafficDailyCount{}); err != nil {
+	if err := db.AutoMigrate(&domain.RefreshSession{}, &domain.SignupAttribution{}, &domain.TrafficDailyCount{}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -137,6 +137,13 @@ func TestAdminTrafficStats_Aggregates(t *testing.T) {
 	signup("secret-e@dadiary.test", "social", "/pricing", midnight.AddDate(0, 0, -29).Add(-time.Second))
 	signup("qa@example.com", "google", "/", midnight)
 	signup("QA@Example.COM", "google", "/", midnight)
+	// No attribution, registered from the app.
+	app1 := seedStatsUser(t, db, "secret-app@dadiary.test", "appuser", midnight, nil, nil, nil)
+	if err := db.Create(&domain.RefreshSession{
+		ID: uuid.New(), UserID: app1.ID, TokenHash: "h", ExpiresAt: midnight, ClientKind: domain.RefreshClientAndroid,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
 
 	read := func(query string) (dto.AdminTrafficStats, string) {
 		t.Helper()
@@ -160,7 +167,7 @@ func TestAdminTrafficStats_Aggregates(t *testing.T) {
 		t.Fatalf("range %+v", week)
 	}
 	wantTotals := dto.AdminTrafficTotals{
-		Visits: 5, Signups: 3, GuideViews: 2, ToolUsesFree: 6, ToolUsesAI: 2, SignupCTAClicks: 1,
+		Visits: 5, Signups: 4, GuideViews: 2, ToolUsesFree: 6, ToolUsesAI: 2, SignupCTAClicks: 1,
 	}
 	if week.Totals != wantTotals {
 		t.Fatalf("totals %+v", week.Totals)
@@ -172,6 +179,7 @@ func TestAdminTrafficStats_Aggregates(t *testing.T) {
 		{SourceGroup: "direct", Visits: 2},
 		{SourceGroup: "other"},
 		{SourceGroup: "unknown", Signups: 1},
+		{SourceGroup: "android", Signups: 1},
 	}
 	if !reflect.DeepEqual(week.BySource, wantSources) {
 		t.Fatalf("by_source %+v", week.BySource)
@@ -198,7 +206,7 @@ func TestAdminTrafficStats_Aggregates(t *testing.T) {
 	}
 
 	month, _ := read("?days=30")
-	if month.Days != 30 || month.Totals.Visits != 10 || month.Totals.Signups != 4 {
+	if month.Days != 30 || month.Totals.Visits != 10 || month.Totals.Signups != 5 {
 		t.Fatalf("month %+v", month.Totals)
 	}
 }

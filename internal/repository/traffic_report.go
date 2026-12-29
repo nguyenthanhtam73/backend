@@ -5,8 +5,20 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/dadiary/backend/internal/domain"
 	"github.com/dadiary/backend/internal/traffic"
 )
+
+// signupSourceSQL is the source group of one account, for a query that has
+// users u LEFT JOIN signup_attributions a. Without attribution, an account
+// whose first session (the one registration opens) is an app session is
+// "android".
+const signupSourceSQL = `CASE
+        WHEN a.user_id IS NOT NULL THEN a.source_group
+        WHEN (SELECT s.client_kind FROM refresh_sessions s WHERE s.user_id = u.id
+              ORDER BY s.created_at, s.id LIMIT 1) = '` + domain.RefreshClientAndroid + `' THEN '` + traffic.SourceAndroid + `'
+        ELSE '` + traffic.SourceUnknown + `'
+    END`
 
 // TrafficEventTotal is the sum of one event, source and tier.
 type TrafficEventTotal struct {
@@ -79,13 +91,15 @@ GROUP BY ingredient_pair, tier`, fromDay, toDay, traffic.EventToolUse).Scan(&out
 	}
 
 	if err := db.Raw(`
-SELECT COALESCE(a.source_group, ?) AS source_group,
-       COALESCE(a.landing_path, '') AS landing_path,
-       COUNT(*) AS signups
-FROM users u
-LEFT JOIN signup_attributions a ON a.user_id = u.id
-WHERE u.created_at >= ? AND u.created_at < ? AND LOWER(u.email) NOT LIKE ?
-GROUP BY 1, 2`, traffic.SourceUnknown, start.UTC(), end.UTC(), "%@example.com").Scan(&out.Signups).Error; err != nil {
+SELECT source_group, landing_path, COUNT(*) AS signups
+FROM (
+    SELECT `+signupSourceSQL+` AS source_group,
+           COALESCE(a.landing_path, '') AS landing_path
+    FROM users u
+    LEFT JOIN signup_attributions a ON a.user_id = u.id
+    WHERE u.created_at >= ? AND u.created_at < ? AND LOWER(u.email) NOT LIKE ?
+) AS signups
+GROUP BY source_group, landing_path`, start.UTC(), end.UTC(), "%@example.com").Scan(&out.Signups).Error; err != nil {
 		return out, fmt.Errorf("traffic signup totals: %w", err)
 	}
 	return out, nil
