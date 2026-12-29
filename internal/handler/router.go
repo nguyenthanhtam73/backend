@@ -534,6 +534,8 @@ func Router(app *fiber.App, cfg *config.Config, db *gorm.DB, tok *token.Service,
 			adminfunneluc.NewService(userRepo, repo, payOrders, paywallViewRepo),
 		)
 		api.Get("/admin/funnel-stats", jwt, admin, adminFunnelH.Get)
+		// Visits, signups and tool uses by traffic source. Counts only.
+		api.Get("/admin/traffic-stats", jwt, admin, NewAdminTrafficHandler(trafficSvc).Get)
 		// Daily signup counts from users.utm_source / fbclid / ttclid.
 		// Same admin gate as funnel-stats. Response is counts only.
 		adminStatsH := NewAdminStatsHandler(adminstatsuc.NewService(userRepo))
