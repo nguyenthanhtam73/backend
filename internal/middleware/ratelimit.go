@@ -130,6 +130,14 @@ func FunnelEventGlobalLimiter(max int, window time.Duration) fiber.Handler {
 	})
 }
 
+// ClientIPLimiter caps anonymous ingest per caller address (see ClientIP).
+// The address is held in memory for the window and is not stored.
+func ClientIPLimiter(max int, window time.Duration) fiber.Handler {
+	return newFunnelLimiter(max, window, func(c *fiber.Ctx) string {
+		return "ip:" + ClientIP(c)
+	})
+}
+
 // FunnelEventSessionLimiter caps funnel ingest per client session_id.
 // A missing or invalid session_id is rejected here and does not call next,
 // so a following global limiter is not charged. Oversized or non-JSON bodies

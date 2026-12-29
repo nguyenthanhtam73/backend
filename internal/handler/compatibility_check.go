@@ -21,6 +21,7 @@ import (
 	"github.com/dadiary/backend/internal/platform/imgprep"
 	"github.com/dadiary/backend/internal/service/ai"
 	compatibilityuc "github.com/dadiary/backend/internal/usecase/compatibility"
+	trafficuc "github.com/dadiary/backend/internal/usecase/traffic"
 	"github.com/dadiary/backend/pkg/response"
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
@@ -37,8 +38,14 @@ const (
 
 // CompatibilityHandler serves /tools/check-compatibility.
 type CompatibilityHandler struct {
-	svc *compatibilityuc.Service
-	cfg *config.Config
+	svc     *compatibilityuc.Service
+	cfg     *config.Config
+	traffic *trafficuc.Service // optional
+}
+
+// AttachTraffic counts answered AI checks in the daily traffic counters.
+func (h *CompatibilityHandler) AttachTraffic(traffic *trafficuc.Service) {
+	h.traffic = traffic
 }
 
 // NewCompatibilityHandler constructs the handler.
@@ -98,6 +105,10 @@ func (h *CompatibilityHandler) Check(c *fiber.Ctx) error {
 	case err != nil:
 		slog.Error("compatibility: check failed", "error", err)
 		return response.Error(c, fiber.StatusInternalServerError, "compatibility_error", "Chưa kiểm tra được lúc này. Bạn thử lại nhé.")
+	}
+	// Admin and test accounts are left out of traffic reporting.
+	if !caller.IsAdmin && !strings.HasSuffix(strings.ToLower(middleware.UserEmailFromLocals(c)), "@example.com") {
+		h.traffic.RecordAIToolUse(c.UserContext(), caller.UserID, res.Analysis.DetectedActives)
 	}
 
 	if !res.Analysis.IsValidCosmetics {
