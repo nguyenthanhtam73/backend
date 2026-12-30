@@ -26,10 +26,9 @@ type SignupRecorder interface {
 
 // TokenIssuer creates signed access and refresh JWTs for a subject user.
 type TokenIssuer interface {
-	SignAccess(userID uuid.UUID) (string, error)
-	SignRefresh(userID uuid.UUID) (token string, jti uuid.UUID, err error)
-	SignRefreshWithTTL(userID uuid.UUID, ttl time.Duration) (token string, jti uuid.UUID, expiresAt time.Time, err error)
-	ParseRefreshToken(tokenString string) (userID, jti uuid.UUID, err error)
+	SignAccessFor(userID uuid.UUID, passwordVersion int) (string, error)
+	SignRefreshFor(userID uuid.UUID, passwordVersion int, ttl time.Duration) (token string, jti uuid.UUID, expiresAt time.Time, err error)
+	ParseRefreshToken(tokenString string) (userID, jti uuid.UUID, passwordVersion int, err error)
 	AccessTTL() time.Duration
 	RefreshTTL() time.Duration
 	AppRefreshTTL() time.Duration

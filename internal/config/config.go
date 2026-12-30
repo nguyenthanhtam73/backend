@@ -134,6 +134,9 @@ type EmailConfig struct {
 	ResendAPIKey  string `mapstructure:"resend_api_key"` // RESEND_API_KEY / DADIARY_RESEND_API_KEY
 	From          string `mapstructure:"from"`           // EMAIL_FROM / DADIARY_EMAIL_FROM
 	WebhookSecret string `mapstructure:"webhook_secret"` // DADIARY_RESEND_WEBHOOK_SECRET / RESEND_WEBHOOK_SECRET
+	// AuthDailyCap is the most sign-in and password-reset code emails sent in any
+	// 24 hours. 0 means the built-in default. DADIARY_AUTH_EMAIL_DAILY_CAP.
+	AuthDailyCap int `mapstructure:"auth_daily_cap"`
 }
 
 // PendingOrderExpiryConfig is local hygiene for leftover SePay checkouts.
@@ -357,6 +360,7 @@ func Load(relativeEnvPath string) (*Config, error) {
 	_ = v.BindEnv("email.resend_api_key", "DADIARY_RESEND_API_KEY")
 	_ = v.BindEnv("email.from", "DADIARY_EMAIL_FROM")
 	_ = v.BindEnv("email.webhook_secret", "DADIARY_RESEND_WEBHOOK_SECRET")
+	_ = v.BindEnv("email.auth_daily_cap", "DADIARY_AUTH_EMAIL_DAILY_CAP")
 	_ = v.BindEnv("public_api_url", "DADIARY_PUBLIC_API_URL")
 	_ = v.BindEnv("pending_order_expiry.enabled", "DADIARY_PENDING_ORDER_EXPIRY_ENABLED")
 	_ = v.BindEnv("pending_order_expiry.ttl_hours", "DADIARY_PENDING_ORDER_TTL_HOURS")

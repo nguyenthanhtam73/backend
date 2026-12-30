@@ -103,17 +103,17 @@ type stubTokens struct {
 	refreshN int
 }
 
-func (s stubTokens) SignAccess(uuid.UUID) (string, error) { return "access", nil }
+func (s stubTokens) SignAccessFor(uuid.UUID, int) (string, error) { return "access", nil }
 func (s *stubTokens) SignRefresh(uuid.UUID) (string, uuid.UUID, error) {
 	s.refreshN++
 	return "refresh-" + uuid.NewString()[:8], uuid.New(), nil
 }
-func (s *stubTokens) SignRefreshWithTTL(id uuid.UUID, ttl time.Duration) (string, uuid.UUID, time.Time, error) {
+func (s *stubTokens) SignRefreshFor(id uuid.UUID, _ int, ttl time.Duration) (string, uuid.UUID, time.Time, error) {
 	token, jti, err := s.SignRefresh(id)
 	return token, jti, time.Now().UTC().Add(ttl), err
 }
-func (stubTokens) ParseRefreshToken(token string) (uuid.UUID, uuid.UUID, error) {
-	return uuid.Nil, uuid.Nil, errors.New("not used in basic test")
+func (stubTokens) ParseRefreshToken(token string) (uuid.UUID, uuid.UUID, int, error) {
+	return uuid.Nil, uuid.Nil, 0, errors.New("not used in basic test")
 }
 func (stubTokens) AccessTTL() time.Duration     { return time.Hour }
 func (stubTokens) RefreshTTL() time.Duration    { return 24 * time.Hour }

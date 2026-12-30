@@ -10,7 +10,9 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -50,6 +52,8 @@ type ResendClient struct {
 	from       string
 	endpoint   string
 	httpClient *http.Client
+	// sleep waits between rate-limit retries; tests replace it.
+	sleep func(context.Context, time.Duration) error
 }
 
 // NewResendClient builds a client. Empty apiKey/from → Configured() false.
@@ -121,18 +125,7 @@ func (c *ResendClient) Send(ctx context.Context, msg Message) (string, error) {
 		return "", fmt.Errorf("marshal resend body: %w", err)
 	}
 
-	endpoint := c.endpoint
-	if endpoint == "" {
-		endpoint = resendAPIURL
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(raw))
-	if err != nil {
-		return "", fmt.Errorf("%w: %v", ErrSendFailed, err)
-	}
-	req.Header.Set("Authorization", "Bearer "+c.apiKey)
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := c.httpClient.Do(req)
+	resp, respBody, err := c.post(ctx, raw)
 	if err != nil {
 		if msg.Quiet {
 			slog.Error("email: resend transport failed", "err", err)
@@ -141,8 +134,6 @@ func (c *ResendClient) Send(ctx context.Context, msg Message) (string, error) {
 		}
 		return "", &Failure{cause: err}
 	}
-	defer resp.Body.Close()
-	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
 
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		var parsed struct {
@@ -163,7 +154,8 @@ func (c *ResendClient) Send(ctx context.Context, msg Message) (string, error) {
 		return id, nil
 	}
 	if msg.Quiet {
-		slog.Error("email: resend rejected", "status", resp.StatusCode)
+		name, _ := parseResendBody(string(respBody))
+		slog.Error("email: resend rejected", "status", resp.StatusCode, "resend_error", name)
 	} else {
 		slog.Error("email: resend rejected",
 			"to", maskEmail(to),
@@ -172,6 +164,107 @@ func (c *ResendClient) Send(ctx context.Context, msg Message) (string, error) {
 		)
 	}
 	return "", &Failure{Status: resp.StatusCode, Body: string(respBody)}
+}
+
+// post sends one email, retrying while Resend says the request rate is too
+// high. The returned response body has already been read and closed.
+func (c *ResendClient) post(ctx context.Context, raw []byte) (*http.Response, []byte, error) {
+	endpoint := c.endpoint
+	if endpoint == "" {
+		endpoint = resendAPIURL
+	}
+	sleep := c.sleep
+	if sleep == nil {
+		sleep = sleepContext
+	}
+	for attempt := 1; ; attempt++ {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(raw))
+		if err != nil {
+			return nil, nil, err
+		}
+		req.Header.Set("Authorization", "Bearer "+c.apiKey)
+		req.Header.Set("Content-Type", "application/json")
+
+		resp, err := c.httpClient.Do(req)
+		if err != nil {
+			return nil, nil, err
+		}
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+		_ = resp.Body.Close()
+		logQuotaHeaders(resp.Header, time.Now())
+
+		wait, retry := rateLimitWait(resp, body, attempt)
+		if !retry {
+			return resp, body, nil
+		}
+		slog.Warn("email: resend rate limited, retrying", "attempt", attempt, "wait", wait.String())
+		if sleep(ctx, wait) != nil {
+			return resp, body, nil
+		}
+	}
+}
+
+const (
+	sendAttempts = 3
+	// maxRetryWait is the longest Retry-After worth holding a send for.
+	maxRetryWait = 10 * time.Second
+)
+
+// rateLimitWait says whether this response is worth sending again, and after how
+// long. Only a request-rate 429 is: a daily or monthly quota error (also 429)
+// will not clear for hours.
+func rateLimitWait(resp *http.Response, body []byte, attempt int) (time.Duration, bool) {
+	if resp.StatusCode != http.StatusTooManyRequests || attempt >= sendAttempts {
+		return 0, false
+	}
+	if name, _ := parseResendBody(string(body)); strings.Contains(strings.ToLower(name), "quota") {
+		return 0, false
+	}
+	wait := time.Duration(1<<(attempt-1)) * time.Second
+	if seconds, err := strconv.Atoi(strings.TrimSpace(resp.Header.Get("Retry-After"))); err == nil {
+		wait = max(wait, time.Duration(seconds)*time.Second)
+	}
+	return wait, wait <= maxRetryWait
+}
+
+func sleepContext(ctx context.Context, d time.Duration) error {
+	if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) <= d {
+		return context.DeadlineExceeded
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
+const quotaLogEvery = time.Hour
+
+// quotaLoggedAt is shared by every client in the process.
+var (
+	quotaLogMu    sync.Mutex
+	quotaLoggedAt time.Time
+)
+
+// logQuotaHeaders records, at most hourly, how much quota Resend says is used.
+// Resend sends x-resend-daily-quota only to Free plan accounts, so its presence
+// tells the plan apart.
+func logQuotaHeaders(h http.Header, now time.Time) {
+	quotaLogMu.Lock()
+	defer quotaLogMu.Unlock()
+	if now.Sub(quotaLoggedAt) < quotaLogEvery {
+		return
+	}
+	quotaLoggedAt = now
+	daily := h.Get("x-resend-daily-quota")
+	slog.Info("email: resend quota headers",
+		"daily_present", daily != "",
+		"daily_used", daily,
+		"monthly_used", h.Get("x-resend-monthly-quota"),
+	)
 }
 
 func maskEmail(addr string) string {
