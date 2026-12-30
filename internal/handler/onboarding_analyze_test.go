@@ -39,6 +39,14 @@ func jpegBytes(n int) []byte {
 }
 
 func postAnalyze(t *testing.T, app *fiber.App, images []analyzeImage) (int, string) {
+	status, code, success := postAnalyzeRaw(t, app, images)
+	if success {
+		t.Fatalf("expected an error envelope, got success")
+	}
+	return status, code
+}
+
+func postAnalyzeRaw(t *testing.T, app *fiber.App, images []analyzeImage) (status int, code string, success bool) {
 	t.Helper()
 
 	var body bytes.Buffer
@@ -86,10 +94,7 @@ func postAnalyze(t *testing.T, app *fiber.App, images []analyzeImage) (int, stri
 	if err := json.Unmarshal(raw, &envelope); err != nil {
 		t.Fatalf("decode envelope from %q: %v", string(raw), err)
 	}
-	if envelope.Success {
-		t.Fatalf("expected an error envelope, got success: %s", string(raw))
-	}
-	return res.StatusCode, envelope.Error.Code
+	return res.StatusCode, envelope.Error.Code, envelope.Success
 }
 
 func TestAnalyzeSkinRejectsBadUploads(t *testing.T) {
@@ -130,8 +135,8 @@ func TestAnalyzeSkinRejectsBadUploads(t *testing.T) {
 			wantCode:   "file_too_large",
 		},
 		{
-			name:       "a single photo is too few",
-			images:     []analyzeImage{{filename: "front.jpg", size: 2048}},
+			name:       "zero photos is too few",
+			images:     nil,
 			wantStatus: fiber.StatusBadRequest,
 			wantCode:   "too_few_images",
 		},
@@ -179,4 +184,18 @@ func TestAnalyzeSkinDoesNotLeakPipelineErrors(t *testing.T) {
 		t.Fatalf("error.code = %q, want a code the frontend maps", code)
 	}
 	fmt.Printf("pipeline failure surfaced as %d / %s\n", status, code)
+}
+
+func TestAnalyzeSkinAcceptsOnePhoto(t *testing.T) {
+	app := newAnalyzeTestApp()
+	status, code, success := postAnalyzeRaw(t, app, []analyzeImage{{filename: "front.jpg", size: 2048}})
+	if code == "too_few_images" {
+		t.Fatalf("one photo must pass upload validation, got %d / %s", status, code)
+	}
+	if success {
+		t.Fatalf("expected pipeline to run without API key configured")
+	}
+	if status == fiber.StatusBadRequest && code == "too_few_images" {
+		t.Fatal("unexpected too_few_images")
+	}
 }

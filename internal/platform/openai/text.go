@@ -15,6 +15,11 @@ import (
 
 var chatCompletionsURL = "https://api.openai.com/v1/chat/completions"
 
+// ChatCompletionsURL is the OpenAI chat completions endpoint (overridable in tests).
+func ChatCompletionsURL() string {
+	return chatCompletionsURL
+}
+
 // SetChatCompletionsURLForTest overrides the OpenAI chat endpoint. Returns a restore func.
 func SetChatCompletionsURLForTest(url string) func() {
 	prev := chatCompletionsURL
