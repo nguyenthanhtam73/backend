@@ -355,6 +355,55 @@ func TestAlignOnboardingMorphology_PoorPhotoAsksInstead(t *testing.T) {
 	}
 }
 
+func TestAlignOnboardingMorphology_PoorPhotoWithBumpsAsksRetakeOnly(t *testing.T) {
+	t.Parallel()
+	out := &dto.OnboardingSkinAnalyzeResponse{
+		DetailedObservations: "Má có nhiều nốt nhỏ màu da, chưa rõ nổi hay phẳng.",
+		PrimaryRegions:       []string{"cheeks"},
+	}
+	out.PhotoQuality.Sufficient = false
+	alignOnboardingMorphology(out, "vi")
+	if !out.NeedsMoreInfo || len(out.ClarifyQuestions) != 1 {
+		t.Fatalf("poor photo must give exactly one retake line, got %v", out.ClarifyQuestions)
+	}
+	q := strings.ToLower(out.ClarifyQuestions[0])
+	if !strings.Contains(q, "chính diện") || strings.Contains(q, "nốt") || strings.Contains(q, "sờ") {
+		t.Fatalf("poor photo with bumps must ask a front retake, not touch: %q", out.ClarifyQuestions[0])
+	}
+}
+
+func TestAlignOnboardingMorphology_CapsClarifyAtOne(t *testing.T) {
+	t.Parallel()
+	for _, obs := range []string{
+		"Má có nhiều nốt nhỏ màu da, chưa rõ nổi hay phẳng.",
+		"Má mày đang có nhiều nốt nhỏ màu da nổi cao, tròn và mịn.",
+	} {
+		out := &dto.OnboardingSkinAnalyzeResponse{DetailedObservations: obs, PrimaryRegions: []string{"cheeks"}}
+		out.PhotoQuality.Sufficient = true
+		alignOnboardingMorphology(out, "vi")
+		if len(out.ClarifyQuestions) > 1 {
+			t.Fatalf("onboarding clarify must be capped at one, got %v for %q", out.ClarifyQuestions, obs)
+		}
+	}
+}
+
+func TestOnboardingDisclaimerSingularPhotoEN_WholeWordOnly(t *testing.T) {
+	t.Parallel()
+	cases := map[string]string{
+		"A friendly read from photos, not a diagnosis.": "A friendly read from the photo, not a diagnosis.",
+		"From photos only.":                             "From the photo only.",
+		"Based on the uploaded photos.":                 "Based on the uploaded photo.",
+		"Read FROM PHOTOS today.":                       "Read FROM the photo today.",
+		"Tips from photoshoots are not used.":           "Tips from photoshoots are not used.",
+		"Inspired from photoshoot lighting.":            "Inspired from photoshoot lighting.",
+	}
+	for in, want := range cases {
+		if got := onboardingDisclaimerSingularPhotoEN(in); got != want {
+			t.Fatalf("%q -> %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestSanitizeCheckInVisionJSON_FixesCheekSkinTag(t *testing.T) {
 	t.Parallel()
 	raw := `{"photo_assessment":{"lighting":"ok","angle_clarity":"ok","limitations":""},` +

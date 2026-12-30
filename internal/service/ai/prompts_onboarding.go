@@ -2,6 +2,7 @@ package ai
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -257,14 +258,15 @@ func normalizeOnboardingDisclaimer(s string, locale string, imageCount int) stri
 	return s
 }
 
+var onboardingDisclaimerPluralPhotoEN = regexp.MustCompile(`(?i)\b(from|uploaded)( the)? photos\b`)
+
 func onboardingDisclaimerSingularPhotoEN(s string) string {
-	for _, pair := range [][2]string{
-		{"from photos", "from the photo"},
-		{"From photos", "From the photo"},
-		{"the uploaded photos", "the uploaded photo"},
-		{"uploaded photos", "uploaded photo"},
-	} {
-		s = strings.ReplaceAll(s, pair[0], pair[1])
-	}
-	return s
+	return onboardingDisclaimerPluralPhotoEN.ReplaceAllStringFunc(s, func(m string) string {
+		sub := onboardingDisclaimerPluralPhotoEN.FindStringSubmatch(m)
+		lead := sub[1]
+		if strings.EqualFold(lead, "uploaded") {
+			return lead + " photo"
+		}
+		return lead + " the photo"
+	})
 }
