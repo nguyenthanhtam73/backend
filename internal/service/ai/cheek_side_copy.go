@@ -125,13 +125,25 @@ func rewritePhotoEdgeCheekCueVI(s string, swap bool) string {
 }
 
 func rewritePhotoEdgeCheekCueEN(s string, swap bool) string {
+	out := s
+	whole := regexp.MustCompile(`(?i)cheek on the (left|right) side of the (image|photo)`)
+	out = whole.ReplaceAllStringFunc(out, func(match string) string {
+		sub := whole.FindStringSubmatch(match)
+		if len(sub) < 2 {
+			return match
+		}
+		side := "left"
+		if strings.EqualFold(sub[1], "right") {
+			side = "right"
+		}
+		return userCheekFromImageSide(side, swap, true)
+	})
 	phrases := []photoEdgePhrase{
 		{"left side of the image", "left"},
 		{"right side of the image", "right"},
 		{"left side of the photo", "left"},
 		{"right side of the photo", "right"},
 	}
-	out := s
 	for _, ep := range phrases {
 		repl := userCheekFromImageSide(ep.imageSide, swap, true)
 		out = replaceBoundedPhrase(out, ep.phrase, repl)
@@ -197,37 +209,104 @@ func userCheekPhrase(userZone string, en bool) string {
 	}
 }
 
-// SoftenStoredCheckInCopy removes left/right cheek wording when cheek_side_known is false.
-func SoftenStoredCheckInCopy(labels map[string]any, locale string) {
+// ApplyCheekSideCopyAtSave polishes every user-visible check-in text field.
+func ApplyCheekSideCopyAtSave(labels map[string]any, parsed *CoachStructuredOutput, photoCtx json.RawMessage, locale string) {
 	if labels == nil {
 		return
 	}
-	en := strings.EqualFold(strings.TrimSpace(locale), "en")
-	unknown := json.RawMessage(nil)
-	if known, ok := labels["cheek_side_known"].(bool); ok && known {
-		return
+	known := CheekSideKnown(dto.DecodePhotoContext(photoCtx))
+	if k, ok := labels["cheek_side_known"].(bool); ok {
+		known = k
 	}
-	for _, key := range []string{"situation_analysis", "concern_alignment", "photo_limited_note"} {
+	en := strings.EqualFold(strings.TrimSpace(locale), "en")
+	polish := func(s string) string {
+		return polishCheekUserCopy(s, photoCtx, known, en)
+	}
+	for _, key := range []string{"situation_analysis", "concern_alignment", "photo_limited_note", "summary_notes"} {
 		if v, ok := labels[key].(string); ok {
-			labels[key] = polishCheekUserCopy(v, unknown, false, en)
+			labels[key] = polish(v)
 		}
 	}
 	if raw, ok := labels["clarify_questions"].([]string); ok {
 		for i := range raw {
-			raw[i] = polishCheekUserCopy(raw[i], unknown, false, en)
+			raw[i] = polish(raw[i])
 		}
 	}
+	for _, key := range []string{"strengths", "routine_hints", "avoid_or_patch"} {
+		if raw, ok := labels[key].([]string); ok {
+			for i := range raw {
+				raw[i] = polish(raw[i])
+			}
+		}
+	}
+	polishCareSuggestionsInLabels(labels, polish)
 	if notes, ok := labels["zone_notes"].([]dto.CoachZoneNote); ok {
-		polishUnknownCheekZoneNotesDTO(notes, en)
+		if known {
+			for i := range notes {
+				notes[i].Note = polish(notes[i].Note)
+			}
+		} else {
+			polishUnknownCheekZoneNotesDTO(notes, en)
+		}
 		labels["zone_notes"] = notes
 	}
 	if sn, ok := labels["skin_score_notes"].(*dto.SkinCoachScoreNotes); ok && sn != nil {
-		sn.Overall = polishCheekUserCopy(sn.Overall, unknown, false, en)
-		sn.Hydration = polishCheekUserCopy(sn.Hydration, unknown, false, en)
-		sn.Clarity = polishCheekUserCopy(sn.Clarity, unknown, false, en)
-		sn.Barrier = polishCheekUserCopy(sn.Barrier, unknown, false, en)
+		sn.Overall = polish(sn.Overall)
+		sn.Hydration = polish(sn.Hydration)
+		sn.Clarity = polish(sn.Clarity)
+		sn.Barrier = polish(sn.Barrier)
 		labels["skin_score_notes"] = sn
 	}
+	if parsed == nil {
+		return
+	}
+	parsed.SituationAnalysis = polish(parsed.SituationAnalysis)
+	parsed.ConcernAlignment = polish(parsed.ConcernAlignment)
+	parsed.SummaryNotes = polish(parsed.SummaryNotes)
+	for i := range parsed.Strengths {
+		parsed.Strengths[i] = polish(parsed.Strengths[i])
+	}
+	for i := range parsed.RoutineHints {
+		parsed.RoutineHints[i] = polish(parsed.RoutineHints[i])
+	}
+	for i := range parsed.AvoidOrPatch {
+		parsed.AvoidOrPatch[i] = polish(parsed.AvoidOrPatch[i])
+	}
+	for i := range parsed.Improvements {
+		parsed.Improvements[i].Tip = polish(parsed.Improvements[i].Tip)
+		parsed.Improvements[i].Why = polish(parsed.Improvements[i].Why)
+	}
+	for i := range parsed.CareSuggestions {
+		parsed.CareSuggestions[i].Step = polish(parsed.CareSuggestions[i].Step)
+		parsed.CareSuggestions[i].Why = polish(parsed.CareSuggestions[i].Why)
+		parsed.CareSuggestions[i].SafetyNote = polish(parsed.CareSuggestions[i].SafetyNote)
+	}
+}
+
+func polishCareSuggestionsInLabels(labels map[string]any, polish func(string) string) {
+	raw, ok := labels["care_suggestions"]
+	if !ok || raw == nil {
+		return
+	}
+	b, err := json.Marshal(raw)
+	if err != nil {
+		return
+	}
+	var items []CoachCareSuggestion
+	if json.Unmarshal(b, &items) != nil {
+		return
+	}
+	for i := range items {
+		items[i].Step = polish(items[i].Step)
+		items[i].Why = polish(items[i].Why)
+		items[i].SafetyNote = polish(items[i].SafetyNote)
+	}
+	labels["care_suggestions"] = items
+}
+
+// SoftenStoredCheckInCopy is deprecated; use ApplyCheekSideCopyAtSave.
+func SoftenStoredCheckInCopy(labels map[string]any, locale string) {
+	ApplyCheekSideCopyAtSave(labels, nil, nil, locale)
 }
 
 // containsCheekSideWording reports trái/phải cheek or photo-edge cheek words.
