@@ -167,6 +167,11 @@ func runSkinCheckCoachAfterVision(
 	if applyCoachVoiceGuard(parsed, clientKind, webQAForCheck(check, facts, visionStatus, visionRaw, parsed)) {
 		slog.Warn("skin-check: voice guard rewrote coach text", "check_id", check.ID, "prompt_family", promptFamilyForCoachLog(clientKind))
 	}
+	photoCtx := json.RawMessage(nil)
+	if check != nil {
+		photoCtx = check.PhotoContext
+	}
+	FilterCoachOutputForCheekSide(parsed, photoCtx, CheckLocale(check))
 	if ApplyCheckInAdviceGuard(parsed, facts, clientKind) {
 		slog.Info("skin-check: advice guard rewrote coach text",
 			"check_id", check.ID,
@@ -213,10 +218,15 @@ func buildSkinCheckCoachUserMessage(
 	if check != nil {
 		photoCtx = check.PhotoContext
 	}
+	doc := dto.DecodePhotoContext(photoCtx)
 	switch visionStatus {
 	case "ok":
 		userMsg.WriteString("The following VISION_SUMMARY_JSON was produced by a separate vision-only pass over the user's check-in photos. It is NOT a diagnosis — only soft visual cues.\n")
-		userMsg.WriteString("zone_observations zone keys are already mapped to the user's own left/right cheeks (not photo edges).\n\n")
+		if CheekSideKnown(doc) {
+			userMsg.WriteString("zone_observations zone keys are already mapped to the user's own left/right cheeks (not photo edges). Use «má trái/phải» in user-facing text to match those keys.\n\n")
+		} else {
+			userMsg.WriteString("CHEEK_SIDE: unknown for this check-in (no explicit mirrored flag, not rear camera, not close-up-only). Do not write má trái, má phải, left cheek, or right cheek in any user-facing field. For cheek areas use «vùng má» or «má» only.\n\n")
+		}
 		userMsg.WriteString("VISION_SUMMARY_JSON:\n")
 		userMsg.WriteString(VisionJSONForCoach(visionRaw, photoCtx))
 	default:
