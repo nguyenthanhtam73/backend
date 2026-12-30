@@ -157,8 +157,36 @@ func TestRewritePhotoEdgeCheekCue_Table(t *testing.T) {
 			want: "Hai bên má đều ổn.",
 		},
 		{
-			name: "EN known no Vietnamese", in: "Redness on the left side of the photo.", ctx: swapCtx(), known: true, en: true,
-			want: "Redness on the right cheek.",
+			name: "EN known bare photo side unchanged", in: "Redness on the left side of the photo.", ctx: swapCtx(), known: true, en: true,
+			want: "Redness on the left side of the photo.",
+		},
+		{
+			name: "VI unknown bare photo side unchanged", in: "Ảnh hơi tối ở bên trái ảnh.", known: false,
+			want: "Ảnh hơi tối ở bên trái ảnh.",
+		},
+		{
+			name: "VI known bare photo side unchanged", in: "Bên phải ảnh bị lóa sáng.", ctx: swapCtx(), known: true,
+			want: "Bên phải ảnh bị lóa sáng.",
+		},
+		{
+			name: "VI hyphen both cheeks", in: "Má trái-phải đều khô.", known: false,
+			want: "Hai bên má đều khô.",
+		},
+		{
+			name: "VI en dash both cheeks", in: "Má phải–trái hơi khô.", known: false,
+			want: "Hai bên má hơi khô.",
+		},
+		{
+			name: "EN left-hand cheek single", in: "The left-hand cheek is red.", known: false, en: true,
+			want: "Cheek area is red.",
+		},
+		{
+			name: "VI má trái ảnh unknown", in: "Má trái ảnh hơi đỏ.", known: false,
+			want: "Vùng má hơi đỏ.",
+		},
+		{
+			name: "VI má trái ảnh known swap", in: "Má trái ảnh hơi đỏ.", ctx: swapCtx(), known: true,
+			want: "Má phải hơi đỏ.",
 		},
 		{
 			name: "EN unknown single cheek", in: "Small spot on the left cheek.", known: false, en: true,
@@ -178,7 +206,7 @@ func TestRewritePhotoEdgeCheekCue_Table(t *testing.T) {
 		},
 		{
 			name: "EN the left and the right cheek", in: "the left and the right cheek look dry", known: false, en: true,
-			want: "both cheeks look dry",
+			want: "Both cheeks look dry",
 		},
 		{
 			name: "EN both cheeks joined phrase", in: "Both left cheek and right cheek look dry.", known: false, en: true,

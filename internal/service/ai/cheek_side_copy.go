@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"regexp"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/dadiary/backend/internal/dto"
 	"golang.org/x/text/unicode/norm"
@@ -62,7 +64,9 @@ func polishCheekUserCopy(s string, photoCtx json.RawMessage, known, en bool) str
 	if !known {
 		return softenUnknownCheekSides(s, en)
 	}
-	return rewritePhotoEdgeCheekCue(s, photoCtx, en)
+	before := s
+	out := rewritePhotoEdgeCheekCue(s, photoCtx, en)
+	return capitalizeCheekPolishSentences(before, out)
 }
 
 // userFacingZoneNote builds fallback / cue text from a vision cue and stored user zone.
@@ -103,6 +107,46 @@ func rewritePhotoEdgeCheekCue(s string, photoCtx json.RawMessage, _ bool) string
 	return strings.TrimSpace(out)
 }
 
+// capitalizeCheekPolishSentences uppercases the first letter of the text and of each
+// sentence whose content changed during cheek-side polish (. ! ? ; newline boundaries).
+func capitalizeCheekPolishSentences(before, after string) string {
+	if before == after {
+		return after
+	}
+	out := capitalizeFirstLetterInRange(after, 0, len(after))
+	beforeSents := polishSentenceRanges(before)
+	afterSents := polishSentenceRanges(out)
+	for i := range afterSents {
+		a0, a1 := afterSents[i][0], afterSents[i][1]
+		afterSent := strings.TrimSpace(out[a0:a1])
+		beforeSent := ""
+		if i < len(beforeSents) {
+			beforeSent = strings.TrimSpace(before[beforeSents[i][0]:beforeSents[i][1]])
+		}
+		if afterSent != beforeSent {
+			out = capitalizeFirstLetterInRange(out, a0, a1)
+		}
+	}
+	return out
+}
+
+func capitalizeFirstLetterInRange(s string, start, end int) string {
+	if start < 0 || end > len(s) || start >= end {
+		return s
+	}
+	for i := start; i < end; {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if unicode.IsLetter(r) {
+			return s[:i] + string(unicode.ToUpper(r)) + s[i+size:]
+		}
+		if !unicode.IsSpace(r) && !isOpeningQuoteOrBracket(r) {
+			return s
+		}
+		i += size
+	}
+	return s
+}
+
 type photoEdgePhrase struct {
 	phrase    string
 	imageSide string // "left" or "right" on the photo
@@ -112,8 +156,8 @@ func rewritePhotoEdgeCheekCueVI(s string, swap bool) string {
 	phrases := []photoEdgePhrase{
 		{"má bên trái ảnh", "left"},
 		{"má bên phải ảnh", "right"},
-		{"bên trái ảnh", "left"},
-		{"bên phải ảnh", "right"},
+		{"má trái ảnh", "left"},
+		{"má phải ảnh", "right"},
 	}
 	out := s
 	for _, ep := range phrases {
@@ -137,16 +181,6 @@ func rewritePhotoEdgeCheekCueEN(s string, swap bool) string {
 		}
 		return userCheekFromImageSide(side, swap, true)
 	})
-	phrases := []photoEdgePhrase{
-		{"left side of the image", "left"},
-		{"right side of the image", "right"},
-		{"left side of the photo", "left"},
-		{"right side of the photo", "right"},
-	}
-	for _, ep := range phrases {
-		repl := userCheekFromImageSide(ep.imageSide, swap, true)
-		out = replaceBoundedPhrase(out, ep.phrase, repl)
-	}
 	return strings.TrimSpace(out)
 }
 
