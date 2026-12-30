@@ -112,6 +112,9 @@ func main() {
 	startPendingOrderExpiryJob(ctx, cfg, db)
 	startTrafficSummaryJob(ctx, db)
 	startRetentionSummaryJob(ctx, cfg, db)
+	if db != nil {
+		scheduler.StartHandoffSweep(ctx, repository.NewAuthHandoffRepository(db))
+	}
 
 	go func() {
 		addr := fmt.Sprintf(":%d", cfg.HTTP.Port)
