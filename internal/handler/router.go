@@ -237,6 +237,14 @@ func Router(app *fiber.App, cfg *config.Config, db *gorm.DB, tok *token.Service,
 		// pegging the DB on every AI call.
 		memCache := ai.NewMemoryCache()
 		userRepo := repository.NewUserRepository(db)
+
+		// One-time handoff of a signed-in session to another browser.
+		if authSvc != nil && cfg.JWT.Secret != "" {
+			handoffs := authuc.NewHandoffs(authSvc, repository.NewAuthHandoffRepository(db), cfg.CanSkinReviewEmail, cfg.JWT.Secret)
+			handoffs.AttachCounter(trafficSvc)
+			NewAuthHandoffHandler(authH, handoffs).Register(api, jwt, jwtOptional)
+		}
+
 		userUsageRepo := repository.NewUserUsageRepository(db)
 		premiumSvc := premiumuc.NewService(userRepo, userUsageRepo)
 		if onboardingAnalyzeH != nil {
