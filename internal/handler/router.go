@@ -45,6 +45,7 @@ import (
 	pushclickuc "github.com/dadiary/backend/internal/usecase/pushclick"
 	reminderprefsuc "github.com/dadiary/backend/internal/usecase/reminderprefs"
 	resendhookuc "github.com/dadiary/backend/internal/usecase/resendhook"
+	retentionuc "github.com/dadiary/backend/internal/usecase/retention"
 	"github.com/dadiary/backend/internal/usecase/roomcare"
 	"github.com/dadiary/backend/internal/usecase/roomquest"
 	"github.com/dadiary/backend/internal/usecase/roomtree"
@@ -536,6 +537,10 @@ func Router(app *fiber.App, cfg *config.Config, db *gorm.DB, tok *token.Service,
 		api.Get("/admin/funnel-stats", jwt, admin, adminFunnelH.Get)
 		// Visits, signups and tool uses by traffic source. Counts only.
 		api.Get("/admin/traffic-stats", jwt, admin, NewAdminTrafficHandler(trafficSvc).Get)
+		// Day 1/7/14/30 retention. Aggregates only.
+		api.Get("/admin/retention-stats", jwt, admin, NewAdminRetentionHandler(
+			retentionuc.NewService(repository.NewRetentionRepository(db), cfg),
+		).Get)
 		// Daily signup counts from users.utm_source / fbclid / ttclid.
 		// Same admin gate as funnel-stats. Response is counts only.
 		adminStatsH := NewAdminStatsHandler(adminstatsuc.NewService(userRepo))

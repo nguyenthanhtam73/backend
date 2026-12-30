@@ -54,7 +54,7 @@ func summarize(agg repository.TrafficAggregates) dto.AdminTrafficStats {
 	// Every group is listed, zeros included, in a fixed order.
 	groups := []string{
 		rules.SourceGoogle, rules.SourceOtherSearch, rules.SourceSocial,
-		rules.SourceDirect, rules.SourceOther, rules.SourceUnknown,
+		rules.SourceDirect, rules.SourceOther, rules.SourceUnknown, rules.SourceAndroid,
 	}
 	out.BySource = make([]dto.AdminTrafficSource, len(groups))
 	bySource := make(map[string]*dto.AdminTrafficSource, len(groups))

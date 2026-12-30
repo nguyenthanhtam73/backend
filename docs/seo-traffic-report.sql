@@ -1,7 +1,8 @@
 -- SEO traffic per Vietnam day, traffic source and landing page: last 30 days.
 -- Read only. Change 29 (both places) for a different window.
 -- source_group "unknown" is an account without first-touch data (older clients,
--- the Android app, or signups before this was released).
+-- or signups before this was released). "android" is the same, except that
+-- registration came from the Android app.
 -- @example.com test accounts are left out of signups.
 WITH period AS (
     SELECT (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date - 29 AS first_day
@@ -21,7 +22,10 @@ events AS (
 ),
 signups AS (
     SELECT (u.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS day,
-           COALESCE(a.source_group, 'unknown') AS source_group,
+           COALESCE(a.source_group,
+               CASE WHEN (SELECT s.client_kind FROM refresh_sessions s WHERE s.user_id = u.id
+                          ORDER BY s.created_at, s.id LIMIT 1) = 'android'
+                    THEN 'android' ELSE 'unknown' END) AS source_group,
            COALESCE(a.landing_path, '') AS landing_path,
            COUNT(*) AS signups
     FROM users u
