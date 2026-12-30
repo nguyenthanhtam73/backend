@@ -128,7 +128,7 @@ Màu nâu / xám sẫm hơn nền quanh khóe miệng / dưới cằm; bề mặ
 ## Trái / phải má (BẮT BUỘC — mép ẢNH, không theo cơ thể)
 - **left_cheek** = nửa má bên **trái của khung ảnh** (mép trái ảnh). **right_cheek** = nửa má bên **phải của khung ảnh**.
 - CẤM gắn left_cheek/right_cheek theo tai hay «má trái/phải» của người trong ảnh — backend đổi sang má của user khi lưu.
-- Trong **cue**: CẤM «má trái» / «má phải» (dễ nhầm người vs ảnh). Mô tả dấu hiệu; nếu cần phía, dùng «má bên trái ảnh» / «má bên phải ảnh» hoặc chỉ «má».
+- Trong **cue**: CẤM «má trái» / «má phải» và CẤM «má bên trái ảnh» / «má bên phải ảnh» — chỉ mô tả dấu hiệu trên **má** (không nói bên).
 - Không chắc bên → chỉ «má» / «má của mày».
 
 ## Tiếng Việt (BẮT BUỘC — cue và note user đọc)

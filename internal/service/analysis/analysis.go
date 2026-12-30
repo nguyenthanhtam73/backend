@@ -366,7 +366,11 @@ func (s *Service) Process(ctx context.Context, skinCheckID uuid.UUID, deviceType
 	}
 	ev := ai.ClassifyCheckInPhotoEvidence(visionStatus, visionRaw)
 	ai.ApplyPhotoEvidenceToScores(labels, ev)
-	ai.ApplyCheckInDetail(labels, parsed, visionRaw, o.PhotoContext, ev, o.ClientKind, ai.CheckLocale(o))
+	locale := ai.CheckLocale(o)
+	ai.ApplyCheckInDetail(labels, parsed, visionRaw, o.PhotoContext, ev, o.ClientKind, locale)
+	if known, ok := labels["cheek_side_known"].(bool); ok && !known {
+		ai.SoftenStoredCheckInCopy(labels, locale)
+	}
 	// Zone keys are the user's own left/right cheeks (vision + coach convention).
 	labels["cheek_coords"] = "user"
 	if n, ok := labels["photo_limited_note"].(string); ok {

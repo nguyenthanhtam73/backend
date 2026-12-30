@@ -53,7 +53,7 @@ func NormalizeCheckInDetail(zoneRaw, scoreRaw json.RawMessage, visionRaw string,
 	if evidenceKind == PhotoEvidenceSkip {
 		notes = nil
 	} else if len(notes) == 0 && evidenceKind == PhotoEvidenceOK {
-		notes = filterZoneNotes(fallbackZoneNotes(zones, locale), allowed, locale)
+		notes = filterZoneNotes(fallbackZoneNotes(zones, photoCtx, locale), allowed, locale)
 	}
 	return notes, filterScoreNotes(decodeScoreNotes(scoreRaw))
 }
@@ -111,6 +111,7 @@ func ApplyCheckInDetail(labels map[string]any, parsed *CoachStructuredOutput, vi
 	if zones := cheekZonesForSave(visionRaw, photoCtx, clientKind); len(zones) > 0 {
 		labels["vision_zone_observations"] = zones
 	}
+	labels["cheek_side_known"] = CheekSideKnown(dto.DecodePhotoContext(photoCtx))
 }
 
 // cheekZonesForSave maps vision's image-edge cheek keys onto the user's face
@@ -249,28 +250,19 @@ func keepScoreSentence(s string) string {
 	return rewriteBarrierWording(s)
 }
 
-func fallbackZoneNotes(zones []visionZone, locale string) []dto.CoachZoneNote {
+func fallbackZoneNotes(zones []visionZone, photoCtx json.RawMessage, locale string) []dto.CoachZoneNote {
 	if len(zones) == 0 {
 		return nil
 	}
-	en := strings.EqualFold(strings.TrimSpace(locale), "en")
 	out := make([]dto.CoachZoneNote, 0, len(zones))
 	for _, z := range zones {
 		cue := strings.TrimSpace(z.Cue)
 		if cue == "" {
 			continue
 		}
-		note := cue
-		if !en {
-			note = ToVietnameseSkinWords(note)
-			if leftoverEnglish(note) {
-				continue
-			}
-			note = normalizeZoneLooksLike(note)
-		} else if !noteSaysLooksLike(note) {
-			note = ensureSentencePeriod("Looks like " + cue)
-		} else {
-			note = ensureSentencePeriod(note)
+		note := userFacingZoneNote(cue, z.Zone, photoCtx, locale)
+		if note == "" {
+			continue
 		}
 		out = append(out, dto.CoachZoneNote{Zone: z.Zone, Note: note, Severity: z.Severity})
 	}
