@@ -228,6 +228,30 @@ func TestRewritePhotoEdgeCheekCue_Table(t *testing.T) {
 			name: "VI hai má plus single side", in: "Hai má đều ổn, má trái hơi khô.", known: false,
 			want: "Hai má đều ổn, một bên má hơi khô.",
 		},
+		{
+			name: "pH unchanged unknown", in: "pH da hơi thấp.", known: false,
+			want: "pH da hơi thấp.",
+		},
+		{
+			name: "iPhone then cheek rewrite", in: "Dùng iPhone chụp. Má trái hơi đỏ.", known: false,
+			want: "Dùng iPhone chụp. Vùng má hơi đỏ.",
+		},
+		{
+			name: "Vd abbrev no mid cap", in: "Vd. má trái đỏ", known: false,
+			want: "Vd. vùng má đỏ",
+		},
+		{
+			name: "bare trái phải unchanged", in: "Chia đôi trái/phải.", known: false,
+			want: "Chia đôi trái/phải.",
+		},
+		{
+			name: "vùng má drop photo edge", in: "Vùng má bên trái ảnh đỏ.", known: false,
+			want: "Vùng má đỏ.",
+		},
+		{
+			name: "EN cheeks paren side", in: "Cheeks (left/right) look dry.", known: false, en: true,
+			want: "Cheeks look dry.",
+		},
 	}
 	for _, tc := range rows {
 		tc := tc
@@ -263,19 +287,19 @@ func TestApplyCheekSideCopyAtSave_AllFields(t *testing.T) {
 	labels := map[string]any{
 		"cheek_side_known":     false,
 		"situation_analysis":   "Má trái đỏ, left cheek too.",
-		"concern_alignment":      "Khớp má phải / right cheek.",
-		"photo_limited_note":     "Má trái mờ, trái/phải khó so.",
-		"summary_notes":          "Má phải ổn; the left cheek is fine.",
+		"concern_alignment":    "Khớp má phải / right cheek.",
+		"photo_limited_note":   "Má trái mờ, trái/phải khó so.",
+		"summary_notes":        "Má phải ổn; the left cheek is fine.",
 		"strengths":            []string{"Má trái sạch, right cheek calm."},
 		"routine_hints":        []string{"Sáng: chăm má phải và left cheek."},
 		"avoid_or_patch":       []string{"Đừng chạm má trái, left side of the image unclear."},
 		"clarify_questions":    []string{"Má phải có đau không? Any right cheek pain?"},
 		"care_suggestions":     []CoachCareSuggestion{{Step: "Dưỡng má trái", Why: "Má phải khô, left cheek dry"}},
-		"improvements":           []dto.CoachImprovementItem{{Tip: "Chăm má trái", Why: "Má phải đỏ, right cheek red"}},
-		"product_guidance":       []dto.ProductGuidanceItem{{Why: "Má trái khô, left cheek needs moisture"}},
-		"visible_observations":   []string{"Má phải hơi đỏ, right cheek slight flush"},
-		"zone_notes":             []dto.CoachZoneNote{{Zone: "left_cheek", Note: "Má trái nhẹ."}, {Zone: "right_cheek", Note: "Má phải ổn."}},
-		"skin_score_notes":       &dto.SkinCoachScoreNotes{Overall: "Má phải ổn, left cheek ok."},
+		"improvements":         []dto.CoachImprovementItem{{Tip: "Chăm má trái", Why: "Má phải đỏ, right cheek red"}},
+		"product_guidance":     []dto.ProductGuidanceItem{{Why: "Má trái khô, left cheek needs moisture"}},
+		"visible_observations": []string{"Má phải hơi đỏ, right cheek slight flush"},
+		"zone_notes":           []dto.CoachZoneNote{{Zone: "left_cheek", Note: "Má trái nhẹ."}, {Zone: "right_cheek", Note: "Má phải ổn."}},
+		"skin_score_notes":     &dto.SkinCoachScoreNotes{Overall: "Má phải ổn, left cheek ok."},
 	}
 	parsed := &CoachStructuredOutput{
 		SummaryNotes: "Má trái và má phải đều khô; both cheeks dry.",
@@ -284,13 +308,13 @@ func TestApplyCheekSideCopyAtSave_AllFields(t *testing.T) {
 			Tip string `json:"tip"`
 			Why string `json:"why"`
 		}{{Tip: "Dưỡng má phải", Why: "Má trái đỏ, right cheek inflamed"}},
-		RoutineHints:        []string{"Tối: má phải, right cheek"},
-		AvoidOrPatch:        []string{"má trái, left cheek"},
-		CareSuggestions:       []CoachCareSuggestion{{Step: "Má phải", Why: "má trái, left cheek"}},
-		SafetyReminders:       []string{"Má trái đỏ, left cheek irritated"},
-		MedicalDisclaimer:     "Not about má phải or right cheek diagnosis.",
-		ProductGuidance:       []dto.ProductGuidanceItem{{Why: "For má trái and left cheek"}},
-		ProductSuggestions:    []dto.ProductSuggestion{{ProductName: "Serum", Reason: "má phải / right cheek"}},
+		RoutineHints:       []string{"Tối: má phải, right cheek"},
+		AvoidOrPatch:       []string{"má trái, left cheek"},
+		CareSuggestions:    []CoachCareSuggestion{{Step: "Má phải", Why: "má trái, left cheek"}},
+		SafetyReminders:    []string{"Má trái đỏ, left cheek irritated"},
+		MedicalDisclaimer:  "Not about má phải or right cheek diagnosis.",
+		ProductGuidance:    []dto.ProductGuidanceItem{{Why: "For má trái and left cheek"}},
+		ProductSuggestions: []dto.ProductSuggestion{{ProductName: "Serum", Reason: "má phải / right cheek"}},
 	}
 	ApplyCheekSideCopyAtSave(labels, parsed, nil, "vi")
 
@@ -355,7 +379,7 @@ func TestApplyCheekSideCopyAtSave_AllFields(t *testing.T) {
 func assertPolishedCheekCopyClean(t *testing.T, s string) {
 	t.Helper()
 	low := strings.ToLower(s)
-	for _, p := range []string{"má trái", "má phải", "trái/phải", "left cheek", "right cheek", "left/right", "right/left"} {
+	for _, p := range []string{"má trái", "má phải", "left cheek", "right cheek"} {
 		if strings.Contains(low, p) {
 			t.Fatalf("side wording %q in %q", p, s)
 		}
