@@ -11,14 +11,12 @@ import (
 )
 
 const (
-	oneCheekVI     = "một bên má"
-	otherCheekVI   = "bên còn lại"
-	bothCheeksVI   = "hai bên má"
-	sameCheekVI    = "bên má đó"
-	oneCheekEN     = "one cheek"
-	otherCheekEN   = "the other"
-	bothCheeksEN   = "both cheeks"
-	sameCheekEN = "that cheek"
+	oneCheekVI   = "một bên má"
+	otherCheekVI = "bên còn lại"
+	bothCheeksVI = "hai bên má"
+	oneCheekEN   = "one cheek"
+	otherCheekEN = "the other"
+	bothCheeksEN = "both cheeks"
 )
 
 type cheekSideKind int
@@ -41,11 +39,10 @@ type cheekReplaceOp struct {
 }
 
 type readingOrderState struct {
-	onlyOneSide bool
-	en          bool
-	firstSide   cheekSideKind
-	hasFirst    bool
-	hasOther    bool
+	onlyOneSide  bool
+	en           bool
+	firstSide    cheekSideKind
+	mentionCount int
 }
 
 func softenUnknownCheekSides(s string, en bool) string {
@@ -56,6 +53,7 @@ func softenUnknownCheekSides(s string, en bool) string {
 	var ops []cheekReplaceOp
 	if en {
 		ops = append(ops, findENBothPhraseOps(s)...)
+		ops = append(ops, findENCheekOnPhotoEdgeOps(s)...)
 	} else {
 		ops = append(ops, findVIBothPhraseOps(s)...)
 	}
@@ -83,11 +81,9 @@ func softenUnknownCheekSides(s string, en bool) string {
 			if consumed[i] {
 				continue
 			}
-			ops = append(ops, cheekReplaceOp{
-				start: m.start,
-				end:   m.end,
-				text:  st.nextReplacement(m.side),
-			})
+			repl := st.nextReplacement(m.side)
+			op := mentionReplaceOp(s, m, repl, st)
+			ops = append(ops, op)
 		}
 	}
 
@@ -102,6 +98,49 @@ func softenUnknownCheekSides(s string, en bool) string {
 		repl = cheekAreaEN
 	}
 	return capitalizeLeadingCheekArea(strings.TrimSpace(out), repl)
+}
+
+func mentionReplaceOp(s string, m cheekSideMention, repl string, st *readingOrderState) cheekReplaceOp {
+	start, end := m.start, m.end
+	if st.en {
+		if ns := absorbPrecedingThe(s, start); ns >= 0 {
+			start = ns
+			if st.mentionCount == 1 && strings.EqualFold(repl, oneCheekEN) {
+				repl = oneCheekEN
+			}
+		}
+	} else if st.onlyOneSide {
+		if ns := absorbPrecedingBên(s, start); ns >= 0 {
+			start = ns
+		}
+	}
+	return cheekReplaceOp{start: start, end: end, text: repl}
+}
+
+func absorbPrecedingThe(s string, mentionStart int) int {
+	if mentionStart <= 0 {
+		return -1
+	}
+	look := s[:mentionStart]
+	re := regexp.MustCompile(`(?i)(?:^|[.!?;\n]+\s+|,\s*)(the)\s+$`)
+	if loc := re.FindStringSubmatchIndex(look); loc != nil && len(loc) >= 4 {
+		return loc[2]
+	}
+	return -1
+}
+
+func absorbPrecedingBên(s string, mentionStart int) int {
+	if mentionStart <= 0 {
+		return -1
+	}
+	look := s[:mentionStart]
+	if loc := regexp.MustCompile(`(?i)ở\s+bên\s+$`).FindStringIndex(look); loc != nil {
+		return loc[0] + len("ở ")
+	}
+	if loc := regexp.MustCompile(`(?i)\bbên\s+$`).FindStringIndex(look); loc != nil {
+		return loc[0]
+	}
+	return -1
 }
 
 func sentenceRanges(s string) [][2]int {
@@ -151,6 +190,16 @@ func markMentionsConsumedByOps(mentions []cheekSideMention, consumed []bool, ops
 	}
 }
 
+func findENCheekOnPhotoEdgeOps(s string) []cheekReplaceOp {
+	re := regexp.MustCompile(`(?i)cheek on the (left|right) side of the (image|photo)`)
+	var ops []cheekReplaceOp
+	locs := re.FindAllStringIndex(s, -1)
+	for _, loc := range locs {
+		ops = append(ops, cheekReplaceOp{start: loc[0], end: loc[1], text: cheekAreaEN})
+	}
+	return mergeNonOverlappingOps(ops)
+}
+
 func findENBothPhraseOps(s string) []cheekReplaceOp {
 	patterns := []*regexp.Regexp{
 		regexp.MustCompile(`(?i)\bboth\s+left[\s-]cheek\s+and\s+right[\s-]cheek\b`),
@@ -164,20 +213,45 @@ func findENBothPhraseOps(s string) []cheekReplaceOp {
 }
 
 func findVIBothPhraseOps(s string) []cheekReplaceOp {
-	patterns := []*regexp.Regexp{
+	var ops []cheekReplaceOp
+	fixed := []*regexp.Regexp{
+		regexp.MustCompile(`(?i)cả\s+hai\s+má\s+trái\s+và\s+má\s+phải`),
+		regexp.MustCompile(`(?i)hai\s+má\s+trái\s+và\s+má\s+phải`),
 		regexp.MustCompile(`(?i)hai\s+má\s+trái\s+phải`),
-		regexp.MustCompile(`(?i)má\s+trái\s+và\s+phải`),
-		regexp.MustCompile(`(?i)má\s+phải\s+và\s+trái`),
-		regexp.MustCompile(`(?i)má\s+trái\s*/\s*phải`),
 	}
-	return bothPhraseOpsFromPatterns(s, patterns, bothCheeksVI)
+	for _, re := range fixed {
+		for _, loc := range re.FindAllStringIndex(s, -1) {
+			repl := bothCheeksVI
+			if strings.HasPrefix(strings.ToLower(s[loc[0]:loc[1]]), "cả") {
+				repl = "Cả hai bên má"
+			}
+			ops = append(ops, cheekReplaceOp{start: loc[0], end: loc[1], text: repl})
+		}
+	}
+	reShorthand := regexp.MustCompile(`(?i)má\s+trái\s+và\s+phải`)
+	for _, loc := range reShorthand.FindAllStringIndex(s, -1) {
+		if !clauseHasBothMarker(clauseAround(s, loc[0], loc[1]), false) {
+			continue
+		}
+		ops = append(ops, cheekReplaceOp{start: loc[0], end: loc[1], text: bothCheeksVI})
+	}
+	return mergeNonOverlappingOps(ops)
+}
+
+func clauseAround(s string, start, end int) string {
+	rng := sentenceRanges(s)
+	for _, r := range rng {
+		if start >= r[0] && end <= r[1] {
+			return s[r[0]:r[1]]
+		}
+	}
+	return s
 }
 
 func bothPhraseOpsFromPatterns(s string, patterns []*regexp.Regexp, repl string) []cheekReplaceOp {
 	var ops []cheekReplaceOp
 	for _, re := range patterns {
-		locs := re.FindAllStringIndex(s, -1)
-		for _, loc := range locs {
+		for _, loc := range re.FindAllStringIndex(s, -1) {
 			ops = append(ops, cheekReplaceOp{start: loc[0], end: loc[1], text: repl})
 		}
 	}
@@ -185,6 +259,10 @@ func bothPhraseOpsFromPatterns(s string, patterns []*regexp.Regexp, repl string)
 }
 
 func findJoinedBothCheeksOps(s string, mentions []cheekSideMention, consumed []bool, sentStart, sentEnd int, en bool) []cheekReplaceOp {
+	clause := s[sentStart:sentEnd]
+	if !clauseHasBothMarker(clause, en) {
+		return nil
+	}
 	var inSent []int
 	for i, m := range mentions {
 		if consumed[i] {
@@ -204,7 +282,7 @@ func findJoinedBothCheeksOps(s string, mentions []cheekSideMention, consumed []b
 			if first.side == second.side {
 				continue
 			}
-			if !cheekJoinConnector(s[first.end:second.start], en) {
+			if !cheekDirectJoinConnector(s[first.end:second.start], en) {
 				continue
 			}
 			spanStart := joinedSubjectSpanStart(s, first.start, en)
@@ -215,6 +293,14 @@ func findJoinedBothCheeksOps(s string, mentions []cheekSideMention, consumed []b
 	return mergeNonOverlappingOps(ops)
 }
 
+func clauseHasBothMarker(clause string, en bool) bool {
+	if en {
+		return regexp.MustCompile(`(?i)\bboth\b`).MatchString(clause)
+	}
+	re := regexp.MustCompile(`(?i)(^|[^\p{L}\p{M}])(đều|cùng|cả)($|[^\p{L}\p{M}])`)
+	return re.MatchString(clause)
+}
+
 func joinedBothReplacement(s string, spanStart, firstStart int, en bool) string {
 	prefix := strings.TrimSpace(s[spanStart:firstStart])
 	if en {
@@ -223,7 +309,7 @@ func joinedBothReplacement(s string, spanStart, firstStart int, en bool) string 
 		}
 		return bothCheeksEN
 	}
-	if regexp.MustCompile(`(?i)^cả$`).MatchString(prefix) {
+	if regexp.MustCompile(`(?i)^cả(\s+hai)?$`).MatchString(prefix) {
 		return "Cả hai bên má"
 	}
 	return bothCheeksVI
@@ -255,17 +341,17 @@ func mergeNonOverlappingOps(ops []cheekReplaceOp) []cheekReplaceOp {
 	return out
 }
 
-func cheekJoinConnector(between string, en bool) bool {
+func cheekDirectJoinConnector(between string, en bool) bool {
 	between = strings.TrimSpace(between)
 	if between == "" {
 		return true
 	}
 	if en {
-		return regexp.MustCompile(`(?i)^(and|/|,)+$`).MatchString(strings.ReplaceAll(between, " ", "")) ||
-			regexp.MustCompile(`(?i)^and$`).MatchString(between)
+		return regexp.MustCompile(`(?i)^and$`).MatchString(between) ||
+			regexp.MustCompile(`(?i)^(and|/|\s)+$`).MatchString(strings.ReplaceAll(between, " ", ""))
 	}
 	compact := strings.ReplaceAll(between, " ", "")
-	return regexp.MustCompile(`(?i)^(lẫn|và|/|,)+$`).MatchString(compact) ||
+	return regexp.MustCompile(`(?i)^(lẫn|và|/|\s+)$`).MatchString(compact) ||
 		regexp.MustCompile(`(?i)^(lẫn|và)$`).MatchString(between)
 }
 
@@ -275,17 +361,12 @@ func joinedSubjectSpanStart(s string, mentionStart int, en bool) int {
 		look = s[:mentionStart]
 	}
 	if en {
-		re := regexp.MustCompile(`(?i)\bboth\s*$`)
-		if loc := re.FindStringIndex(look); loc != nil {
+		if loc := regexp.MustCompile(`(?i)\bboth\s*$`).FindStringIndex(look); loc != nil {
 			return loc[0]
 		}
 		return mentionStart
 	}
-	trim := strings.TrimSpace(look)
-	if regexp.MustCompile(`(?i)^cả$`).MatchString(trim) {
-		return strings.Index(look, trim)
-	}
-	if loc := regexp.MustCompile(`(?i)\bcả\s*$`).FindStringIndex(look); loc != nil {
+	if loc := regexp.MustCompile(`(?i)\bcả(\s+hai)?\s*$`).FindStringIndex(look); loc != nil {
 		return loc[0]
 	}
 	return mentionStart
@@ -298,31 +379,30 @@ func (st *readingOrderState) nextReplacement(side cheekSideKind) string {
 		}
 		return cheekAreaVI
 	}
-	if !st.hasFirst {
-		st.hasFirst = true
+	st.mentionCount++
+	if st.mentionCount == 1 {
 		st.firstSide = side
 		if st.en {
 			return oneCheekEN
 		}
 		return oneCheekVI
 	}
-	if side != st.firstSide && !st.hasOther {
-		st.hasOther = true
+	if st.mentionCount == 2 && side != st.firstSide {
 		if st.en {
 			return otherCheekEN
 		}
 		return otherCheekVI
 	}
 	if st.en {
-		return sameCheekEN
+		return oneCheekEN
 	}
-	return sameCheekVI
+	return oneCheekVI
 }
 
 func capitalizeUnknownSentenceStarts(s string, en bool) string {
-	phrases := []string{oneCheekVI, otherCheekVI, bothCheeksVI, sameCheekVI, cheekAreaVI, "Cả hai bên má"}
+	phrases := []string{oneCheekVI, otherCheekVI, bothCheeksVI, cheekAreaVI, "Cả hai bên má"}
 	if en {
-		phrases = []string{oneCheekEN, otherCheekEN, bothCheeksEN, sameCheekEN, cheekAreaEN, "both cheeks", "Both cheeks"}
+		phrases = []string{oneCheekEN, otherCheekEN, bothCheeksEN, cheekAreaEN, "both cheeks", "Both cheeks"}
 	}
 	for _, p := range phrases {
 		pat := regexp.MustCompile(`(^|[.!?;\n]+\s+)(` + regexp.QuoteMeta(p) + `)`)
@@ -383,8 +463,7 @@ func findCheekSideMentions(s string, en bool) []cheekSideMention {
 	var candidates []cheekSideMention
 	for _, spec := range unknownCheekPhraseSpecs(en) {
 		re := regexp.MustCompile(`(?i)(^|[^\p{L}\p{M}])` + `(` + regexp.QuoteMeta(spec.phrase) + `)` + `($|[^\p{L}\p{M}])`)
-		locs := re.FindAllStringSubmatchIndex(s, -1)
-		for _, loc := range locs {
+		for _, loc := range re.FindAllStringSubmatchIndex(s, -1) {
 			if len(loc) < 8 {
 				continue
 			}
@@ -509,9 +588,9 @@ func capitalizeUnknownLeading(s string, en bool) string {
 	if t == "" {
 		return s
 	}
-	prefixes := []string{oneCheekVI, otherCheekVI, bothCheeksVI, sameCheekVI, cheekAreaVI, "Cả hai bên má"}
+	prefixes := []string{oneCheekVI, otherCheekVI, bothCheeksVI, cheekAreaVI, "Cả hai bên má"}
 	if en {
-		prefixes = []string{oneCheekEN, otherCheekEN, bothCheeksEN, sameCheekEN, cheekAreaEN, "Both cheeks"}
+		prefixes = []string{oneCheekEN, otherCheekEN, bothCheeksEN, cheekAreaEN, "Both cheeks"}
 	}
 	low := strings.ToLower(t)
 	for _, p := range prefixes {

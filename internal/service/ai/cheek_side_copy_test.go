@@ -2,6 +2,7 @@ package ai
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/dadiary/backend/internal/dto"
@@ -64,12 +65,24 @@ func TestRewritePhotoEdgeCheekCue_Table(t *testing.T) {
 			want: "Một bên má hơi đỏ, bên còn lại ổn",
 		},
 		{
+			name: "unknown compare comma", in: "So với má phải, má trái đỏ hơn.", known: false,
+			want: "So với một bên má, bên còn lại đỏ hơn.",
+		},
+		{
+			name: "unknown nốt comma", in: "Nốt ở má trái, má phải có vết thâm.", known: false,
+			want: "Nốt ở một bên má, bên còn lại có vết thâm.",
+		},
+		{
+			name: "unknown third mention", in: "Má trái đỏ hơn má phải, má trái cũng sần.", known: false,
+			want: "Một bên má đỏ hơn bên còn lại, một bên má cũng sần.",
+		},
+		{
 			name: "unknown both adjacent whitespace", in: "Má trái má phải đều khô", known: false,
 			want: "Hai bên má đều khô",
 		},
 		{
-			name: "unknown both adjacent và", in: "má trái và má phải hơi khô", known: false,
-			want: "Hai bên má hơi khô",
+			name: "unknown both adjacent và no marker", in: "má trái và má phải hơi khô", known: false,
+			want: "Một bên má và bên còn lại hơi khô",
 		},
 		{
 			name: "unknown single cheek sentence", in: "Má phải có vài nốt. Trán ổn.", known: false,
@@ -92,12 +105,32 @@ func TestRewritePhotoEdgeCheekCue_Table(t *testing.T) {
 			want: "Cả hai bên má đều hơi khô.",
 		},
 		{
+			name: "unknown cả hai má và đều", in: "Cả hai má trái và má phải đều khô.", known: false,
+			want: "Cả hai bên má đều khô.",
+		},
+		{
+			name: "unknown má trái và phải đều", in: "Má trái và phải đều khô.", known: false,
+			want: "Hai bên má đều khô.",
+		},
+		{
+			name: "unknown bên má trái single", in: "Bên má trái đỏ.", known: false,
+			want: "Vùng má đỏ.",
+		},
+		{
+			name: "unknown ở bên má trái", in: "Đỏ ở bên má trái.", known: false,
+			want: "Đỏ ở vùng má.",
+		},
+		{
 			name: "unknown single side in clause", in: "Hôm nay da ổn, chỉ má trái có vài nốt.", known: false,
 			want: "Hôm nay da ổn, chỉ vùng má có vài nốt.",
 		},
 		{
 			name: "unknown same side twice", in: "Má trái hơi đỏ. Má trái cũng khô.", known: false,
 			want: "Vùng má hơi đỏ. Vùng má cũng khô.",
+		},
+		{
+			name: "VI hai má trái phải", in: "Hai má trái phải đều ổn.", known: false,
+			want: "Hai bên má đều ổn.",
 		},
 		{
 			name: "EN known no Vietnamese", in: "Redness on the left side of the photo.", ctx: swapCtx(), known: true, en: true,
@@ -112,7 +145,7 @@ func TestRewritePhotoEdgeCheekCue_Table(t *testing.T) {
 			want: "Cheek area looks dry.",
 		},
 		{
-			name: "EN unknown dual clause", in: "Left cheek is red, right cheek is fine.", known: false, en: true,
+			name: "EN unknown dual clause articles", in: "The left cheek is red, the right cheek is fine.", known: false, en: true,
 			want: "One cheek is red, the other is fine.",
 		},
 		{
@@ -124,12 +157,8 @@ func TestRewritePhotoEdgeCheekCue_Table(t *testing.T) {
 			want: "Both cheeks look dry.",
 		},
 		{
-			name: "VI má trái và phải", in: "Má trái và phải hơi khô.", known: false,
-			want: "Hai bên má hơi khô.",
-		},
-		{
-			name: "VI hai má trái phải", in: "Hai má trái phải đều ổn.", known: false,
-			want: "Hai bên má đều ổn.",
+			name: "EN cheek on photo edge unknown", in: "Cheek on the left side of the image looks red.", known: false, en: true,
+			want: "Cheek area looks red.",
 		},
 	}
 	for _, tc := range rows {
@@ -158,5 +187,56 @@ func TestPolishUnknownCheekZoneNotes_Paired(t *testing.T) {
 	}
 	if gotR != "Bên còn lại trông ổn." {
 		t.Fatalf("right %q", gotR)
+	}
+}
+
+func TestApplyCheekSideCopyAtSave_AllFields(t *testing.T) {
+	t.Parallel()
+	labels := map[string]any{
+		"cheek_side_known":    false,
+		"situation_analysis":  "Má trái đỏ.",
+		"concern_alignment":   "Khớp má phải.",
+		"photo_limited_note":    "Má trái mờ.",
+		"summary_notes":         "Má phải ổn.",
+		"strengths":           []string{"Má trái sạch."},
+		"routine_hints":       []string{"Sáng: chăm má phải."},
+		"avoid_or_patch":      []string{"Đừng chạm má trái."},
+		"clarify_questions":   []string{"Má phải có đau không?"},
+		"care_suggestions":    []CoachCareSuggestion{{Step: "Dưỡng má trái", Why: "Má phải khô"}},
+		"zone_notes":          []dto.CoachZoneNote{{Zone: "chin", Note: "Má trái nhẹ."}},
+		"skin_score_notes":    &dto.SkinCoachScoreNotes{Overall: "Má phải ổn."},
+	}
+	parsed := &CoachStructuredOutput{
+		SummaryNotes:     "Má trái và má phải đều khô.",
+		Strengths:        []string{"Gửi ảnh má trái."},
+		Improvements: []struct {
+			Tip string `json:"tip"`
+			Why string `json:"why"`
+		}{{Tip: "Dưỡng má phải", Why: "Má trái đỏ"}},
+		RoutineHints:     []string{"Tối: má phải"},
+		AvoidOrPatch:     []string{"má trái"},
+		CareSuggestions:  []CoachCareSuggestion{{Step: "Má phải", Why: "má trái"}},
+	}
+	ApplyCheekSideCopyAtSave(labels, parsed, nil, "vi")
+	assertNoCheekSides(t, labels["situation_analysis"].(string))
+	assertNoCheekSides(t, parsed.SummaryNotes)
+	for _, f := range []string{
+		labels["situation_analysis"].(string),
+		labels["concern_alignment"].(string),
+		labels["photo_limited_note"].(string),
+		labels["summary_notes"].(string),
+		parsed.SummaryNotes,
+	} {
+		assertNoCheekSides(t, f)
+	}
+}
+
+func assertNoCheekSides(t *testing.T, s string) {
+	t.Helper()
+	low := strings.ToLower(s)
+	for _, p := range []string{"má trái", "má phải", "left cheek", "right cheek"} {
+		if strings.Contains(low, p) {
+			t.Fatalf("side wording in %q", s)
+		}
 	}
 }
