@@ -70,7 +70,7 @@ func TestAuthEmailCodesPostgres(t *testing.T) {
 		if use == nil {
 			use = func(*gorm.DB) error { return nil }
 		}
-		return repo.Redeem(ctx, purpose, emailHash, attempts, now,
+		return repo.Redeem(ctx, purpose, emailHash, attempts, 10*time.Minute, now,
 			func(stored string) bool { return stored == guess }, use)
 	}
 
@@ -97,7 +97,7 @@ func TestAuthEmailCodesPostgres(t *testing.T) {
 		save(domain.AuthEmailPurposeLogin, "guess", "right")
 		var compared atomic.Int32
 		race(24, func(int) {
-			err := repo.Redeem(ctx, domain.AuthEmailPurposeLogin, "guess", attempts, now,
+			err := repo.Redeem(ctx, domain.AuthEmailPurposeLogin, "guess", attempts, 10*time.Minute, now,
 				func(string) bool { compared.Add(1); return false },
 				func(*gorm.DB) error { return nil })
 			if !errors.Is(err, ErrAuthEmailCodeInvalid) && !errors.Is(err, ErrAuthEmailCodeExhausted) {
@@ -111,6 +111,9 @@ func TestAuthEmailCodesPostgres(t *testing.T) {
 			t.Fatalf("after the cap: %v", err)
 		}
 		save(domain.AuthEmailPurposeLogin, "guess", "second")
+		if err := db.Create(authEmailHit(domain.AuthEmailHitRequestEmail, domain.AuthEmailPurposeLogin, "guess", now)).Error; err != nil {
+			t.Fatal(err)
+		}
 		if err := redeem(domain.AuthEmailPurposeLogin, "guess", "second", nil); err != nil {
 			t.Fatalf("replacement code: %v", err)
 		}
@@ -121,7 +124,7 @@ func TestAuthEmailCodesPostgres(t *testing.T) {
 		if err := redeem(domain.AuthEmailPurposeLogin, "bound", "right", nil); !errors.Is(err, ErrAuthEmailCodeInvalid) {
 			t.Fatalf("other purpose: %v", err)
 		}
-		err := repo.Redeem(ctx, domain.AuthEmailPurposeReset, "bound", attempts, now.Add(11*time.Minute),
+		err := repo.Redeem(ctx, domain.AuthEmailPurposeReset, "bound", attempts, 10*time.Minute, now.Add(11*time.Minute),
 			func(string) bool { return true }, func(*gorm.DB) error { return nil })
 		if !errors.Is(err, ErrAuthEmailCodeInvalid) {
 			t.Fatalf("expired: %v", err)
@@ -140,7 +143,7 @@ func TestAuthEmailCodesPostgres(t *testing.T) {
 	})
 
 	limits := AuthEmailLimits{
-		Cooldown: time.Minute, EmailHourly: 5, EmailDaily: 10, IPHourly: 3, IPDaily: 40,
+		Cooldown: time.Minute, IPHourly: 3, IPDaily: 40, EmailHourly: 5, EmailDaily: 10,
 		DailySends: 100, LoginSends: 100, IPSends: 100, NewAccountSends: 2, NewPoolSends: 100,
 	}
 
@@ -210,11 +213,11 @@ func TestAuthEmailCodesPostgres(t *testing.T) {
 			t.Fatalf("all slots %d", len(slots))
 		}
 		for i, slot := range slots {
-			used, refused, err := repo.ClaimSend(ctx, AuthEmailClaim{
+			res, err := repo.ClaimSend(ctx, AuthEmailClaim{
 				Slot: slot, Purpose: domain.AuthEmailPurposeLogin, EmailHash: "c" + uuid.NewString(), IPHash: "claim-ip-" + uuid.NewString(),
 			}, capped, now)
-			if err != nil || refused != "" || used != 6 {
-				t.Fatalf("claim %d: used %d refused %q err %v", i, used, refused, err)
+			if err != nil || res.Refused != "" || res.Used != 6 {
+				t.Fatalf("claim %d: %+v err %v", i, res, err)
 			}
 		}
 		if err := repo.ReleaseSend(ctx, slots[0]); err != nil {
@@ -238,16 +241,16 @@ func TestAuthEmailCodesPostgres(t *testing.T) {
 				t.Error(err)
 				return
 			}
-			_, refused, err := repo.ClaimSend(ctx, AuthEmailClaim{
+			res, err := repo.ClaimSend(ctx, AuthEmailClaim{
 				Slot: slot, Purpose: domain.AuthEmailPurposeLogin, EmailHash: "n" + uuid.NewString(), IPHash: "p-" + uuid.NewString(), NewAccount: true,
 			}, shares, now)
 			switch {
 			case err != nil:
 				t.Error(err)
-			case refused == "":
+			case res.Refused == "":
 				ok.Add(1)
-			case refused != AuthEmailShareNewAccountPool:
-				t.Errorf("refused %q", refused)
+			case res.Refused != AuthEmailLimitNewAccountPool:
+				t.Errorf("refused %q", res.Refused)
 			}
 		})
 		var held int64
