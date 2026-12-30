@@ -383,19 +383,26 @@ func CheckInVisionPhotoLimited(raw string) (limited bool, note string) {
 	return true, note
 }
 
-// RetakePhotoTips returns short retake instructions, including the oblique-light ask
-// that makes raised-vs-flat readable at all.
+// MorphologyClarifyTouchFallback is the only poor-photo fallback for clarify_questions:
+// touch/feel only — never another photo, side light, or angled shot. At most one question.
+func MorphologyClarifyTouchFallback(locale string) []string {
+	if strings.EqualFold(strings.TrimSpace(locale), "en") {
+		return []string{"Touch the bumps lightly: do they feel raised, or flat?"}
+	}
+	return []string{"Sờ nhẹ vào nốt: có gồ lên dưới tay không, hay phẳng?"}
+}
+
+// RetakePhotoTips returns short retake instructions for photo_evidence / operator copy.
+// Do not pipe this slice into clarify_questions — use MorphologyClarifyTouchFallback instead.
 func RetakePhotoTips(locale string) []string {
 	if strings.EqualFold(strings.TrimSpace(locale), "en") {
 		return []string{
-			"Retake in daylight near a window — no filter, no flash.",
-			"Add one shot with light coming from the side: that's the only way raised bumps show up.",
-			"Fill the frame with the area you're asking about, and hold still so it isn't blurry.",
+			"Retake one clear front-facing photo in daylight near a window — no filter, no flash.",
+			"Hold still so the photo is not blurry.",
 		}
 	}
 	return []string{
-		"Chụp lại bằng ánh sáng ban ngày cạnh cửa sổ — không filter, không flash.",
-		"Thêm 1 ảnh để ánh sáng chiếu ngang má: chỉ cách này mới thấy nốt nổi cao hay phẳng.",
-		"Lấy khung sát vùng đang hỏi, giữ tay chắc cho ảnh khỏi mờ.",
+		"Chụp lại 1 ảnh chính diện, đủ sáng tự nhiên — không filter, không flash.",
+		"Giữ tay chắc cho ảnh khỏi mờ.",
 	}
 }

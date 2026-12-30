@@ -15,6 +15,13 @@ import (
 // anthropicMessagesURL is the Anthropic Messages API endpoint (overridable in tests).
 var anthropicMessagesURL = "https://api.anthropic.com/v1/messages"
 
+// SetAnthropicMessagesURLForTest overrides the Anthropic Messages API URL for tests.
+func SetAnthropicMessagesURLForTest(url string) (restore func()) {
+	prev := anthropicMessagesURL
+	anthropicMessagesURL = url
+	return func() { anthropicMessagesURL = prev }
+}
+
 // AnthropicMessages calls the Messages API (Claude) and returns concatenated text blocks from the assistant.
 func AnthropicMessages(ctx context.Context, cfg *config.Config, httpClient *http.Client, system, user string) (string, error) {
 	if cfg == nil || strings.TrimSpace(cfg.Anthropic.APIKey) == "" {

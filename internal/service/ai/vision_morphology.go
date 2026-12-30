@@ -151,7 +151,11 @@ Viết tiếng Việt. CẤM từ Anh trong cue: red, swollen, bump, indicating,
 - **Nếp gấp cổ**: tư thế + chống nắng cổ + dưỡng ẩm; **CẤM** dọa u tuyến giáp nếu chỉ thấy nếp.
 - **Lỗ chân lông to**: sạch + dưỡng; chỉ nói **trông đỡ to** khi sạch/mịn hơn — **CẤM** “se khít / se lỗ chân lông”.
 
-Sai nhóm hình thái = FAIL. Gọi mụn thịt trên má = FAIL. Gọi Nốt đỏ sưng khi không đỏ = FAIL. Phủ nhận mụn ẩn khi nốt li ti rõ = FAIL. “Không viêm” khi đỏ hồng + nốt nhỏ = FAIL.`
+Sai nhóm hình thái = FAIL. Gọi mụn thịt trên má = FAIL. Gọi Nốt đỏ sưng khi không đỏ = FAIL. Phủ nhận mụn ẩn khi nốt li ti rõ = FAIL. “Không viêm” khi đỏ hồng + nốt nhỏ = FAIL.
+
+## Câu hỏi làm rõ (clarify_questions)
+Người dùng chỉ chụp **một ảnh chính diện**. **CẤM** trong clarify_questions (hoặc follow-up cho user): yêu cầu chụp thêm ảnh, ảnh nghiêng/profile, ánh sáng chiếu ngang / side light / raking light.
+Chỉ hỏi điều họ trả lời **không cần ảnh mới** — sờ/cảm nhận (nốt gồ hay phẳng, cứng/mềm, đau/ngứa, bao lâu…). Tối đa **một** câu.`
 }
 
 // VisionMorphologyCoachGuard is for text coaches that do not see the photo.

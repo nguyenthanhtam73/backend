@@ -10,9 +10,9 @@ import (
 const maxClarifyQuestions = 1
 
 // CheckInConfidence scores a photo check-in and lists follow-up questions.
-// It reuses ClassifyMorphology, MorphologyClarifyQuestions, and RetakePhotoTips.
+// It reuses ClassifyMorphology, MorphologyClarifyQuestions, and MorphologyClarifyTouchFallback.
 // No model call. Questions the user already answered in skin_context are removed.
-// A close-up drops the "fill the frame / chụp sát vùng" retake tip.
+// Photo retake copy (RetakePhotoTips) stays in photo_evidence, not clarify_questions.
 func CheckInConfidence(ev CheckInPhotoEvidence, visionRaw string, photoCtx json.RawMessage, locale string) (level string, needsMore bool, questions []string) {
 	var retake []string
 	switch ev.Kind {
@@ -20,10 +20,7 @@ func CheckInConfidence(ev CheckInPhotoEvidence, visionRaw string, photoCtx json.
 		level = ConfidenceLow
 	case PhotoEvidenceLimited:
 		level = ConfidenceLow
-		retake = RetakePhotoTips(locale)
-		if photoIsCloseUp(photoCtx) {
-			retake = withoutCloseUpFramingTip(retake)
-		}
+		retake = MorphologyClarifyTouchFallback(locale)
 	default:
 		level = ConfidenceHigh
 	}
