@@ -10,9 +10,9 @@ import (
 const maxClarifyQuestions = 1
 
 // CheckInConfidence scores a photo check-in and lists follow-up questions.
-// It reuses ClassifyMorphology, MorphologyClarifyQuestions, and RetakePhotoTips.
+// It reuses ClassifyMorphology, MorphologyClarifyQuestions, and RetakePhotoTips (limited
+// photos: one front-facing retake line — not side-light or extra angled shots).
 // No model call. Questions the user already answered in skin_context are removed.
-// A close-up drops the "fill the frame / chụp sát vùng" retake tip.
 func CheckInConfidence(ev CheckInPhotoEvidence, visionRaw string, photoCtx json.RawMessage, locale string) (level string, needsMore bool, questions []string) {
 	var retake []string
 	switch ev.Kind {
@@ -21,9 +21,6 @@ func CheckInConfidence(ev CheckInPhotoEvidence, visionRaw string, photoCtx json.
 	case PhotoEvidenceLimited:
 		level = ConfidenceLow
 		retake = RetakePhotoTips(locale)
-		if photoIsCloseUp(photoCtx) {
-			retake = withoutCloseUpFramingTip(retake)
-		}
 	default:
 		level = ConfidenceHigh
 	}
@@ -52,6 +49,9 @@ func CheckInConfidence(ev CheckInPhotoEvidence, visionRaw string, photoCtx json.
 		follow = follow[:maxClarifyQuestions]
 	}
 	questions = append(append([]string{}, retake...), follow...)
+	if len(questions) > maxClarifyQuestions {
+		questions = questions[:maxClarifyQuestions]
+	}
 	if len(questions) == 0 {
 		questions = nil
 	}
@@ -114,31 +114,6 @@ func withoutAnsweredCues(cues []string, answered map[string]struct{}) []string {
 			continue
 		}
 		out = append(out, c)
-	}
-	return out
-}
-
-func photoIsCloseUp(photoCtx json.RawMessage) bool {
-	doc := dto.DecodePhotoContext(photoCtx)
-	for _, img := range doc.Images {
-		if img.Kind == dto.PhotoKindCloseup {
-			return true
-		}
-	}
-	return false
-}
-
-func withoutCloseUpFramingTip(tips []string) []string {
-	if len(tips) == 0 {
-		return nil
-	}
-	out := make([]string, 0, len(tips))
-	for _, tip := range tips {
-		low := strings.ToLower(tip)
-		if strings.Contains(low, "sát vùng") || strings.Contains(low, "fill the frame") {
-			continue
-		}
-		out = append(out, tip)
 	}
 	return out
 }

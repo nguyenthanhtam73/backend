@@ -341,7 +341,66 @@ func TestAlignOnboardingMorphology_PoorPhotoAsksInstead(t *testing.T) {
 	out.PhotoQuality.Sufficient = false
 	alignOnboardingMorphology(out, "vi")
 	if !out.NeedsMoreInfo || len(out.ClarifyQuestions) == 0 {
-		t.Fatal("an unreadable photo must produce a retake ask, not a confident group")
+		t.Fatal("an unreadable photo must produce a clarify ask, not a confident group")
+	}
+	if len(out.ClarifyQuestions) != 1 {
+		t.Fatalf("poor photo clarify should be one retake line: %v", out.ClarifyQuestions)
+	}
+	joined := strings.ToLower(out.ClarifyQuestions[0])
+	if strings.Contains(joined, "chụp thêm") || strings.Contains(joined, "chiếu ngang") || strings.Contains(joined, "nốt") {
+		t.Fatalf("poor photo clarify: %v", out.ClarifyQuestions)
+	}
+	if !strings.Contains(joined, "chính diện") {
+		t.Fatalf("poor photo clarify should ask one front retake: %v", out.ClarifyQuestions)
+	}
+}
+
+func TestAlignOnboardingMorphology_PoorPhotoWithBumpsAsksRetakeOnly(t *testing.T) {
+	t.Parallel()
+	out := &dto.OnboardingSkinAnalyzeResponse{
+		DetailedObservations: "Má có nhiều nốt nhỏ màu da, chưa rõ nổi hay phẳng.",
+		PrimaryRegions:       []string{"cheeks"},
+	}
+	out.PhotoQuality.Sufficient = false
+	alignOnboardingMorphology(out, "vi")
+	if !out.NeedsMoreInfo || len(out.ClarifyQuestions) != 1 {
+		t.Fatalf("poor photo must give exactly one retake line, got %v", out.ClarifyQuestions)
+	}
+	q := strings.ToLower(out.ClarifyQuestions[0])
+	if !strings.Contains(q, "chính diện") || strings.Contains(q, "nốt") || strings.Contains(q, "sờ") {
+		t.Fatalf("poor photo with bumps must ask a front retake, not touch: %q", out.ClarifyQuestions[0])
+	}
+}
+
+func TestAlignOnboardingMorphology_CapsClarifyAtOne(t *testing.T) {
+	t.Parallel()
+	for _, obs := range []string{
+		"Má có nhiều nốt nhỏ màu da, chưa rõ nổi hay phẳng.",
+		"Má mày đang có nhiều nốt nhỏ màu da nổi cao, tròn và mịn.",
+	} {
+		out := &dto.OnboardingSkinAnalyzeResponse{DetailedObservations: obs, PrimaryRegions: []string{"cheeks"}}
+		out.PhotoQuality.Sufficient = true
+		alignOnboardingMorphology(out, "vi")
+		if len(out.ClarifyQuestions) > 1 {
+			t.Fatalf("onboarding clarify must be capped at one, got %v for %q", out.ClarifyQuestions, obs)
+		}
+	}
+}
+
+func TestOnboardingDisclaimerSingularPhotoEN_WholeWordOnly(t *testing.T) {
+	t.Parallel()
+	cases := map[string]string{
+		"A friendly read from photos, not a diagnosis.": "A friendly read from the photo, not a diagnosis.",
+		"From photos only.":                             "From the photo only.",
+		"Based on the uploaded photos.":                 "Based on the uploaded photo.",
+		"Read FROM PHOTOS today.":                       "Read FROM the photo today.",
+		"Tips from photoshoots are not used.":           "Tips from photoshoots are not used.",
+		"Inspired from photoshoot lighting.":            "Inspired from photoshoot lighting.",
+	}
+	for in, want := range cases {
+		if got := onboardingDisclaimerSingularPhotoEN(in); got != want {
+			t.Fatalf("%q -> %q, want %q", in, got, want)
+		}
 	}
 }
 
@@ -395,11 +454,62 @@ func TestCheckInVisionPhotoLimited(t *testing.T) {
 	if limited, _ := CheckInVisionPhotoLimited(clean); limited {
 		t.Fatal("clean photo must not be flagged as limited")
 	}
-	if len(RetakePhotoTips("vi")) < 2 {
-		t.Fatal("retake tips must include the oblique-light ask")
+}
+
+func TestMorphologyClarifyQuestions_NoExtraPhotoAsks(t *testing.T) {
+	t.Parallel()
+	for _, locale := range []string{"vi", "en"} {
+		assertMorphologyClarifyNoPhotoAsks(t, locale)
 	}
-	if !strings.Contains(strings.Join(RetakePhotoTips("vi"), " "), "ngang") {
-		t.Fatal("VI retake tips must mention side/oblique lighting")
+}
+
+func assertMorphologyClarifyNoPhotoAsks(t *testing.T, locale string) {
+	t.Helper()
+	forbidden := []string{
+		"chụp thêm", "thêm 1 ảnh", "chiếu ngang", "ánh sáng chiếu", "nghiêng",
+		"another photo", "side light", "raking light", "add one photo", "add a clear close-up",
+		"profile", "angled",
+	}
+	cueSets := [][]string{
+		{CueObliqueLight},
+		{CueRegionPhoto},
+		{CueObliqueLight, CueTouchFirmness},
+	}
+	for _, cues := range cueSets {
+		qs := MorphologyClarifyQuestions(MorphologyVerdict{NeedsMoreInfo: true, MissingCues: cues}, locale)
+		joined := strings.ToLower(strings.Join(qs, " "))
+		for _, f := range forbidden {
+			if strings.Contains(joined, strings.ToLower(f)) {
+				t.Fatalf("locale %s cues %v: forbidden %q in %v", locale, cues, f, qs)
+			}
+		}
+		if len(qs) == 0 {
+			t.Fatalf("locale %s cues %v: expected questions", locale, cues)
+		}
+		if strings.EqualFold(locale, "en") {
+			if !strings.Contains(joined, "touch") {
+				t.Fatalf("locale en cues %v: want touch question, got %v", cues, qs)
+			}
+		} else if !strings.Contains(joined, "sờ") {
+			t.Fatalf("locale vi cues %v: want sờ question, got %v", cues, qs)
+		}
+	}
+	retake := RetakePhotoTips(locale)
+	if len(retake) == 0 {
+		t.Fatalf("locale %s: empty retake tips", locale)
+	}
+	first := strings.ToLower(retake[0])
+	for _, f := range forbidden {
+		if strings.Contains(first, strings.ToLower(f)) {
+			t.Fatalf("locale %s retake line: forbidden %q in %q", locale, f, retake[0])
+		}
+	}
+	if strings.EqualFold(locale, "en") {
+		if !strings.Contains(first, "retake") || !strings.Contains(first, "front") {
+			t.Fatalf("en retake line: %q", retake[0])
+		}
+	} else if !strings.Contains(first, "chính diện") {
+		t.Fatalf("vi retake line: %q", retake[0])
 	}
 }
 

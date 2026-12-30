@@ -2,6 +2,7 @@ package ai
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -237,13 +238,35 @@ const DefaultOnboardingDisclaimerVI = "Đây chỉ là gợi ý nhỏ từ ảnh
 // DefaultOnboardingDisclaimerEN if model omits non_diagnostic (English UI).
 const DefaultOnboardingDisclaimerEN = "This is a friendly read from photos, not a medical diagnosis. Tweak anything that doesn't match how your skin feels."
 
-func normalizeOnboardingDisclaimer(s string, locale string) string {
+// DefaultOnboardingDisclaimerENSingle is the English default when exactly one photo was analyzed.
+const DefaultOnboardingDisclaimerENSingle = "This is a friendly read from the photo, not a medical diagnosis. Tweak anything that doesn't match how your skin feels."
+
+func normalizeOnboardingDisclaimer(s string, locale string, imageCount int) string {
 	s = strings.TrimSpace(s)
 	if s == "" {
 		if strings.EqualFold(strings.TrimSpace(locale), "en") {
+			if imageCount == 1 {
+				return DefaultOnboardingDisclaimerENSingle
+			}
 			return DefaultOnboardingDisclaimerEN
 		}
 		return DefaultOnboardingDisclaimerVI
 	}
+	if strings.EqualFold(strings.TrimSpace(locale), "en") && imageCount == 1 {
+		s = onboardingDisclaimerSingularPhotoEN(s)
+	}
 	return s
+}
+
+var onboardingDisclaimerPluralPhotoEN = regexp.MustCompile(`(?i)\b(from|uploaded)( the)? photos\b`)
+
+func onboardingDisclaimerSingularPhotoEN(s string) string {
+	return onboardingDisclaimerPluralPhotoEN.ReplaceAllStringFunc(s, func(m string) string {
+		sub := onboardingDisclaimerPluralPhotoEN.FindStringSubmatch(m)
+		lead := sub[1]
+		if strings.EqualFold(lead, "uploaded") {
+			return lead + " photo"
+		}
+		return lead + " the photo"
+	})
 }

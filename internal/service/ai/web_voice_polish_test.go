@@ -129,6 +129,7 @@ func TestCapFollowUpQuestions_KeepsRetakeTips(t *testing.T) {
 	if questions != 1 {
 		t.Fatalf("questions %d in %#v", questions, got)
 	}
+	// Retake tips are non-question lines; only the first follow-up question is kept.
 	if len(got) != len(RetakePhotoTips("vi"))+1 {
 		t.Fatalf("retake tips dropped: %#v", got)
 	}

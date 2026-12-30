@@ -137,11 +137,17 @@ func alignOnboardingMorphology(out *dto.OnboardingSkinAnalyzeResponse, locale st
 		}
 	}
 	if !out.PhotoQuality.Sufficient {
-		// A photo we cannot read is exactly when to ask rather than assert.
+		// A photo we cannot read is exactly when to ask rather than assert: the only
+		// useful question is one clear front-facing retake, never touch questions
+		// about bumps we could not really see.
 		out.NeedsMoreInfo = true
-		if len(out.ClarifyQuestions) == 0 {
-			out.ClarifyQuestions = RetakePhotoTips(locale)
+		out.ClarifyQuestions = nil
+		if tips := RetakePhotoTips(locale); len(tips) > 0 {
+			out.ClarifyQuestions = tips[:1]
 		}
+	}
+	if len(out.ClarifyQuestions) > maxClarifyQuestions {
+		out.ClarifyQuestions = out.ClarifyQuestions[:maxClarifyQuestions]
 	}
 	return changed
 }
