@@ -105,6 +105,10 @@ type User struct {
 	// Empty or invalid uses Asia/Ho_Chi_Minh.
 	ReminderTimezone *string `gorm:"column:reminder_timezone;size:64" json:"-"`
 
+	// PasswordVersion goes up on every password reset. JWTs carry the value they
+	// were issued under.
+	PasswordVersion int `gorm:"column:password_version;not null;default:0" json:"-"`
+
 	// First-touch attribution captured at register. Nil means the client did
 	// not send a value, or the value was dropped (it contained '@', or a
 	// click id failed its pattern). UTM text is trimmed, sanitized, and
@@ -120,6 +124,25 @@ type User struct {
 	CreatedAt time.Time      `json:"created_at"`
 	UpdatedAt time.Time      `json:"updated_at"`
 	DeletedAt gorm.DeletedAt `gorm:"index" json:"-"`
+}
+
+// TokenRevoked reports whether a JWT issued under passwordVersion predates a
+// password reset.
+func (u *User) TokenRevoked(passwordVersion int) bool {
+	return u != nil && u.PasswordVersion != passwordVersion
+}
+
+// ReminderSuppressAfterRejections is how many other 4xx rejections suppress
+// reminder email. A rejection that names the recipient address suppresses on
+// the first one.
+const ReminderSuppressAfterRejections = 3
+
+// EmailAddressRejected reports that the provider called this address invalid:
+// it is suppressed with fewer rejections than the soft limit. An unsubscribe
+// does not count, and neither does a suppression built up from other errors.
+func (u *User) EmailAddressRejected(addressHash string) bool {
+	return u != nil && u.EmailReminderSuppressedAt != nil && addressHash != "" &&
+		u.EmailReminderHash == addressHash && u.EmailReminderFailCount < ReminderSuppressAfterRejections
 }
 
 // EffectivePlanTier returns the entitlements tier at `now` using DefaultGraceDays.

@@ -79,6 +79,9 @@ Flip helper (rejects sandbox keys): `backend/scripts/flip-sepay-production.ps1`.
 - [ ] After deploy, leftover `payment_orders.status='pending'` older than 72h should
       move to `expired` (boot + daily job; see [`RETENTION-AND-PENDING-ORDERS.md`](./RETENTION-AND-PENDING-ORDERS.md))
 - [ ] Frontend can poll `GET /api/v1/me/check-in-reminder` for D0/D1 in-app nudges
+- [ ] Email sign-in and password-reset codes use the same `RESEND_API_KEY` +
+      `EMAIL_FROM`; check `GET /api/v1/auth/methods` after deploy (see
+      [`AUTH-EMAIL-CODES.md`](./AUTH-EMAIL-CODES.md))
 - [ ] Optional re-engagement: `RESEND_API_KEY` + `EMAIL_FROM` on Railway backend
       (also `DADIARY_PUBLIC_API_URL` for unsubscribe links). Missing ESP is a
       logged no-op — do not invent keys. VAPID already enables evening + D0/D1

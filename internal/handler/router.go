@@ -163,6 +163,22 @@ func Router(app *fiber.App, cfg *config.Config, db *gorm.DB, tok *token.Service,
 		)...)
 	}
 	authH := NewAuthHandler(authSvc, cfg)
+	if authSvc != nil && cfg != nil {
+		codes := authuc.NewEmailCodes(
+			authSvc,
+			repository.NewAuthEmailCodeRepository(db),
+			email.NewResendClient(cfg.Email.ResendAPIKey, cfg.Email.From),
+			cfg.CanSkinReviewEmail,
+			cfg.JWT.Secret,
+			cfg.Email.AuthDailyCap,
+		)
+		authH.AttachEmailCodes(codes)
+		// Let an accepted request finish sending before the process exits.
+		app.Hooks().OnShutdown(func() error {
+			codes.Wait()
+			return nil
+		})
+	}
 	authH.RegisterRoutes(api, jwt)
 
 	// Rate limiters scoped per authenticated user (falls back to IP for anon).

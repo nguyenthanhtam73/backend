@@ -103,7 +103,7 @@ func (h *LobbyHandler) AuthorizeHTTP(c *fiber.Ctx) error {
 	if h == nil || h.tokens == nil {
 		return response.Error(c, fiber.StatusInternalServerError, "token_service_unavailable", "JWT service not configured")
 	}
-	userID, err := h.tokens.ParseAccessToken(raw)
+	userID, passwordVersion, err := h.tokens.ParseAccessTokenVersion(raw)
 	if err != nil || userID == uuid.Nil {
 		return response.Error(c, fiber.StatusUnauthorized, "invalid_token", "access token invalid or expired")
 	}
@@ -114,7 +114,7 @@ func (h *LobbyHandler) AuthorizeHTTP(c *fiber.Ctx) error {
 	if err != nil {
 		return response.Error(c, fiber.StatusServiceUnavailable, "database_unavailable", "database is not available")
 	}
-	if user == nil {
+	if user == nil || user.TokenRevoked(passwordVersion) {
 		return response.Error(c, fiber.StatusUnauthorized, "invalid_token", "access token invalid or expired")
 	}
 	admin := h.cfg != nil && h.cfg.IsAdminEmail(user.Email)
@@ -153,7 +153,7 @@ func (h *LobbyHandler) Authorize(c *fiber.Ctx) error {
 	if h == nil || h.tokens == nil {
 		return response.Error(c, fiber.StatusInternalServerError, "token_service_unavailable", "JWT service not configured")
 	}
-	userID, err := h.tokens.ParseAccessToken(raw)
+	userID, passwordVersion, err := h.tokens.ParseAccessTokenVersion(raw)
 	if err != nil || userID == uuid.Nil {
 		return response.Error(c, fiber.StatusUnauthorized, "invalid_token", "access token invalid or expired")
 	}
@@ -164,7 +164,7 @@ func (h *LobbyHandler) Authorize(c *fiber.Ctx) error {
 	if err != nil {
 		return response.Error(c, fiber.StatusServiceUnavailable, "database_unavailable", "database is not available")
 	}
-	if user == nil {
+	if user == nil || user.TokenRevoked(passwordVersion) {
 		return response.Error(c, fiber.StatusUnauthorized, "invalid_token", "access token invalid or expired")
 	}
 	admin := h.cfg != nil && h.cfg.IsAdminEmail(user.Email)

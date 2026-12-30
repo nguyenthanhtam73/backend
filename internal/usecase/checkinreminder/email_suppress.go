@@ -6,10 +6,6 @@ import (
 	"github.com/dadiary/backend/internal/domain"
 )
 
-// reminderEmailSuppressAfter is how many non-permanent rejections mark an
-// address undeliverable. A confirmed bad recipient suppresses on the first one.
-const reminderEmailSuppressAfter = 3
-
 // reminderSenderWideUsers is the count of distinct recipients sharing one
 // non-recipient error in a single run that means the failure is ours.
 const reminderSenderWideUsers = 3
@@ -54,7 +50,7 @@ func applyReminderEmailRejection(
 		return prev, false
 	}
 	prev.FailCount++
-	if permanent || prev.FailCount >= reminderEmailSuppressAfter {
+	if permanent || prev.FailCount >= domain.ReminderSuppressAfterRejections {
 		t := now.UTC()
 		prev.SuppressedAt = &t
 		return prev, true
