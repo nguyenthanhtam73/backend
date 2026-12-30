@@ -185,4 +185,3 @@ func TestAnalyzeSkinDoesNotLeakPipelineErrors(t *testing.T) {
 	}
 	fmt.Printf("pipeline failure surfaced as %d / %s\n", status, code)
 }
-
