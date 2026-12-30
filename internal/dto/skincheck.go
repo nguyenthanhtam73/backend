@@ -121,7 +121,11 @@ type SkinCoachDetail struct {
 	// ClarifyQuestions are the follow-ups still worth asking (one question;
 	// retake tips for a blurry photo may stay beside it).
 	ClarifyQuestions []string `json:"clarify_questions,omitempty"`
-	ErrorMessage     string   `json:"error_message,omitempty"`
+	// CheekSideKnown is false when left/right cheek labels are unreliable (e.g.
+	// web upload with no mirrored flag). FE may show «Vùng má» instead of má trái/phải.
+	// Omitted on analyses saved before this field existed.
+	CheekSideKnown *bool `json:"cheek_side_known,omitempty"`
+	ErrorMessage   string `json:"error_message,omitempty"`
 }
 
 // CoachZoneNote is one zone the photo actually showed.
@@ -320,6 +324,9 @@ func buildCoachDetailFromDomain(a *domain.SkinAnalysis, clientKind string, polis
 			}
 			d.ClarifyQuestions = extractStringList(scores, "clarify_questions")
 			d.ProductGuidance = extractProductGuidance(scores)
+			if v, ok := scores["cheek_side_known"].(bool); ok {
+				d.CheekSideKnown = &v
+			}
 		}
 	}
 	// Older analyses: synthesize checklist from improvements so FE still shows "Gợi ý chăm sóc".

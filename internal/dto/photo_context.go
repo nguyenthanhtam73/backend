@@ -33,10 +33,10 @@ func (e *PhotoContextError) Error() string {
 // PhotoMetaImage is one uploaded photo's framing. Index is the 0-based position
 // in images[] so a dropped entry does not shift the photos after it.
 // Camera is "front" or "rear" when the client knows which lens took the photo.
-// Mirrored is set only when the client knows the saved image was flipped.
-// Cheek mapping swaps unless Mirrored is true: an unmirrored photo, front or
-// rear, shows the user's left cheek on the image's right. A close-up of a
-// zone the user picked is not swapped.
+// Mirrored is set only when the client knows the saved image was flipped
+// (preview-style mirror). Vision labels cheeks by photo edge; the backend maps
+// to the user's own cheeks using this flag (swap skipped when mirrored=true).
+// Stored zone keys and cheek_coords=user use the user's anatomy.
 type PhotoMetaImage struct {
 	Index    int    `json:"index"`
 	Kind     string `json:"kind"`

@@ -53,7 +53,7 @@ func NormalizeCheckInDetail(zoneRaw, scoreRaw json.RawMessage, visionRaw string,
 	if evidenceKind == PhotoEvidenceSkip {
 		notes = nil
 	} else if len(notes) == 0 && evidenceKind == PhotoEvidenceOK {
-		notes = filterZoneNotes(fallbackZoneNotes(zones, locale), allowed, locale)
+		notes = filterZoneNotes(fallbackZoneNotes(zones, photoCtx, locale), allowed, locale)
 	}
 	return notes, filterScoreNotes(decodeScoreNotes(scoreRaw))
 }
@@ -111,27 +111,20 @@ func ApplyCheckInDetail(labels map[string]any, parsed *CoachStructuredOutput, vi
 	if zones := cheekZonesForSave(visionRaw, photoCtx, clientKind); len(zones) > 0 {
 		labels["vision_zone_observations"] = zones
 	}
+	labels["cheek_side_known"] = CheekSideKnown(dto.DecodePhotoContext(photoCtx))
 }
 
-// cheekZonesForSave maps the image-reading step's cheek keys onto the user's
-// face before the zone filter and before fallback notes. It uses
-// ShouldSwapCheeks, including when web sends no photo_meta (that function
-// swaps). A user-picked zone close-up stays as labeled. Android keeps the
-// keys the coach wrote. This runs at save time and does not rewrite a row
-// that was already stored.
+// cheekZonesForSave maps vision's image-edge cheek keys onto the user's face
+// before storage (ShouldSwapCheeks). Coach zone_notes are already user-side
+// when the coach followed a mapped VISION_SUMMARY_JSON; vision fallback notes
+// use these mapped zones too.
 func cheekZonesForSave(visionRaw string, photoCtx json.RawMessage, clientKind string) []visionZone {
+	_ = clientKind
 	zones := zoneObservationValues(visionRaw)
-	if IsAndroidCoachVoice(clientKind) || len(zones) == 0 {
-		return zones
+	if len(zones) == 0 {
+		return nil
 	}
-	doc := dto.DecodePhotoContext(photoCtx)
-	if !ShouldSwapCheeks(doc) {
-		return zones
-	}
-	for i := range zones {
-		zones[i].Zone = flipZoneKey(zones[i].Zone)
-	}
-	return zones
+	return mapVisionZonesToUserCheeks(zones, dto.DecodePhotoContext(photoCtx))
 }
 
 func decodeZoneNotes(raw json.RawMessage) []dto.CoachZoneNote {
@@ -257,28 +250,19 @@ func keepScoreSentence(s string) string {
 	return rewriteBarrierWording(s)
 }
 
-func fallbackZoneNotes(zones []visionZone, locale string) []dto.CoachZoneNote {
+func fallbackZoneNotes(zones []visionZone, photoCtx json.RawMessage, locale string) []dto.CoachZoneNote {
 	if len(zones) == 0 {
 		return nil
 	}
-	en := strings.EqualFold(strings.TrimSpace(locale), "en")
 	out := make([]dto.CoachZoneNote, 0, len(zones))
 	for _, z := range zones {
 		cue := strings.TrimSpace(z.Cue)
 		if cue == "" {
 			continue
 		}
-		note := cue
-		if !en {
-			note = ToVietnameseSkinWords(note)
-			if leftoverEnglish(note) {
-				continue
-			}
-			note = normalizeZoneLooksLike(note)
-		} else if !noteSaysLooksLike(note) {
-			note = ensureSentencePeriod("Looks like " + cue)
-		} else {
-			note = ensureSentencePeriod(note)
+		note := userFacingZoneNote(cue, z.Zone, photoCtx, locale)
+		if note == "" {
+			continue
 		}
 		out = append(out, dto.CoachZoneNote{Zone: z.Zone, Note: note, Severity: z.Severity})
 	}
