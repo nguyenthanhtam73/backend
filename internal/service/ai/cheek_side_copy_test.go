@@ -80,6 +80,26 @@ func TestRewritePhotoEdgeCheekCue_Table(t *testing.T) {
 			want: "Da mát, vùng má đỏ",
 		},
 		{
+			name: "unknown two sentences both sides", in: "Má trái hơi đỏ. Má phải ổn.", known: false,
+			want: "Một bên má hơi đỏ. Bên còn lại ổn.",
+		},
+		{
+			name: "unknown reading order right first", in: "Má phải đỏ hơn má trái.", known: false,
+			want: "Một bên má đỏ hơn bên còn lại.",
+		},
+		{
+			name: "unknown cả lẫn both", in: "Cả má trái lẫn má phải đều hơi khô.", known: false,
+			want: "Cả hai bên má đều hơi khô.",
+		},
+		{
+			name: "unknown single side in clause", in: "Hôm nay da ổn, chỉ má trái có vài nốt.", known: false,
+			want: "Hôm nay da ổn, chỉ vùng má có vài nốt.",
+		},
+		{
+			name: "unknown same side twice", in: "Má trái hơi đỏ. Má trái cũng khô.", known: false,
+			want: "Vùng má hơi đỏ. Vùng má cũng khô.",
+		},
+		{
 			name: "EN known no Vietnamese", in: "Redness on the left side of the photo.", ctx: swapCtx(), known: true, en: true,
 			want: "Redness on the right cheek.",
 		},
@@ -94,6 +114,10 @@ func TestRewritePhotoEdgeCheekCue_Table(t *testing.T) {
 		{
 			name: "EN unknown dual clause", in: "Left cheek is red, right cheek is fine.", known: false, en: true,
 			want: "One cheek is red, the other is fine.",
+		},
+		{
+			name: "EN both cheeks joined phrase", in: "Both left cheek and right cheek look dry.", known: false, en: true,
+			want: "Both cheeks look dry.",
 		},
 	}
 	for _, tc := range rows {
