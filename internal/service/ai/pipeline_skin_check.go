@@ -2,6 +2,7 @@ package ai
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -166,6 +167,11 @@ func runSkinCheckCoachAfterVision(
 	if applyCoachVoiceGuard(parsed, clientKind, webQAForCheck(check, facts, visionStatus, visionRaw, parsed)) {
 		slog.Warn("skin-check: voice guard rewrote coach text", "check_id", check.ID, "prompt_family", promptFamilyForCoachLog(clientKind))
 	}
+	photoCtx := json.RawMessage(nil)
+	if check != nil {
+		photoCtx = check.PhotoContext
+	}
+	FilterCoachOutputForCheekSide(parsed, photoCtx, CheckLocale(check))
 	if ApplyCheckInAdviceGuard(parsed, facts, clientKind) {
 		slog.Info("skin-check: advice guard rewrote coach text",
 			"check_id", check.ID,
@@ -208,11 +214,23 @@ func buildSkinCheckCoachUserMessage(
 	locale := localeFromUserContext(fullCtx)
 
 	var userMsg strings.Builder
+	photoCtx := json.RawMessage(nil)
+	if check != nil {
+		photoCtx = check.PhotoContext
+	}
+	doc := dto.DecodePhotoContext(photoCtx)
 	switch visionStatus {
 	case "ok":
-		userMsg.WriteString("The following VISION_SUMMARY_JSON was produced by a separate vision-only pass over the user's check-in photos. It is NOT a diagnosis — only soft visual cues.\n\n")
+		userMsg.WriteString("The following VISION_SUMMARY_JSON was produced by a separate vision-only pass over the user's check-in photos. It is NOT a diagnosis — only soft visual cues.\n")
+		if CheekSideKnown(doc) {
+			userMsg.WriteString("zone_observations zone keys are already mapped to the user's own left/right cheeks (not photo edges). Use «má trái/phải» in user-facing text to match those keys.\n\n")
+		} else {
+			userMsg.WriteString("CHEEK_SIDE: unknown for this check-in (no explicit mirrored flag, not rear camera, not close-up-only). Never write má trái/phải or left/right cheek.\n")
+			userMsg.WriteString("If one sentence compares both cheeks with different states, write «Một bên má …, bên còn lại …» (EN: \"One cheek …, the other …\"). If both cheeks share the same state in one breath, write «Hai bên má …» (EN: \"Both cheeks …\"). If only one cheek is in view or you mention a single cheek, write «Vùng má …» (EN: \"Cheek area …\").\n")
+			userMsg.WriteString("zone_notes: when left_cheek and right_cheek both have notes with different wording, phrase each as «Một bên má …» and «Bên còn lại …», not two «Vùng má» lines that sound contradictory.\n\n")
+		}
 		userMsg.WriteString("VISION_SUMMARY_JSON:\n")
-		userMsg.WriteString(visionRaw)
+		userMsg.WriteString(VisionJSONForCoach(visionRaw, photoCtx))
 	default:
 		userMsg.WriteString("VISION_SUMMARY_JSON: <unavailable for this turn — skip-face, missing key, or the vision pass could not run cleanly. Coach based on TODAY_CHECK_IN + RECENT_DIARY only.>")
 	}

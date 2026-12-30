@@ -36,11 +36,9 @@ func webQAForCheck(check *domain.SkinCheck, facts CheckInCoachFacts, visionStatu
 	}
 	ev := ClassifyCheckInPhotoEvidence(visionStatus, visionRaw)
 	limited := ev.Kind != PhotoEvidenceOK
-	swap := ShouldSwapCheeks(doc)
-	keep := ""
-	if !swap {
-		keep = UserPickedCloseupZone(doc)
-	}
+	// Coach and vision already use the user's own left/right cheeks.
+	swap := false
+	keep := UserPickedCloseupZone(doc)
 	todayZones := userSideZones(zonesInOutput(out), swap, keep)
 	prevOK := previousComparable(facts, todayZones)
 	return webQA{

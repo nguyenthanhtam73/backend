@@ -180,10 +180,10 @@ func TestTyposAndSmoothSkin(t *testing.T) {
 func TestCheekSide_IsTheUsersSide(t *testing.T) {
 	rules := VisionMorphologyRules()
 	for _, needle := range []string{
-		"bên trái của user",
-		"bên phải của người xem",
+		"mép ẢNH",
 		"left_cheek",
-		"CẤM gắn trái/phải theo mép khung ảnh",
+		"CẤM «má trái» / «má phải»",
+		"má bên trái ảnh",
 	} {
 		if !strings.Contains(rules, needle) {
 			t.Fatalf("vision rules missing %q", needle)
@@ -193,7 +193,13 @@ func TestCheekSide_IsTheUsersSide(t *testing.T) {
 		t.Fatal("check-in vision prompt dropped the shared side rule")
 	}
 	web := GetCoachPrompt("intermediate")
-	if !strings.Contains(web, "má bên trái của user") {
-		t.Fatal("web coach prompt missing the user's-side cheek rule")
+	for _, needle := range []string{
+		"của chính user",
+		"đã được backend đổi",
+		"left_cheek",
+	} {
+		if !strings.Contains(web, needle) {
+			t.Fatalf("web coach prompt missing %q", needle)
+		}
 	}
 }

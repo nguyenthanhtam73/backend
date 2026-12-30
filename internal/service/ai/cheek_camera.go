@@ -20,11 +20,12 @@ func ResolveCamera(doc dto.StoredPhotoContext) string {
 	return "front"
 }
 
-// ShouldSwapCheeks reports whether image-left/right must be flipped onto the
-// user's face. An unmirrored photo — rear camera, or a front camera that was
-// not flipped — shows the user's left cheek on the image's right, so the
-// label is swapped. The swap is skipped only when mirrored is true, or when
-// every photo is a close-up of a zone the user picked.
+// ShouldSwapCheeks reports whether image-edge left_cheek/right_cheek must flip
+// onto the user's face. An unmirrored photo (typical save; rear camera too)
+// shows the user's left cheek on the image's right, so labels swap. A mirrored
+// file (preview-style) shows the user's left on the image's left — no swap.
+// Swap is skipped when mirrored is true, or when every photo is a user-picked
+// close-up only.
 func ShouldSwapCheeks(doc dto.StoredPhotoContext) bool {
 	if len(doc.Images) == 0 {
 		return true
