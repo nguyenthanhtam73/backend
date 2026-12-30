@@ -103,8 +103,8 @@ whole cap. All windows are rolling 24 hours; shares round down, with a floor of 
 | All code emails | 100% | 20 | 429 `code_daily_limit` |
 | Login codes | 40% (the other 60% is only for reset) | 8 | 429 `code_daily_limit` |
 | Caused by one IP | 25% | 5 | accepted, not sent |
-| To one account under 24 hours old | fixed | 2 | accepted, not sent |
-| To all accounts under 24 hours old together | 25% | 5 | accepted, not sent |
+| To one account under 24 hours old | fixed | 3 | accepted, not sent |
+| To all accounts under 24 hours old together | 40% | 8 | accepted, not sent |
 
 A slot of the cap is taken when the request is accepted and given back if
 nothing is sent, so an accepted request is never dropped for the total or login
@@ -193,6 +193,6 @@ curl -s -X POST $API/auth/password-reset/confirm -H 'Content-Type: application/j
   -d '{"email":"you@example.com","code":"<code from the email>","new_password":"new-password-1"}'
 ```
 
-A new account gets 2 code emails in its first 24 hours, which is just enough for
-the commands above. Do not register an address listed in the admin or
+A new account gets 3 code emails in its first 24 hours, enough for the commands
+above with one to spare. Do not register an address listed in the admin or
 skin-review variables: it gets no code by design.

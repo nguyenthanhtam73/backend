@@ -50,10 +50,10 @@ const (
 	// verify addresses, so no one group may use all of it.
 	emailCodeResetPercent   = 60 // kept for password reset
 	emailCodeIPPercent      = 25 // most one IP can cause
-	emailCodeNewPoolPercent = 25 // most all new accounts can use together
+	emailCodeNewPoolPercent = 40 // most all new accounts can use together
 
 	EmailCodeNewAccountAge   = 24 * time.Hour
-	EmailCodeNewAccountDaily = 2
+	EmailCodeNewAccountDaily = 3
 
 	// bcrypt refuses longer passwords.
 	maxPasswordBytes = 72

@@ -4,7 +4,7 @@ import "testing"
 
 func TestEmailCodeLimitShares(t *testing.T) {
 	got := emailCodeLimits(DefaultEmailCodeDailyCap)
-	if got.DailySends != 20 || got.LoginSends != 8 || got.IPSends != 5 || got.NewPoolSends != 5 || got.NewAccountSends != 2 {
+	if got.DailySends != 20 || got.LoginSends != 8 || got.IPSends != 5 || got.NewPoolSends != 8 || got.NewAccountSends != 3 {
 		t.Fatalf("default limits %+v", got)
 	}
 	// A zero share would index past an empty window.

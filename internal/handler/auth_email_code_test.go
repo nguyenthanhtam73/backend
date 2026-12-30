@@ -576,36 +576,51 @@ func TestEmailCodeSlotIsReleasedWhenNothingIsSent(t *testing.T) {
 	}
 }
 
+func TestEmailCodeFreshAccountGetsThreeCodes(t *testing.T) {
+	a := newCodeApp(t, 0)
+	a.registerNew("fresh@example.com", "password1")
+	a.requestCode(loginRequestPath, "fresh@example.com")
+	a.requestCode(resetRequestPath, "fresh@example.com")
+	a.advance(61 * time.Second)
+	a.requestCode(loginRequestPath, "fresh@example.com")
+	a.advance(61 * time.Second)
+	if n := a.accepted(loginRequestPath, "fresh@example.com", testIP); n != 0 {
+		t.Fatalf("fourth code: %d emails", n)
+	}
+}
+
 func TestEmailCodeNewAccountLimits(t *testing.T) {
-	// Default cap 20: 2 a day per new account, 5 for all new accounts together.
+	// Default cap 20: 3 a day per new account, 8 for all new accounts together.
 	a := newCodeApp(t, 0)
 	for _, name := range []string{"new1", "new2", "new3", "new4"} {
 		a.registerNew(name+"@example.com", "password1")
 	}
 	a.register("old@example.com", "password1")
 	ip := 0
-	want := func(path, name string, emails int) {
+	want := func(name string, emails int) {
 		t.Helper()
 		ip++
 		a.advance(61 * time.Second)
-		if n := a.accepted(path, name+"@example.com", "192.0.2."+strconv.Itoa(ip)); n != emails {
+		if n := a.accepted(resetRequestPath, name+"@example.com", "192.0.2."+strconv.Itoa(ip)); n != emails {
 			t.Fatalf("request %d %s: %d emails, want %d", ip, name, n, emails)
 		}
 	}
-	want(loginRequestPath, "new1", 1)
-	want(resetRequestPath, "new1", 1)
-	want(loginRequestPath, "new1", 0)
-	want(resetRequestPath, "new2", 1)
-	want(resetRequestPath, "new2", 1)
-	want(resetRequestPath, "new3", 1)
-	want(resetRequestPath, "new3", 0)
-	want(resetRequestPath, "new4", 0)
-	want(resetRequestPath, "old", 1)
+	for _, name := range []string{"new1", "new2"} {
+		for range authuc.EmailCodeNewAccountDaily {
+			want(name, 1)
+		}
+		want(name, 0)
+	}
+	want("new3", 1)
+	want("new3", 1)
+	want("new3", 0)
+	want("new4", 0)
+	want("old", 1)
 
 	// A day later nothing counts and the accounts are no longer new.
 	a.advance(24 * time.Hour)
-	for range 3 {
-		want(resetRequestPath, "new4", 1)
+	for range 4 {
+		want("new4", 1)
 	}
 }
 
