@@ -81,7 +81,9 @@ func softenUnknownCheekSides(s string, en bool) string {
 			if consumed[i] {
 				continue
 			}
-			repl := st.nextReplacement(m.side)
+			clause := clauseAround(s, m.start, m.end)
+			clauseBoth := sentenceHasBothCheeksColloquial(clause, en)
+			repl := st.nextReplacement(m.side, clauseBoth)
 			op := mentionReplaceOp(s, m, repl, st)
 			ops = append(ops, op)
 		}
@@ -103,11 +105,8 @@ func softenUnknownCheekSides(s string, en bool) string {
 func mentionReplaceOp(s string, m cheekSideMention, repl string, st *readingOrderState) cheekReplaceOp {
 	start, end := m.start, m.end
 	if st.en {
-		if ns := absorbPrecedingThe(s, start); ns >= 0 {
+		if ns := absorbPrecedingENDeterminer(s, start); ns >= 0 {
 			start = ns
-			if st.mentionCount == 1 && strings.EqualFold(repl, oneCheekEN) {
-				repl = oneCheekEN
-			}
 		}
 	} else if st.onlyOneSide {
 		if ns := absorbPrecedingBên(s, start); ns >= 0 {
@@ -117,16 +116,36 @@ func mentionReplaceOp(s string, m cheekSideMention, repl string, st *readingOrde
 	return cheekReplaceOp{start: start, end: end, text: repl}
 }
 
-func absorbPrecedingThe(s string, mentionStart int) int {
+func absorbPrecedingENDeterminer(s string, mentionStart int) int {
 	if mentionStart <= 0 {
 		return -1
 	}
 	look := s[:mentionStart]
-	re := regexp.MustCompile(`(?i)(?:^|[.!?;\n]+\s+|,\s*)(the)\s+$`)
-	if loc := re.FindStringSubmatchIndex(look); loc != nil && len(loc) >= 4 {
+	if loc := regexp.MustCompile(`(?i)(?:^|[.!?;\n]+\s+|,\s*)(the)\s+$`).FindStringSubmatchIndex(look); loc != nil && len(loc) >= 4 {
+		return loc[2]
+	}
+	if loc := regexp.MustCompile(`(?i)(?:^|[.!?;\n]+\s+|,\s*|\s)((?:your|my|his|her|their))\s+$`).FindStringSubmatchIndex(look); loc != nil && len(loc) >= 4 {
 		return loc[2]
 	}
 	return -1
+}
+
+func sentenceHasBothCheeksColloquial(clause string, en bool) bool {
+	if en {
+		return regexp.MustCompile(`(?i)\bboth\s+cheeks?\b`).MatchString(clause)
+	}
+	patterns := []string{
+		`(?i)(^|[^\p{L}\p{M}])cả\s+hai\s+bên\s+má($|[^\p{L}\p{M}])`,
+		`(?i)(^|[^\p{L}\p{M}])cả\s+hai\s+má($|[^\p{L}\p{M}])`,
+		`(?i)(^|[^\p{L}\p{M}])hai\s+bên\s+má($|[^\p{L}\p{M}])`,
+		`(?i)(^|[^\p{L}\p{M}])hai\s+má($|[^\p{L}\p{M}])`,
+	}
+	for _, p := range patterns {
+		if regexp.MustCompile(p).MatchString(clause) {
+			return true
+		}
+	}
+	return false
 }
 
 func absorbPrecedingBên(s string, mentionStart int) int {
@@ -372,8 +391,14 @@ func joinedSubjectSpanStart(s string, mentionStart int, en bool) int {
 	return mentionStart
 }
 
-func (st *readingOrderState) nextReplacement(side cheekSideKind) string {
+func (st *readingOrderState) nextReplacement(side cheekSideKind, clauseBoth bool) string {
 	if st.onlyOneSide {
+		if clauseBoth {
+			if st.en {
+				return oneCheekEN
+			}
+			return oneCheekVI
+		}
 		if st.en {
 			return cheekAreaEN
 		}
