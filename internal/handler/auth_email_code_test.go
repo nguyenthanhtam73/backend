@@ -465,7 +465,7 @@ func assertRetryAfter(t *testing.T, res *http.Response, payload map[string]any, 
 	}
 }
 
-func TestEmailCodeRequestLimitsSurviveRestart(t *testing.T) {
+func TestEmailCodeSendLimitsSurviveRestart(t *testing.T) {
 	a := newCodeApp(t, 500)
 	request := func(path, addr, ip string) (int, *http.Response, map[string]any) {
 		return a.post(path, ip, map[string]string{"email": addr})
@@ -485,6 +485,29 @@ func TestEmailCodeRequestLimitsSurviveRestart(t *testing.T) {
 	status, _, payload = request(loginRequestPath, "one@example.com", testIP)
 	wantError(t, status, payload, http.StatusTooManyRequests, "code_cooldown")
 
+	// Per address: five an hour across both purposes and any IP.
+	mustOK(resetRequestPath, "one@example.com", testIP)
+	for i := range 3 {
+		a.advance(61 * time.Second)
+		mustOK(loginRequestPath, "one@example.com", "192.0.2."+strconv.Itoa(i+1))
+	}
+	a.advance(61 * time.Second)
+	a.mount(500)
+	status, res, payload = request(loginRequestPath, "one@example.com", "192.0.2.99")
+	wantError(t, status, payload, http.StatusTooManyRequests, "code_rate_limited")
+	assertRetryAfter(t, res, payload, 3600)
+
+	// Ten a day.
+	a.advance(time.Hour)
+	for range 5 {
+		mustOK(loginRequestPath, "one@example.com", "192.0.2.50")
+		a.advance(61 * time.Second)
+	}
+	a.advance(time.Hour)
+	status, res, payload = request(loginRequestPath, "one@example.com", "192.0.2.51")
+	wantError(t, status, payload, http.StatusTooManyRequests, "code_rate_limited")
+	assertRetryAfter(t, res, payload, 24*3600)
+
 	// Per IP: fifteen an hour.
 	for i := range authuc.EmailCodePerIPHourly {
 		mustOK(loginRequestPath, "ip"+strconv.Itoa(i)+"@example.com", "198.51.100.9")
@@ -502,35 +525,54 @@ func TestEmailCodeRequestLimitsSurviveRestart(t *testing.T) {
 	wantError(t, status, payload, http.StatusTooManyRequests, "code_rate_limited")
 }
 
-// The per-address limits count emails sent and never show in the response.
-func TestEmailCodePerAddressSendLimitIsSilent(t *testing.T) {
+// The per-address limits count every accepted request, so an address that is
+// sent nothing reaches the 429 at the same point as one that gets each email.
+func TestEmailCodePerAddressLimitCountsEveryRequest(t *testing.T) {
 	a := newCodeApp(t, 500)
-	a.register("lan@example.com", "password1")
-	ip := 0
-	request := func(emails int) {
-		t.Helper()
-		ip++
-		a.advance(61 * time.Second)
-		if n := a.accepted(loginRequestPath, "lan@example.com", "192.0.2."+strconv.Itoa(ip)); n != emails {
-			t.Fatalf("request %d: %d emails, want %d", ip, n, emails)
+	a.register("member@example.com", "password1")
+	a.register("admin@example.com", "password1")
+	a.registerNew("new@example.com", "password1")
+
+	for i, tc := range []struct {
+		addr   string
+		emails int
+	}{
+		{"member@example.com", authuc.EmailCodePerEmailDaily},
+		{"new@example.com", authuc.EmailCodeNewAccountDaily},
+		{"admin@example.com", 0},
+		{"nobody@example.com", 0},
+	} {
+		ip := "198.51.100." + strconv.Itoa(i+1)
+		before := a.mailer.count()
+		request := func() (int, *http.Response, map[string]any) {
+			a.advance(61 * time.Second)
+			return a.post(loginRequestPath, ip, map[string]string{"email": tc.addr})
+		}
+		accept := func(n int) {
+			t.Helper()
+			for range n {
+				if status, _, payload := request(); status != http.StatusOK {
+					t.Fatalf("%s: %d %+v", tc.addr, status, payload)
+				}
+			}
+		}
+		limited := func(atMost int) {
+			t.Helper()
+			status, res, payload := request()
+			wantError(t, status, payload, http.StatusTooManyRequests, "code_rate_limited")
+			assertRetryAfter(t, res, payload, atMost)
+		}
+
+		accept(authuc.EmailCodePerEmailHourly)
+		limited(3600)
+		a.advance(time.Hour)
+		accept(authuc.EmailCodePerEmailDaily - authuc.EmailCodePerEmailHourly)
+		a.advance(time.Hour)
+		limited(24 * 3600)
+		if got := a.mailer.count() - before; got != tc.emails {
+			t.Fatalf("%s: %d emails, want %d", tc.addr, got, tc.emails)
 		}
 	}
-	for range authuc.EmailCodePerEmailHourly {
-		request(1)
-	}
-	a.mount(500)
-	for range 3 {
-		request(0)
-	}
-	// The three that sent nothing left the daily allowance alone.
-	a.advance(time.Hour)
-	for range authuc.EmailCodePerEmailDaily - authuc.EmailCodePerEmailHourly {
-		request(1)
-	}
-	a.advance(time.Hour)
-	request(0)
-	a.advance(24 * time.Hour)
-	request(1)
 }
 
 func TestEmailCodeDailySendCap(t *testing.T) {
@@ -677,7 +719,15 @@ func TestEmailCodeUnsentRequestKeepsPreviousCode(t *testing.T) {
 			a.register("lan@example.com", "password1")
 			code, ip := tc.setup(a)
 			a.advance(61 * time.Second)
-			a.accepted(loginRequestPath, "lan@example.com", ip)
+			want := http.StatusOK
+			if tc.name == "per-address limit" {
+				want = http.StatusTooManyRequests
+			}
+			before := a.mailer.count()
+			status, _, payload := a.post(loginRequestPath, ip, map[string]string{"email": "lan@example.com"})
+			if sent := a.mailer.count() - before; status != want || (tc.name != "failed send" && sent != 0) {
+				t.Fatalf("request: %d %+v, %d emails", status, payload, sent)
+			}
 			if status, _, out := a.post(loginPath, testIP, map[string]string{"email": "lan@example.com", "code": code}); status != http.StatusOK {
 				t.Fatalf("previous code: %d %+v", status, out)
 			}
@@ -685,28 +735,29 @@ func TestEmailCodeUnsentRequestKeepsPreviousCode(t *testing.T) {
 	}
 }
 
-// A failed send still uses the daily cap, which bounds calls to a broken
-// provider, but not the address or new-account allowance.
-func TestEmailCodeFailedSendsDoNotCount(t *testing.T) {
-	a := newCodeApp(t, 500)
+// A failed send counts as a request for the address, but does not use up a new
+// account's code emails.
+func TestEmailCodeFailedSendsKeepNewAccountAllowance(t *testing.T) {
+	a := newCodeApp(t, 0)
 	a.registerNew("lan@example.com", "password1")
-	a.mailer.err = errors.New("provider down")
-	ip := 0
-	request := func() {
+	request := func() int {
 		t.Helper()
-		ip++
 		a.advance(61 * time.Second)
-		if n := a.accepted(loginRequestPath, "lan@example.com", "192.0.2."+strconv.Itoa(ip)); n != 1 {
-			t.Fatalf("request %d: %d send attempts", ip, n)
-		}
+		return a.accepted(loginRequestPath, "lan@example.com", testIP)
 	}
-	for range authuc.EmailCodePerEmailHourly + 1 {
+	a.mailer.err = errors.New("provider down")
+	for range authuc.EmailCodePerEmailHourly - authuc.EmailCodeNewAccountDaily {
 		request()
 	}
 	a.mailer.err = nil
-	for range authuc.EmailCodeNewAccountDaily {
-		request()
+	for i := range authuc.EmailCodeNewAccountDaily {
+		if n := request(); n != 1 {
+			t.Fatalf("code %d after failed sends: %d emails", i+1, n)
+		}
 	}
+	a.advance(61 * time.Second)
+	status, _, payload := a.post(loginRequestPath, testIP, map[string]string{"email": "lan@example.com"})
+	wantError(t, status, payload, http.StatusTooManyRequests, "code_rate_limited")
 }
 
 // Members whose email was not sent must answer like addresses with no account,
@@ -1013,7 +1064,7 @@ func TestDeleteAccountRemovesEmailCodeRows(t *testing.T) {
 		&domain.AuthEmailCode{Purpose: domain.AuthEmailPurposeLogin, EmailHash: hash, CodeHash: "x", ExpiresAt: now.Add(time.Minute), CreatedAt: now},
 		&domain.AuthEmailCode{Purpose: domain.AuthEmailPurposeReset, EmailHash: "someone-else", CodeHash: "y", ExpiresAt: now.Add(time.Minute), CreatedAt: now},
 		&domain.AuthEmailLimitHit{ID: uuid.New(), Scope: domain.AuthEmailHitRequestEmail, Purpose: "login", KeyHash: hash, CreatedAt: now},
-		&domain.AuthEmailLimitHit{ID: uuid.New(), Scope: domain.AuthEmailHitSendEmail, Purpose: "login", KeyHash: hash, CreatedAt: now},
+		&domain.AuthEmailLimitHit{ID: uuid.New(), Scope: domain.AuthEmailHitSendAccount, Purpose: "login", KeyHash: hash, CreatedAt: now},
 		&domain.AuthEmailLimitHit{ID: uuid.New(), Scope: domain.AuthEmailHitWrongGuess, Purpose: "login", KeyHash: hash, CreatedAt: now},
 		&domain.AuthEmailLimitHit{ID: uuid.New(), Scope: domain.AuthEmailHitSend, Purpose: "login", CreatedAt: now},
 	} {
