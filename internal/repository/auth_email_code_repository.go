@@ -16,7 +16,7 @@ import (
 var (
 	// ErrAuthEmailCooldown means a code for this address was requested too recently.
 	ErrAuthEmailCooldown = errors.New("email code resend cooldown")
-	// ErrAuthEmailRateLimited means a per-IP cap is full.
+	// ErrAuthEmailRateLimited means a per-address or per-IP cap is full.
 	ErrAuthEmailRateLimited = errors.New("email code rate limited")
 	// ErrAuthEmailDailyCap means the whole service sent its daily maximum.
 	ErrAuthEmailDailyCap = errors.New("email code daily cap reached")
@@ -36,14 +36,14 @@ const (
 )
 
 // AuthEmailLimits are the caps on code requests and on the emails they cause.
+// Cooldown and the Email and IP fields count every accepted request, whether or
+// not it leads to an email, so their refusals say nothing about accounts.
 type AuthEmailLimits struct {
-	// Cooldown, IPHourly and IPDaily limit requests, for any address.
-	Cooldown time.Duration
-	IPHourly int
-	IPDaily  int
-	// EmailHourly and EmailDaily limit emails sent to one address.
+	Cooldown    time.Duration
 	EmailHourly int
 	EmailDaily  int
+	IPHourly    int
+	IPDaily     int
 	// DailySends caps emails handed to the provider in any 24 hours. The fields
 	// below are shares of it, and each must be at least 1.
 	DailySends int
@@ -154,6 +154,8 @@ func (r *AuthEmailCodeRepository) ReserveRequest(ctx context.Context, purpose, e
 			limit      int
 			window     time.Duration
 		}{
+			{domain.AuthEmailHitRequestEmail, emailHash, lim.EmailHourly, authEmailHour},
+			{domain.AuthEmailHitRequestEmail, emailHash, lim.EmailDaily, authEmailDay},
 			{domain.AuthEmailHitRequestIP, ipHash, lim.IPHourly, authEmailHour},
 			{domain.AuthEmailHitRequestIP, ipHash, lim.IPDaily, authEmailDay},
 		} {
@@ -209,7 +211,6 @@ type AuthEmailClaim struct {
 // Limits that ClaimSend can report as reached.
 const (
 	AuthEmailLimitIP             = "ip"
-	AuthEmailLimitAddress        = "address"
 	AuthEmailLimitNewAccount     = "new_account"
 	AuthEmailLimitNewAccountPool = "new_account_pool"
 )
@@ -220,34 +221,29 @@ type AuthEmailClaimResult struct {
 	Refused string
 	// Used is how many slots of the daily cap are taken.
 	Used int
-	// RecipientMarks count this email against the address and new-account
-	// limits. Pass them to ReleaseRecipient if the email is not sent.
+	// RecipientMarks count this email against the new-account limits. Pass them
+	// to ReleaseRecipient if the email is not sent.
 	RecipientMarks []uuid.UUID
 }
 
-// ClaimSend keeps the slot for this recipient if the per-IP, per-address and
-// new-account limits allow it, and counts the email against each.
+// ClaimSend keeps the slot for this recipient if the per-IP and new-account
+// limits allow it, and counts the email against each.
 func (r *AuthEmailCodeRepository) ClaimSend(ctx context.Context, c AuthEmailClaim, lim AuthEmailLimits, now time.Time) (res AuthEmailClaimResult, err error) {
 	now = now.UTC()
 	type check struct {
 		name, scope, key string
 		limit            int
-		window           time.Duration
 	}
-	checks := []check{
-		{AuthEmailLimitIP, domain.AuthEmailHitSendIP, c.IPHash, lim.IPSends, authEmailDay},
-		{AuthEmailLimitAddress, domain.AuthEmailHitSendEmail, c.EmailHash, lim.EmailHourly, authEmailHour},
-		{AuthEmailLimitAddress, domain.AuthEmailHitSendEmail, c.EmailHash, lim.EmailDaily, authEmailDay},
-	}
+	checks := []check{{AuthEmailLimitIP, domain.AuthEmailHitSendIP, c.IPHash, lim.IPSends}}
 	if c.NewAccount {
 		checks = append(checks,
-			check{AuthEmailLimitNewAccount, domain.AuthEmailHitSendEmail, c.EmailHash, lim.NewAccountSends, authEmailDay},
-			check{AuthEmailLimitNewAccountPool, domain.AuthEmailHitSendNew, "", lim.NewPoolSends, authEmailDay},
+			check{AuthEmailLimitNewAccount, domain.AuthEmailHitSendAccount, c.EmailHash, lim.NewAccountSends},
+			check{AuthEmailLimitNewAccountPool, domain.AuthEmailHitSendNew, "", lim.NewPoolSends},
 		)
 	}
 	err = r.locked(ctx, []string{authEmailSendLock}, func(tx *gorm.DB) error {
 		for _, k := range checks {
-			wait, err := authEmailWindowWait(tx, k.scope, k.key, k.limit, k.window, now)
+			wait, err := authEmailWindowWait(tx, k.scope, k.key, k.limit, authEmailDay, now)
 			if err != nil {
 				return err
 			}
@@ -256,15 +252,13 @@ func (r *AuthEmailCodeRepository) ClaimSend(ctx context.Context, c AuthEmailClai
 				return releaseAuthEmailSlot(tx, c.Slot)
 			}
 		}
-		address := authEmailHit(domain.AuthEmailHitSendEmail, c.Purpose, c.EmailHash, now)
-		marks := []*domain.AuthEmailLimitHit{address}
-		res.RecipientMarks = []uuid.UUID{address.ID}
+		marks := []*domain.AuthEmailLimitHit{authEmailHit(domain.AuthEmailHitSendIP, c.Purpose, c.IPHash, now)}
 		if c.NewAccount {
+			account := authEmailHit(domain.AuthEmailHitSendAccount, c.Purpose, c.EmailHash, now)
 			pool := authEmailHit(domain.AuthEmailHitSendNew, c.Purpose, "", now)
-			marks = append(marks, pool)
-			res.RecipientMarks = append(res.RecipientMarks, pool.ID)
+			marks = append(marks, account, pool)
+			res.RecipientMarks = []uuid.UUID{account.ID, pool.ID}
 		}
-		marks = append(marks, authEmailHit(domain.AuthEmailHitSendIP, c.Purpose, c.IPHash, now))
 		if err := tx.Create(marks).Error; err != nil {
 			return err
 		}
@@ -275,10 +269,13 @@ func (r *AuthEmailCodeRepository) ClaimSend(ctx context.Context, c AuthEmailClai
 	return res, err
 }
 
-// ReleaseRecipient undoes the address and new-account counts of a failed send.
+// ReleaseRecipient undoes the new-account counts of a failed send.
 // The slot of the daily cap and the IP count stay, which bounds how often a
 // failing provider is called.
 func (r *AuthEmailCodeRepository) ReleaseRecipient(ctx context.Context, marks []uuid.UUID) error {
+	if len(marks) == 0 {
+		return nil
+	}
 	return r.locked(ctx, []string{authEmailSendLock}, func(tx *gorm.DB) error {
 		return tx.Where("id IN ?", marks).Delete(&domain.AuthEmailLimitHit{}).Error
 	})

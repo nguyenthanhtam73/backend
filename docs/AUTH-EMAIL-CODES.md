@@ -72,7 +72,7 @@ sign in; call `/auth/login` next. That works immediately.
 | 400 | `invalid_password` | Under 8 characters after trimming, or over 72 bytes. The code is not spent |
 | 429 | `code_attempts_exceeded` | Five wrong codes for this address and flow since its last code request, within 10 minutes. Same with or without an account |
 | 429 | `code_cooldown` | Same address and flow within 60 seconds |
-| 429 | `code_rate_limited` | Per-IP limit. The per-address limits are silent |
+| 429 | `code_rate_limited` | Per-address or per-IP request limit. Same with or without an account |
 | 429 | `code_daily_limit` | The daily cap for this flow is used up. Login can run out while reset still works. Password login still works |
 | 503 | `email_code_unavailable` | Email is not configured |
 | 503 | `database_unavailable` | Database error |
@@ -87,11 +87,13 @@ sign in; call `/auth/login` next. That works immediately.
 | Code lifetime | 10 minutes |
 | Wrong guesses | 5 per emailed code, and 5 per address and flow after each request |
 | Resend cooldown, per address and flow | 60 seconds |
-| Code emails per address, both flows | 5 per hour, 10 per 24 hours. Over this: accepted, not sent |
+| Requests per address, both flows | 5 per hour, 10 per 24 hours |
 | Requests per IP (IPv6 per /64) | 15 per hour, 40 per 24 hours |
 | Code submissions per IP | 30 per 15 minutes |
 
-All are stored in Postgres and survive restarts.
+All are stored in Postgres and survive restarts. The request limits count every
+accepted request, whether or not it leads to an email, so their 429 says nothing
+about the account.
 
 ### Daily cap on code emails
 
@@ -116,7 +118,7 @@ These answer the normal 200, because saying otherwise would reveal whether the
 account exists or how old it is:
 
 - no account, an inactive or non-password account, or an admin or skin reviewer;
-- the per-address, per-IP or new-account limits above;
+- the per-IP or new-account limits above;
 - an address Resend has already rejected as invalid on a reminder
   (`email_reminder_suppressed_at` with fewer than 3 failures). Unsubscribes and
   suppressions built from other 4xx errors do not count;
@@ -126,21 +128,9 @@ In all of these the previous code keeps working until it expires. A real user
 behind a busy carrier IP can hit the per-IP limit; password login still works for
 them.
 
-### Why the per-address limits are silent
-
-They count only emails Resend accepted, so a request that sends nothing does not
-use them up. Only real accounts are sent email, so a visible per-address 429
-would show which addresses are registered. The cost is that a user over the limit
-is not told.
-
-- Load: requests for one address are bounded by the cooldown and the per-IP
-  request limits. A dropped request costs a few queries and no email. A failed
-  send keeps its cap slot and IP count, so a failing Resend is tried for at most
-  the daily cap.
-- What still leaks: the daily cap, the per-IP share and the new-account total
-  count only real sends. Someone requesting codes for their own accounts could
-  infer that another request sent an email, from where their own stop arriving.
-  `/auth/register` already answers `email_taken`.
+The daily cap, the per-IP share and the new-account total count only real sends.
+Someone using up one of them with their own accounts could infer whether another
+request sent an email. `/auth/register` already answers `email_taken`.
 
 ## Behaviour
 
