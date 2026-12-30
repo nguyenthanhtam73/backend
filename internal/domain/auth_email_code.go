@@ -22,10 +22,13 @@ const (
 	// accepted and released if nothing is sent. It has no key, so the cap
 	// survives account deletion without identifying anyone.
 	AuthEmailHitSend = "send"
-	// The next three mark a sent email against a smaller share of the cap.
-	AuthEmailHitSendIP      = "send_ip"      // keyed by IP hash
-	AuthEmailHitSendNew     = "send_new"     // any new account, no key
-	AuthEmailHitSendAccount = "send_account" // one new account, keyed by address hash
+	// The next three count a sent email against a smaller limit.
+	AuthEmailHitSendIP    = "send_ip"    // keyed by IP hash
+	AuthEmailHitSendEmail = "send_email" // keyed by address hash
+	AuthEmailHitSendNew   = "send_new"   // any new account, no key
+	// AuthEmailHitWrongGuess is one rejected code, keyed by address hash. It is
+	// counted whether or not a code exists, so it says nothing about accounts.
+	AuthEmailHitWrongGuess = "guess"
 )
 
 // AuthEmailCode is the single outstanding code for one (purpose, address).

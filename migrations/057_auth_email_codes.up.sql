@@ -4,10 +4,10 @@
 -- cmd/api runs this file at boot: repository.AutoMigrate executes the same
 -- text on Postgres (see applyAuthEmailCodes). Safe to run again.
 --
--- auth_email_codes holds at most one code per (purpose, address); a new request
--- replaces it. email_hash is SHA-256 of the normalized address and code_hash is
--- an HMAC, so neither the address nor the code is stored. A row is also written
--- for addresses with no account, so both cases behave the same on verify.
+-- auth_email_codes holds at most one code per (purpose, address), written once
+-- the email carrying it is accepted and replaced by the next one. email_hash is
+-- SHA-256 of the normalized address and code_hash is an HMAC, so neither the
+-- address nor the code is stored.
 --
 -- auth_email_limit_hits is one row per counted event. There is no foreign key
 -- to users. Account deletion removes the rows keyed by the account's address.

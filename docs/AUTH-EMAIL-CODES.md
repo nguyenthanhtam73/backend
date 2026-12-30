@@ -70,9 +70,9 @@ sign in; call `/auth/login` next. That works immediately.
 | 400 | `invalid_email` | Address is malformed |
 | 400 | `invalid_code` | Wrong, expired, used, replaced, or no code |
 | 400 | `invalid_password` | Under 8 characters after trimming, or over 72 bytes. The code is not spent |
-| 429 | `code_attempts_exceeded` | Five wrong guesses. Request a new code |
+| 429 | `code_attempts_exceeded` | Five wrong codes for this address and flow since its last code request, within 10 minutes. Same with or without an account |
 | 429 | `code_cooldown` | Same address and flow within 60 seconds |
-| 429 | `code_rate_limited` | Per-address or per-IP limit |
+| 429 | `code_rate_limited` | Per-IP limit. The per-address limits are silent |
 | 429 | `code_daily_limit` | The daily cap for this flow is used up. Login can run out while reset still works. Password login still works |
 | 503 | `email_code_unavailable` | Email is not configured |
 | 503 | `database_unavailable` | Database error |
@@ -85,9 +85,9 @@ sign in; call `/auth/login` next. That works immediately.
 | Limit | Value |
 |-------|-------|
 | Code lifetime | 10 minutes |
-| Wrong guesses per code | 5 |
+| Wrong guesses | 5 per emailed code, and 5 per address and flow after each request |
 | Resend cooldown, per address and flow | 60 seconds |
-| Requests per address, both flows | 5 per hour, 10 per 24 hours |
+| Code emails per address, both flows | 5 per hour, 10 per 24 hours. Over this: accepted, not sent |
 | Requests per IP (IPv6 per /64) | 15 per hour, 40 per 24 hours |
 | Code submissions per IP | 30 per 15 minutes |
 
@@ -106,9 +106,9 @@ whole cap. All windows are rolling 24 hours; shares round down, with a floor of 
 | To one account under 24 hours old | fixed | 3 | accepted, not sent |
 | To all accounts under 24 hours old together | 40% | 8 | accepted, not sent |
 
-A slot of the cap is taken when the request is accepted and given back if
-nothing is sent, so an accepted request is never dropped for the total or login
-limit.
+A slot of the cap is taken when the request is accepted and given back if no send
+is attempted, so an accepted request is never dropped for the total or login
+limit. A failed send keeps its slot.
 
 ### Accepted but not sent
 
@@ -116,13 +116,31 @@ These answer the normal 200, because saying otherwise would reveal whether the
 account exists or how old it is:
 
 - no account, an inactive or non-password account, or an admin or skin reviewer;
-- the per-IP or new-account limits above;
+- the per-address, per-IP or new-account limits above;
 - an address Resend has already rejected as invalid on a reminder
   (`email_reminder_suppressed_at` with fewer than 3 failures). Unsubscribes and
-  suppressions built from other 4xx errors do not count.
+  suppressions built from other 4xx errors do not count;
+- Resend refused or failed the send.
 
-A real user behind a busy carrier IP can hit the per-IP limit; password login
-still works for them.
+In all of these the previous code keeps working until it expires. A real user
+behind a busy carrier IP can hit the per-IP limit; password login still works for
+them.
+
+### Why the per-address limits are silent
+
+They count only emails Resend accepted, so a request that sends nothing does not
+use them up. Only real accounts are sent email, so a visible per-address 429
+would show which addresses are registered. The cost is that a user over the limit
+is not told.
+
+- Load: requests for one address are bounded by the cooldown and the per-IP
+  request limits. A dropped request costs a few queries and no email. A failed
+  send keeps its cap slot and IP count, so a failing Resend is tried for at most
+  the daily cap.
+- What still leaks: the daily cap, the per-IP share and the new-account total
+  count only real sends. Someone requesting codes for their own accounts could
+  infer that another request sent an email, from where their own stop arriving.
+  `/auth/register` already answers `email_taken`.
 
 ## Behaviour
 
@@ -131,7 +149,11 @@ still works for them.
   creates an account.
 - The request answers before the account lookup, so timing does not depend on
   whether the address exists.
-- One live code per address and flow; a new request replaces it.
+- One live code per address and flow. It is replaced only when Resend accepts the
+  new email, and no code is stored for an address that is sent nothing. A code
+  expires 10 minutes after the request that created it.
+- If the connection to Resend drops after it accepted an email, the send counts
+  as failed: the code in that email does not work and the previous one does.
 - Codes are stored as an HMAC keyed from `DADIARY_JWT_SECRET` and are not logged.
 - A password reset revokes every refresh session and raises
   `users.password_version`. Access and refresh tokens carry that number (`pwv`)
@@ -157,7 +179,9 @@ The same Resend account sends reminder email.
 |---------|---------|
 | `auth email code: half of daily cap used` | Warning, at most once a day per process |
 | `auth email code: daily cap reached, request refused` | A request got `code_daily_limit` |
-| `auth email code: share of daily cap full, not sent` | `share` is `ip`, `new_account` or `new_account_pool` |
+| `auth email code: send limit reached, not sent` | `limit` is `ip`, `address`, `new_account` or `new_account_pool` |
+| `auth email code: send failed` | Resend refused or failed the send |
+| `auth email code: sent code could not be stored` | Database error after a send. The emailed code will not work |
 
 ## Client IP
 
