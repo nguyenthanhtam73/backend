@@ -113,25 +113,13 @@ func ApplyCheckInDetail(labels map[string]any, parsed *CoachStructuredOutput, vi
 	}
 }
 
-// cheekZonesForSave maps the image-reading step's cheek keys onto the user's
-// face before the zone filter and before fallback notes. It uses
-// ShouldSwapCheeks, including when web sends no photo_meta (that function
-// swaps). A user-picked zone close-up stays as labeled. Android keeps the
-// keys the coach wrote. This runs at save time and does not rewrite a row
-// that was already stored.
+// cheekZonesForSave returns vision cheek keys for storage. Vision and coach
+// prompts both define left_cheek/right_cheek as the user's own cheeks (see
+// VisionMorphologyRules). No mirror or photo-edge remap runs here.
 func cheekZonesForSave(visionRaw string, photoCtx json.RawMessage, clientKind string) []visionZone {
-	zones := zoneObservationValues(visionRaw)
-	if IsAndroidCoachVoice(clientKind) || len(zones) == 0 {
-		return zones
-	}
-	doc := dto.DecodePhotoContext(photoCtx)
-	if !ShouldSwapCheeks(doc) {
-		return zones
-	}
-	for i := range zones {
-		zones[i].Zone = flipZoneKey(zones[i].Zone)
-	}
-	return zones
+	_ = photoCtx
+	_ = clientKind
+	return zoneObservationValues(visionRaw)
 }
 
 func decodeZoneNotes(raw json.RawMessage) []dto.CoachZoneNote {
