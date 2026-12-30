@@ -224,7 +224,8 @@ const CheckInDetailJSONFields = `Also include these photo check-in keys:
 }
 zone_notes: max 5, one short sentence each. Empty array when PHOTO_EVIDENCE=skip.
 skin_score_notes: all 4 keys, including overall. One short everyday sentence each. Do not put these sentences under the numeric gauge keys.
-Never write "hàng rào", "hàng rào da", or "hàng rào bảo vệ" in zone notes, gauge reasons, or clarify questions. Say "lớp bảo vệ da", never "hàng rào" / "hàng rào da" / "hàng rào bảo vệ". Do not write "lớp bảo vệ da da".` + PublicFacingCopyBan
+Never write "hàng rào", "hàng rào da", or "hàng rào bảo vệ" in zone notes, gauge reasons, or clarify questions. Say "lớp bảo vệ da", never "hàng rào" / "hàng rào da" / "hàng rào bảo vệ". Do not write "lớp bảo vệ da da".
+In clarify_questions and follow-up questions: never ask for another photo, a side-light shot, or an angled/profile photo — users only submit one front-facing photo; ask what they can answer by touch/feel instead (raised or flat, firm or soft, pain/itch, how long). At most one question.` + PublicFacingCopyBan
 
 // PublicFacingCopyBan tells the model that sentences a person reads stay in
 // everyday words. JSON keys above stay as specified; this ban is about the

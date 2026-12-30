@@ -62,13 +62,12 @@ func OnboardingSkinAnalyze(ctx context.Context, cfg *config.Config, httpClient *
 		model = "gpt-4o"
 	}
 
+	imageCount := len(images)
 	parsed, err := onboardingVisionPass(ctx, cfg, httpClient, images, locale, model)
 	if err != nil {
 		return nil, err
 	}
-	parsed.NonDiagnostic = normalizeOnboardingDisclaimer(parsed.NonDiagnostic, locale)
-
-	imageCount := len(images)
+	parsed.NonDiagnostic = normalizeOnboardingDisclaimer(parsed.NonDiagnostic, locale, imageCount)
 	coachNotes, coachMeta, coachErr := onboardingCoachPass(ctx, cfg, httpClient, parsed, locale)
 	if coachErr != nil {
 		slog.Warn("onboarding skin: coach pass failed, using vision fallback", "err", coachErr)
@@ -260,6 +259,9 @@ func fallbackOnboardingCoachingNotes(vision *dto.OnboardingSkinAnalyzeResponse, 
 		p2 := fmt.Sprintf("Overall your skin looks like %s with a %s — the main thing to focus on is %s.",
 			skin, tone, concern)
 		p3 := "Soft read from photos only — tweak anything that doesn't match how your skin feels."
+		if imageCount <= 1 {
+			p3 = "Soft read from the photo only — tweak anything that doesn't match how your skin feels."
+		}
 		p4 := fmt.Sprintf("Start simple: gentle cleanser + moisturizer + morning sunscreen; focus on %s first.", concern)
 		return strings.Join([]string{p1, p2, p3, p4}, "\n\n")
 	}

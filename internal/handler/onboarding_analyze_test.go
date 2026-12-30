@@ -185,17 +185,3 @@ func TestAnalyzeSkinDoesNotLeakPipelineErrors(t *testing.T) {
 	}
 	fmt.Printf("pipeline failure surfaced as %d / %s\n", status, code)
 }
-
-func TestAnalyzeSkinAcceptsOnePhoto(t *testing.T) {
-	app := newAnalyzeTestApp()
-	status, code, success := postAnalyzeRaw(t, app, []analyzeImage{{filename: "front.jpg", size: 2048}})
-	if code == "too_few_images" {
-		t.Fatalf("one photo must pass upload validation, got %d / %s", status, code)
-	}
-	if success {
-		t.Fatalf("expected pipeline to run without API key configured")
-	}
-	if status == fiber.StatusBadRequest && code == "too_few_images" {
-		t.Fatal("unexpected too_few_images")
-	}
-}

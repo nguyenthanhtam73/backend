@@ -146,6 +146,45 @@ func TestOnboardingPhotoQualityTips_PoorOnePhoto(t *testing.T) {
 	}
 }
 
+func TestNormalizeOnboardingDisclaimer_ENSingularPhoto(t *testing.T) {
+	t.Parallel()
+	one := normalizeOnboardingDisclaimer("", "en", 1)
+	if strings.Contains(strings.ToLower(one), "photos") {
+		t.Fatalf("single-photo default: %q", one)
+	}
+	if !strings.Contains(one, "the photo") {
+		t.Fatalf("single-photo default: %q", one)
+	}
+	two := normalizeOnboardingDisclaimer("", "en", 2)
+	if !strings.Contains(two, "photos") {
+		t.Fatalf("multi-photo default: %q", two)
+	}
+	fromModel := normalizeOnboardingDisclaimer("Friendly read from photos, not a diagnosis.", "en", 1)
+	if strings.Contains(strings.ToLower(fromModel), "photos") {
+		t.Fatalf("singularized model disclaimer: %q", fromModel)
+	}
+}
+
+func TestFallbackOnboardingCoachingNotes_ENSingularPhoto(t *testing.T) {
+	t.Parallel()
+	vision := &dto.OnboardingSkinAnalyzeResponse{
+		SkinTypeGuess:  "combination",
+		UndertoneGuess: "warm",
+		MainConcerns:   []string{"comedones"},
+	}
+	one := fallbackOnboardingCoachingNotes(vision, "en", 1)
+	if strings.Contains(one, "Soft read from photos only") {
+		t.Fatalf("single image fallback: %q", one)
+	}
+	if !strings.Contains(one, "Soft read from the photo only") {
+		t.Fatalf("single image fallback: %q", one)
+	}
+	two := fallbackOnboardingCoachingNotes(vision, "en", 2)
+	if !strings.Contains(two, "Soft read from photos only") {
+		t.Fatalf("two images fallback: %q", two)
+	}
+}
+
 func TestOnboardingVisionPass_AcceptsSingleImage(t *testing.T) {
 	var lastBody string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
