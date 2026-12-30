@@ -113,6 +113,30 @@ func TestRewritePhotoEdgeCheekCue_Table(t *testing.T) {
 			want: "Hai bên má đều khô.",
 		},
 		{
+			name: "VI slash both", in: "Má trái/phải đều khô.", known: false,
+			want: "Hai bên má đều khô.",
+		},
+		{
+			name: "VI và phải no đều", in: "Má trái và phải hơi khô.", known: false,
+			want: "Hai bên má hơi khô.",
+		},
+		{
+			name: "VI phải và trái", in: "Má phải và trái đỏ nhẹ.", known: false,
+			want: "Hai bên má đỏ nhẹ.",
+		},
+		{
+			name: "VI phải must unchanged", in: "Bạn phải bôi kem chống nắng.", known: false,
+			want: "Bạn phải bôi kem chống nắng.",
+		},
+		{
+			name: "VI trái cây unchanged", in: "Uống nước ép trái cây.", known: false,
+			want: "Uống nước ép trái cây.",
+		},
+		{
+			name: "mixed VI note EN cheek unknown locale vi", in: "Má trái hơi đỏ; small spot on the left cheek.", known: false, en: false,
+			want: "Vùng má hơi đỏ; small spot on the cheek area.",
+		},
+		{
 			name: "unknown bên má trái single", in: "Bên má trái đỏ.", known: false,
 			want: "Vùng má đỏ.",
 		},
@@ -145,8 +169,16 @@ func TestRewritePhotoEdgeCheekCue_Table(t *testing.T) {
 			want: "Cheek area looks dry.",
 		},
 		{
-			name: "EN unknown dual clause articles", in: "The left cheek is red, the right cheek is fine.", known: false, en: true,
-			want: "One cheek is red, the other is fine.",
+			name: "EN unknown dual clause articles", in: "The left cheek is red and the right cheek is fine.", known: false, en: true,
+			want: "One cheek is red and the other is fine.",
+		},
+		{
+			name: "EN both the cheeks", in: "Both the left cheek and the right cheek look dry.", known: false, en: true,
+			want: "Both cheeks look dry.",
+		},
+		{
+			name: "EN the left and the right cheek", in: "the left and the right cheek look dry", known: false, en: true,
+			want: "both cheeks look dry",
 		},
 		{
 			name: "EN both cheeks joined phrase", in: "Both left cheek and right cheek look dry.", known: false, en: true,
@@ -201,56 +233,111 @@ func TestPolishUnknownCheekZoneNotes_Paired(t *testing.T) {
 func TestApplyCheekSideCopyAtSave_AllFields(t *testing.T) {
 	t.Parallel()
 	labels := map[string]any{
-		"cheek_side_known":    false,
-		"situation_analysis":  "Má trái đỏ.",
-		"concern_alignment":   "Khớp má phải.",
-		"photo_limited_note":    "Má trái mờ.",
-		"summary_notes":         "Má phải ổn.",
-		"strengths":           []string{"Má trái sạch."},
-		"routine_hints":       []string{"Sáng: chăm má phải."},
-		"avoid_or_patch":      []string{"Đừng chạm má trái."},
-		"clarify_questions":   []string{"Má phải có đau không?"},
-		"care_suggestions":    []CoachCareSuggestion{{Step: "Dưỡng má trái", Why: "Má phải khô"}},
-		"improvements":        []dto.CoachImprovementItem{{Tip: "Chăm má trái", Why: "Má phải đỏ"}},
-		"product_guidance":    []dto.ProductGuidanceItem{{Why: "Má trái khô"}},
-		"visible_observations": []string{"Má phải hơi đỏ"},
-		"zone_notes":          []dto.CoachZoneNote{{Zone: "chin", Note: "Má trái nhẹ."}},
-		"skin_score_notes":    &dto.SkinCoachScoreNotes{Overall: "Má phải ổn."},
+		"cheek_side_known":     false,
+		"situation_analysis":   "Má trái đỏ, left cheek too.",
+		"concern_alignment":      "Khớp má phải / right cheek.",
+		"photo_limited_note":     "Má trái mờ, trái/phải khó so.",
+		"summary_notes":          "Má phải ổn; the left cheek is fine.",
+		"strengths":            []string{"Má trái sạch, right cheek calm."},
+		"routine_hints":        []string{"Sáng: chăm má phải và left cheek."},
+		"avoid_or_patch":       []string{"Đừng chạm má trái, left side of the image unclear."},
+		"clarify_questions":    []string{"Má phải có đau không? Any right cheek pain?"},
+		"care_suggestions":     []CoachCareSuggestion{{Step: "Dưỡng má trái", Why: "Má phải khô, left cheek dry"}},
+		"improvements":           []dto.CoachImprovementItem{{Tip: "Chăm má trái", Why: "Má phải đỏ, right cheek red"}},
+		"product_guidance":       []dto.ProductGuidanceItem{{Why: "Má trái khô, left cheek needs moisture"}},
+		"visible_observations":   []string{"Má phải hơi đỏ, right cheek slight flush"},
+		"zone_notes":             []dto.CoachZoneNote{{Zone: "left_cheek", Note: "Má trái nhẹ."}, {Zone: "right_cheek", Note: "Má phải ổn."}},
+		"skin_score_notes":       &dto.SkinCoachScoreNotes{Overall: "Má phải ổn, left cheek ok."},
 	}
 	parsed := &CoachStructuredOutput{
-		SummaryNotes:     "Má trái và má phải đều khô.",
-		Strengths:        []string{"Gửi ảnh má trái."},
+		SummaryNotes: "Má trái và má phải đều khô; both cheeks dry.",
+		Strengths:    []string{"Gửi ảnh má trái, left cheek visible."},
 		Improvements: []struct {
 			Tip string `json:"tip"`
 			Why string `json:"why"`
-		}{{Tip: "Dưỡng má phải", Why: "Má trái đỏ"}},
-		RoutineHints:     []string{"Tối: má phải"},
-		AvoidOrPatch:     []string{"má trái"},
-		CareSuggestions:  []CoachCareSuggestion{{Step: "Má phải", Why: "má trái"}},
+		}{{Tip: "Dưỡng má phải", Why: "Má trái đỏ, right cheek inflamed"}},
+		RoutineHints:        []string{"Tối: má phải, right cheek"},
+		AvoidOrPatch:        []string{"má trái, left cheek"},
+		CareSuggestions:       []CoachCareSuggestion{{Step: "Má phải", Why: "má trái, left cheek"}},
+		SafetyReminders:       []string{"Má trái đỏ, left cheek irritated"},
+		MedicalDisclaimer:     "Not about má phải or right cheek diagnosis.",
+		ProductGuidance:       []dto.ProductGuidanceItem{{Why: "For má trái and left cheek"}},
+		ProductSuggestions:    []dto.ProductSuggestion{{ProductName: "Serum", Reason: "má phải / right cheek"}},
 	}
 	ApplyCheekSideCopyAtSave(labels, parsed, nil, "vi")
-	assertNoCheekSides(t, labels["situation_analysis"].(string))
-	assertNoCheekSides(t, parsed.SummaryNotes)
-	assertNoCheekSides(t, parsed.Improvements[0].Tip)
-	improvements, _ := labels["improvements"].([]dto.CoachImprovementItem)
-	assertNoCheekSides(t, improvements[0].Tip)
-	for _, f := range []string{
-		labels["situation_analysis"].(string),
-		labels["concern_alignment"].(string),
-		labels["photo_limited_note"].(string),
-		labels["summary_notes"].(string),
-		parsed.SummaryNotes,
-	} {
-		assertNoCheekSides(t, f)
+
+	var stringsToCheck []string
+	for _, k := range []string{"situation_analysis", "concern_alignment", "photo_limited_note", "summary_notes"} {
+		if v, ok := labels[k].(string); ok {
+			stringsToCheck = append(stringsToCheck, v)
+		}
+	}
+	for _, key := range []string{"strengths", "routine_hints", "avoid_or_patch", "clarify_questions", "visible_observations"} {
+		if arr, ok := labels[key].([]string); ok {
+			stringsToCheck = append(stringsToCheck, arr...)
+		}
+	}
+	if arr, ok := labels["care_suggestions"].([]CoachCareSuggestion); ok {
+		for _, c := range arr {
+			stringsToCheck = append(stringsToCheck, c.Step, c.Why)
+		}
+	}
+	if arr, ok := labels["improvements"].([]dto.CoachImprovementItem); ok {
+		for _, c := range arr {
+			stringsToCheck = append(stringsToCheck, c.Tip, c.Why)
+		}
+	}
+	if arr, ok := labels["product_guidance"].([]dto.ProductGuidanceItem); ok {
+		for _, c := range arr {
+			stringsToCheck = append(stringsToCheck, c.Why)
+		}
+	}
+	if zn, ok := labels["zone_notes"].([]dto.CoachZoneNote); ok {
+		for _, z := range zn {
+			stringsToCheck = append(stringsToCheck, z.Note)
+		}
+	}
+	if sn, ok := labels["skin_score_notes"].(*dto.SkinCoachScoreNotes); ok && sn != nil {
+		stringsToCheck = append(stringsToCheck, sn.Overall)
+	}
+	stringsToCheck = append(stringsToCheck, parsed.SummaryNotes)
+	stringsToCheck = append(stringsToCheck, parsed.Strengths...)
+	stringsToCheck = append(stringsToCheck, parsed.RoutineHints...)
+	stringsToCheck = append(stringsToCheck, parsed.AvoidOrPatch...)
+	for _, imp := range parsed.Improvements {
+		stringsToCheck = append(stringsToCheck, imp.Tip, imp.Why)
+	}
+	for _, c := range parsed.CareSuggestions {
+		stringsToCheck = append(stringsToCheck, c.Step, c.Why)
+	}
+	stringsToCheck = append(stringsToCheck, parsed.SafetyReminders...)
+	stringsToCheck = append(stringsToCheck, parsed.MedicalDisclaimer)
+	for _, pg := range parsed.ProductGuidance {
+		stringsToCheck = append(stringsToCheck, pg.Why)
+	}
+	for _, ps := range parsed.ProductSuggestions {
+		stringsToCheck = append(stringsToCheck, ps.Reason)
+	}
+
+	for _, s := range stringsToCheck {
+		assertPolishedCheekCopyClean(t, s)
 	}
 }
 
-func assertNoCheekSides(t *testing.T, s string) {
+func assertPolishedCheekCopyClean(t *testing.T, s string) {
 	t.Helper()
 	low := strings.ToLower(s)
-	for _, p := range []string{"má trái", "má phải", "left cheek", "right cheek"} {
+	for _, p := range []string{"má trái", "má phải", "trái/phải", "left cheek", "right cheek", "left/right", "right/left"} {
 		if strings.Contains(low, p) {
-			t.Fatalf("side wording in %q", s)
+			t.Fatalf("side wording %q in %q", p, s)
 		}
+	}
+	for _, bad := range []string{"the the", "hai hai", "vùng vùng", "cheek area cheek area", "Cheek area cheek area"} {
+		if strings.Contains(strings.ToLower(s), bad) {
+			t.Fatalf("glitch %q in %q", bad, s)
+		}
+	}
+	if residualCheekSideWording(s) {
+		t.Fatalf("residual cheek side in %q", s)
 	}
 }

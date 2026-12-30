@@ -92,16 +92,15 @@ func userFacingZoneNote(cue, userZone string, photoCtx json.RawMessage, locale s
 	return ensureSentencePeriod(body)
 }
 
-func rewritePhotoEdgeCheekCue(s string, photoCtx json.RawMessage, en bool) string {
+func rewritePhotoEdgeCheekCue(s string, photoCtx json.RawMessage, _ bool) string {
 	out := norm.NFC.String(strings.TrimSpace(s))
 	if out == "" {
 		return out
 	}
 	swap := ShouldSwapCheeks(dto.DecodePhotoContext(photoCtx))
-	if en {
-		return rewritePhotoEdgeCheekCueEN(out, swap)
-	}
-	return rewritePhotoEdgeCheekCueVI(out, swap)
+	out = rewritePhotoEdgeCheekCueVI(out, swap)
+	out = rewritePhotoEdgeCheekCueEN(out, swap)
+	return strings.TrimSpace(out)
 }
 
 type photoEdgePhrase struct {
