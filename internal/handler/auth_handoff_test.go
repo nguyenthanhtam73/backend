@@ -15,6 +15,7 @@ import (
 	"github.com/glebarez/sqlite"
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
+	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
@@ -485,4 +486,54 @@ func (c *handoffCounts) RecordHandoff(_ context.Context, completed bool) {
 		return
 	}
 	c.created++
+}
+
+// The emailed-code password reset rewrites the hash, bumps password_version and
+// revokes sessions. A token minted before it must die, and one minted after it
+// must yield tokens that pass the version checks.
+func TestHandoffAfterPasswordReset(t *testing.T) {
+	f := newHandoffFixture(t)
+	if err := f.db.AutoMigrate(&domain.AuthEmailCode{}); err != nil {
+		t.Fatal(err)
+	}
+	owner := f.register("reset@example.com")
+	before := f.mint(owner, "")
+
+	var user domain.User
+	if err := f.db.First(&user, "id = ?", owner.id).Error; err != nil {
+		t.Fatal(err)
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte("password2"), bcrypt.MinCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repository.ApplyPasswordResetTx(f.db, owner.id, string(hash), "unused", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	status, payload := f.exchange(before, "")
+	f.wantError(status, payload, http.StatusBadRequest, "handoff_invalid")
+	status, _, payload = f.call("/auth/handoff", map[string]any{"refresh_token": owner.refresh}, owner.access, "")
+	f.wantError(status, payload, http.StatusUnauthorized, "invalid_token")
+
+	status, payload = doJSON(t, f.app, http.MethodPost, "/auth/login",
+		`{"email":"reset@example.com","password":"password2"}`, "", nil)
+	if status != http.StatusOK {
+		t.Fatalf("login %d %+v", status, payload)
+	}
+	access, refresh := tokensFrom(t, payload)
+	status, payload = f.exchange(f.mint(handoffAccount{id: owner.id, access: access, refresh: refresh}, ""), "")
+	if status != http.StatusOK {
+		t.Fatalf("exchange %d %+v", status, payload)
+	}
+	newAccess, newRefresh := tokensFrom(t, payload)
+	if _, version, err := f.tok.ParseAccessTokenVersion(newAccess); err != nil || version != user.PasswordVersion+1 {
+		t.Fatalf("password version %d err=%v", version, err)
+	}
+	if status, payload = doJSON(t, f.app, http.MethodGet, "/me", "", newAccess, nil); status != http.StatusOK {
+		t.Fatalf("me %d %+v", status, payload)
+	}
+	if status, payload = doJSON(t, f.app, http.MethodPost, "/auth/refresh", `{"refresh_token":"`+newRefresh+`"}`, "", nil); status != http.StatusOK {
+		t.Fatalf("refresh %d %+v", status, payload)
+	}
 }
