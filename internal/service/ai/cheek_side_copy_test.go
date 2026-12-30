@@ -119,6 +119,18 @@ func TestRewritePhotoEdgeCheekCue_Table(t *testing.T) {
 			name: "EN both cheeks joined phrase", in: "Both left cheek and right cheek look dry.", known: false, en: true,
 			want: "Both cheeks look dry.",
 		},
+		{
+			name: "EN the left and right cheeks", in: "The left and right cheeks look dry.", known: false, en: true,
+			want: "Both cheeks look dry.",
+		},
+		{
+			name: "VI má trái và phải", in: "Má trái và phải hơi khô.", known: false,
+			want: "Hai bên má hơi khô.",
+		},
+		{
+			name: "VI hai má trái phải", in: "Hai má trái phải đều ổn.", known: false,
+			want: "Hai bên má đều ổn.",
+		},
 	}
 	for _, tc := range rows {
 		tc := tc

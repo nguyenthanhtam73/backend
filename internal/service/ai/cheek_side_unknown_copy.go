@@ -53,34 +53,46 @@ func softenUnknownCheekSides(s string, en bool) string {
 	if s == "" {
 		return s
 	}
+	var ops []cheekReplaceOp
+	if en {
+		ops = append(ops, findENBothPhraseOps(s)...)
+	} else {
+		ops = append(ops, findVIBothPhraseOps(s)...)
+	}
+
 	mentions := findCheekSideMentions(s, en)
-	if len(mentions) == 0 {
+	if len(mentions) == 0 && len(ops) == 0 {
 		return s
 	}
-	hasLeft := sidePresent(mentions, cheekSideLeft)
-	hasRight := sidePresent(mentions, cheekSideRight)
-	onlyOneSide := !(hasLeft && hasRight)
 
-	consumed := make([]bool, len(mentions))
-	var ops []cheekReplaceOp
-	ops = append(ops, findENBothPhraseOps(s)...)
-	markMentionsConsumedByOps(mentions, consumed, ops)
+	if len(mentions) > 0 {
+		hasLeft := sidePresent(mentions, cheekSideLeft)
+		hasRight := sidePresent(mentions, cheekSideRight)
+		onlyOneSide := !(hasLeft && hasRight)
 
-	for _, rng := range sentenceRanges(s) {
-		ops = append(ops, findJoinedBothCheeksOps(s, mentions, consumed, rng[0], rng[1], en)...)
-	}
-	markMentionsConsumedByOps(mentions, consumed, ops)
+		consumed := make([]bool, len(mentions))
+		markMentionsConsumedByOps(mentions, consumed, ops)
 
-	st := &readingOrderState{onlyOneSide: onlyOneSide, en: en}
-	for i, m := range mentions {
-		if consumed[i] {
-			continue
+		for _, rng := range sentenceRanges(s) {
+			ops = append(ops, findJoinedBothCheeksOps(s, mentions, consumed, rng[0], rng[1], en)...)
 		}
-		ops = append(ops, cheekReplaceOp{
-			start: m.start,
-			end:   m.end,
-			text:  st.nextReplacement(m.side),
-		})
+		markMentionsConsumedByOps(mentions, consumed, ops)
+
+		st := &readingOrderState{onlyOneSide: onlyOneSide, en: en}
+		for i, m := range mentions {
+			if consumed[i] {
+				continue
+			}
+			ops = append(ops, cheekReplaceOp{
+				start: m.start,
+				end:   m.end,
+				text:  st.nextReplacement(m.side),
+			})
+		}
+	}
+
+	if len(ops) == 0 {
+		return s
 	}
 
 	out := applyCheekReplaceOps(s, ops)
@@ -142,17 +154,34 @@ func markMentionsConsumedByOps(mentions []cheekSideMention, consumed []bool, ops
 func findENBothPhraseOps(s string) []cheekReplaceOp {
 	patterns := []*regexp.Regexp{
 		regexp.MustCompile(`(?i)\bboth\s+left[\s-]cheek\s+and\s+right[\s-]cheek\b`),
+		regexp.MustCompile(`(?i)\bboth\s+left\s+and\s+right\s+cheeks?\b`),
 		regexp.MustCompile(`(?i)\bthe\s+left\s+and\s+right\s+cheeks?\b`),
 		regexp.MustCompile(`(?i)\bleft\s+and\s+right\s+cheeks?\b`),
+		regexp.MustCompile(`(?i)\bright\s+and\s+left\s+cheeks?\b`),
+		regexp.MustCompile(`(?i)\bleft\s*/\s*right\s+cheeks?\b`),
 	}
+	return bothPhraseOpsFromPatterns(s, patterns, "both cheeks")
+}
+
+func findVIBothPhraseOps(s string) []cheekReplaceOp {
+	patterns := []*regexp.Regexp{
+		regexp.MustCompile(`(?i)hai\s+má\s+trái\s+phải`),
+		regexp.MustCompile(`(?i)má\s+trái\s+và\s+phải`),
+		regexp.MustCompile(`(?i)má\s+phải\s+và\s+trái`),
+		regexp.MustCompile(`(?i)má\s+trái\s*/\s*phải`),
+	}
+	return bothPhraseOpsFromPatterns(s, patterns, bothCheeksVI)
+}
+
+func bothPhraseOpsFromPatterns(s string, patterns []*regexp.Regexp, repl string) []cheekReplaceOp {
 	var ops []cheekReplaceOp
 	for _, re := range patterns {
 		locs := re.FindAllStringIndex(s, -1)
 		for _, loc := range locs {
-			ops = append(ops, cheekReplaceOp{start: loc[0], end: loc[1], text: "both cheeks"})
+			ops = append(ops, cheekReplaceOp{start: loc[0], end: loc[1], text: repl})
 		}
 	}
-	return ops
+	return mergeNonOverlappingOps(ops)
 }
 
 func findJoinedBothCheeksOps(s string, mentions []cheekSideMention, consumed []bool, sentStart, sentEnd int, en bool) []cheekReplaceOp {
