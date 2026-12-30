@@ -160,6 +160,14 @@ func TestRewritePhotoEdgeCheekCue_Table(t *testing.T) {
 			name: "EN cheek on photo edge unknown", in: "Cheek on the left side of the image looks red.", known: false, en: true,
 			want: "Cheek area looks red.",
 		},
+		{
+			name: "EN possessive determiners", in: "Your right cheek looks calmer than your left cheek.", known: false, en: true,
+			want: "One cheek looks calmer than the other.",
+		},
+		{
+			name: "VI hai má plus single side", in: "Hai má đều ổn, má trái hơi khô.", known: false,
+			want: "Hai má đều ổn, một bên má hơi khô.",
+		},
 	}
 	for _, tc := range rows {
 		tc := tc
@@ -203,6 +211,9 @@ func TestApplyCheekSideCopyAtSave_AllFields(t *testing.T) {
 		"avoid_or_patch":      []string{"Đừng chạm má trái."},
 		"clarify_questions":   []string{"Má phải có đau không?"},
 		"care_suggestions":    []CoachCareSuggestion{{Step: "Dưỡng má trái", Why: "Má phải khô"}},
+		"improvements":        []dto.CoachImprovementItem{{Tip: "Chăm má trái", Why: "Má phải đỏ"}},
+		"product_guidance":    []dto.ProductGuidanceItem{{Why: "Má trái khô"}},
+		"visible_observations": []string{"Má phải hơi đỏ"},
 		"zone_notes":          []dto.CoachZoneNote{{Zone: "chin", Note: "Má trái nhẹ."}},
 		"skin_score_notes":    &dto.SkinCoachScoreNotes{Overall: "Má phải ổn."},
 	}
@@ -220,6 +231,9 @@ func TestApplyCheekSideCopyAtSave_AllFields(t *testing.T) {
 	ApplyCheekSideCopyAtSave(labels, parsed, nil, "vi")
 	assertNoCheekSides(t, labels["situation_analysis"].(string))
 	assertNoCheekSides(t, parsed.SummaryNotes)
+	assertNoCheekSides(t, parsed.Improvements[0].Tip)
+	improvements, _ := labels["improvements"].([]dto.CoachImprovementItem)
+	assertNoCheekSides(t, improvements[0].Tip)
 	for _, f := range []string{
 		labels["situation_analysis"].(string),
 		labels["concern_alignment"].(string),

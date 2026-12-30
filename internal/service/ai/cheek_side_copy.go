@@ -240,6 +240,13 @@ func ApplyCheekSideCopyAtSave(labels map[string]any, parsed *CoachStructuredOutp
 		}
 	}
 	polishCareSuggestionsInLabels(labels, polish)
+	polishImprovementsInLabels(labels, polish)
+	polishProductGuidanceInLabels(labels, polish)
+	if raw, ok := labels["visible_observations"].([]string); ok {
+		for i := range raw {
+			raw[i] = polish(raw[i])
+		}
+	}
 	if notes, ok := labels["zone_notes"].([]dto.CoachZoneNote); ok {
 		if known {
 			for i := range notes {
@@ -281,6 +288,75 @@ func ApplyCheekSideCopyAtSave(labels map[string]any, parsed *CoachStructuredOutp
 		parsed.CareSuggestions[i].Why = polish(parsed.CareSuggestions[i].Why)
 		parsed.CareSuggestions[i].SafetyNote = polish(parsed.CareSuggestions[i].SafetyNote)
 	}
+	for i := range parsed.SafetyReminders {
+		parsed.SafetyReminders[i] = polish(parsed.SafetyReminders[i])
+	}
+	parsed.MedicalDisclaimer = polish(parsed.MedicalDisclaimer)
+	for i := range parsed.ProductGuidance {
+		pg := &parsed.ProductGuidance[i]
+		pg.Why = polish(pg.Why)
+		pg.NameOrCategory = polish(pg.NameOrCategory)
+		pg.HowToUse = polish(pg.HowToUse)
+		pg.Caution = polish(pg.Caution)
+		for j := range pg.Benefits {
+			pg.Benefits[j] = polish(pg.Benefits[j])
+		}
+	}
+	for i := range parsed.ProductSuggestions {
+		ps := &parsed.ProductSuggestions[i]
+		ps.Reason = polish(ps.Reason)
+		ps.ProductName = polish(ps.ProductName)
+		ps.HowToUse = polish(ps.HowToUse)
+		ps.Caution = polish(ps.Caution)
+		for j := range ps.Benefits {
+			ps.Benefits[j] = polish(ps.Benefits[j])
+		}
+	}
+}
+
+func polishImprovementsInLabels(labels map[string]any, polish func(string) string) {
+	raw, ok := labels["improvements"]
+	if !ok || raw == nil {
+		return
+	}
+	b, err := json.Marshal(raw)
+	if err != nil {
+		return
+	}
+	var items []dto.CoachImprovementItem
+	if json.Unmarshal(b, &items) != nil {
+		return
+	}
+	for i := range items {
+		items[i].Tip = polish(items[i].Tip)
+		items[i].Why = polish(items[i].Why)
+	}
+	labels["improvements"] = items
+}
+
+func polishProductGuidanceInLabels(labels map[string]any, polish func(string) string) {
+	raw, ok := labels["product_guidance"]
+	if !ok || raw == nil {
+		return
+	}
+	b, err := json.Marshal(raw)
+	if err != nil {
+		return
+	}
+	var items []dto.ProductGuidanceItem
+	if json.Unmarshal(b, &items) != nil {
+		return
+	}
+	for i := range items {
+		items[i].Why = polish(items[i].Why)
+		items[i].NameOrCategory = polish(items[i].NameOrCategory)
+		items[i].HowToUse = polish(items[i].HowToUse)
+		items[i].Caution = polish(items[i].Caution)
+		for j := range items[i].Benefits {
+			items[i].Benefits[j] = polish(items[i].Benefits[j])
+		}
+	}
+	labels["product_guidance"] = items
 }
 
 func polishCareSuggestionsInLabels(labels map[string]any, polish func(string) string) {
