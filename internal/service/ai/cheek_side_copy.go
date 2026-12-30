@@ -247,7 +247,34 @@ func replaceBoundedPhrase(s, phrase, replacement string) string {
 	return re.ReplaceAllString(s, `${1}`+replacement+`${2}`)
 }
 
+var (
+	cheekAreaPairVI = regexp.MustCompile(`(?i)(^|[^\p{L}\p{M}])(vùng má)\s+(?:và|lẫn|cùng|với)\s+vùng má($|[^\p{L}\p{M}])`)
+	cheekAreaPairEN = regexp.MustCompile(`(?i)(^|[^\p{L}\p{M}])((?:the\s+)?cheek area)\s+and\s+(?:the\s+)?cheek area($|[^\p{L}\p{M}])`)
+)
+
+// collapseCheekAreaPair turns "vùng má và vùng má" into "hai bên má" ("cheek area and cheek area" into "both cheeks"), keeping a leading capital.
+func collapseCheekAreaPair(s string) string {
+	pick := func(re *regexp.Regexp, lower, upper string) {
+		s = re.ReplaceAllStringFunc(s, func(m string) string {
+			sub := re.FindStringSubmatch(m)
+			if len(sub) < 4 {
+				return m
+			}
+			repl := lower
+			if r, _ := utf8.DecodeRuneInString(sub[2]); unicode.IsUpper(r) {
+				repl = upper
+			}
+			return sub[1] + repl + sub[3]
+		})
+	}
+	s = norm.NFC.String(s)
+	pick(cheekAreaPairVI, "hai bên má", "Hai bên má")
+	pick(cheekAreaPairEN, "both cheeks", "Both cheeks")
+	return s
+}
+
 func collapseDoubledCheekArea(s, repl string) string {
+	s = collapseCheekAreaPair(s)
 	double := repl + " " + repl
 	for strings.Contains(s, double) {
 		s = strings.ReplaceAll(s, double, repl)

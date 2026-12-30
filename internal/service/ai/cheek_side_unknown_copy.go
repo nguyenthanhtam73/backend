@@ -225,10 +225,16 @@ func polishSentenceRanges(s string) [][2]int {
 }
 
 func isCheekPolishAbbrevPeriod(s string, dotIdx int) bool {
+	if dotIdx+1 < len(s) {
+		r1, n1 := utf8.DecodeRuneInString(s[dotIdx+1:])
+		if unicode.IsLetter(r1) && dotIdx+1+n1 < len(s) && s[dotIdx+1+n1] == '.' {
+			return true
+		}
+	}
 	end := dotIdx
 	start := dotIdx
 	for start > 0 {
-		r, size := utf8.DecodeRuneInString(s[start-1:])
+		r, size := utf8.DecodeLastRuneInString(s[:start])
 		if !unicode.IsLetter(r) && r != '.' {
 			break
 		}
@@ -237,7 +243,7 @@ func isCheekPolishAbbrevPeriod(s string, dotIdx int) bool {
 	token := strings.TrimSpace(s[start:end])
 	low := strings.ToLower(token)
 	switch low {
-	case "e.g", "vd", "v.v":
+	case "e.g", "i.e", "vd", "v.v":
 		return true
 	}
 	return false
