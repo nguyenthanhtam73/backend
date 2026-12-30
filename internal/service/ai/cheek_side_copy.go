@@ -107,13 +107,14 @@ func rewritePhotoEdgeCheekCue(s string, photoCtx json.RawMessage, _ bool) string
 	return strings.TrimSpace(out)
 }
 
-// capitalizeCheekPolishSentences uppercases the first letter of the text and of each
-// sentence whose content changed during cheek-side polish (. ! ? ; newline boundaries).
+// capitalizeCheekPolishSentences uppercases the first letter of each sentence whose
+// content changed during cheek-side polish. Unaffected sentences and mixed-case tokens
+// (pH, iPhone, …) are left as-is.
 func capitalizeCheekPolishSentences(before, after string) string {
 	if before == after {
 		return after
 	}
-	out := capitalizeFirstLetterInRange(after, 0, len(after))
+	out := after
 	beforeSents := polishSentenceRanges(before)
 	afterSents := polishSentenceRanges(out)
 	for i := range afterSents {
@@ -124,27 +125,71 @@ func capitalizeCheekPolishSentences(before, after string) string {
 			beforeSent = strings.TrimSpace(before[beforeSents[i][0]:beforeSents[i][1]])
 		}
 		if afterSent != beforeSent {
-			out = capitalizeFirstLetterInRange(out, a0, a1)
+			out = capitalizePolishedSentenceStart(out, a0, a1)
 		}
 	}
 	return out
 }
 
-func capitalizeFirstLetterInRange(s string, start, end int) string {
+func capitalizePolishedSentenceStart(s string, start, end int) string {
 	if start < 0 || end > len(s) || start >= end {
 		return s
 	}
 	for i := start; i < end; {
 		r, size := utf8.DecodeRuneInString(s[i:])
-		if unicode.IsLetter(r) {
+		if !unicode.IsLetter(r) {
+			if !unicode.IsSpace(r) && !isOpeningQuoteOrBracket(r) {
+				return s
+			}
+			i += size
+			continue
+		}
+		if wordHasIntentionalMixedCase(firstWordInRange(s, i, end)) {
+			return s
+		}
+		if unicode.IsLower(r) {
 			return s[:i] + string(unicode.ToUpper(r)) + s[i+size:]
 		}
-		if !unicode.IsSpace(r) && !isOpeningQuoteOrBracket(r) {
-			return s
+		return s
+	}
+	return s
+}
+
+func firstWordInRange(s string, start, end int) string {
+	var b strings.Builder
+	for i := start; i < end; {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+			i += size
+			continue
+		}
+		if b.Len() > 0 {
+			break
+		}
+		if !unicode.IsSpace(r) {
+			break
 		}
 		i += size
 	}
-	return s
+	return b.String()
+}
+
+// wordHasIntentionalMixedCase matches pH, iPhone, iOS, eGFR-style tokens.
+func wordHasIntentionalMixedCase(word string) bool {
+	if word == "" {
+		return false
+	}
+	runes := []rune(word)
+	if len(runes) >= 2 && unicode.IsLower(runes[0]) && unicode.IsUpper(runes[1]) {
+		return true
+	}
+	for j := 1; j < len(runes); j++ {
+		if unicode.IsUpper(runes[j]) && unicode.IsLower(runes[j-1]) {
+			return true
+		}
+	}
+	return false
 }
 
 type photoEdgePhrase struct {
@@ -202,7 +247,34 @@ func replaceBoundedPhrase(s, phrase, replacement string) string {
 	return re.ReplaceAllString(s, `${1}`+replacement+`${2}`)
 }
 
+var (
+	cheekAreaPairVI = regexp.MustCompile(`(?i)(^|[^\p{L}\p{M}])(vùng má)\s+(?:và|lẫn|cùng|với)\s+vùng má($|[^\p{L}\p{M}])`)
+	cheekAreaPairEN = regexp.MustCompile(`(?i)(^|[^\p{L}\p{M}])((?:the\s+)?cheek area)\s+and\s+(?:the\s+)?cheek area($|[^\p{L}\p{M}])`)
+)
+
+// collapseCheekAreaPair turns "vùng má và vùng má" into "hai bên má" ("cheek area and cheek area" into "both cheeks"), keeping a leading capital.
+func collapseCheekAreaPair(s string) string {
+	pick := func(re *regexp.Regexp, lower, upper string) {
+		s = re.ReplaceAllStringFunc(s, func(m string) string {
+			sub := re.FindStringSubmatch(m)
+			if len(sub) < 4 {
+				return m
+			}
+			repl := lower
+			if r, _ := utf8.DecodeRuneInString(sub[2]); unicode.IsUpper(r) {
+				repl = upper
+			}
+			return sub[1] + repl + sub[3]
+		})
+	}
+	s = norm.NFC.String(s)
+	pick(cheekAreaPairVI, "hai bên má", "Hai bên má")
+	pick(cheekAreaPairEN, "both cheeks", "Both cheeks")
+	return s
+}
+
 func collapseDoubledCheekArea(s, repl string) string {
+	s = collapseCheekAreaPair(s)
 	double := repl + " " + repl
 	for strings.Contains(s, double) {
 		s = strings.ReplaceAll(s, double, repl)

@@ -52,6 +52,8 @@ func softenUnknownCheekSides(s string, preferEN bool) string {
 	if s == "" {
 		return s
 	}
+	before := s
+	s = trimPhotoEdgeAfterCheekArea(s)
 	var ops []cheekReplaceOp
 	ops = append(ops, findVIBothPhraseOps(s)...)
 	ops = append(ops, findENBothPhraseOps(s)...)
@@ -85,15 +87,27 @@ func softenUnknownCheekSides(s string, preferEN bool) string {
 		}
 	}
 
-	before := s
 	out := s
 	if len(ops) > 0 {
 		out = applyCheekReplaceOps(s, ops)
 	}
 	out = strings.TrimSpace(out)
 	out = unknownCheekSideBackstop(out, preferEN)
+	out = trimPhotoEdgeAfterCheekArea(out)
 	out = strings.TrimSpace(out)
 	return capitalizeCheekPolishSentences(before, out)
+}
+
+func trimPhotoEdgeAfterCheekArea(s string) string {
+	reVI := regexp.MustCompile(`(?i)(vùng má)\s+(?:bên|phía)\s+(?:trái|phải)\s+ảnh`)
+	s = reVI.ReplaceAllString(s, cheekAreaVI)
+	reVI2 := regexp.MustCompile(`(?i)(vùng má)\s+má\s+bên\s+(?:trái|phải)\s+ảnh`)
+	s = reVI2.ReplaceAllString(s, cheekAreaVI)
+	reEN := regexp.MustCompile(`(?i)\b(cheeks?)\s*\(\s*left\s*/\s*right\s*\)`)
+	s = reEN.ReplaceAllString(s, "$1")
+	reEN2 := regexp.MustCompile(`(?i)\b(cheek area)\s+on the (?:left|right) side of the (?:image|photo)\b`)
+	s = reEN2.ReplaceAllString(s, cheekAreaEN)
+	return s
 }
 
 func findAllCheekSideMentions(s string) []cheekSideMention {
@@ -182,7 +196,57 @@ func absorbPrecedingBên(s string, mentionStart int) int {
 }
 
 func polishSentenceRanges(s string) [][2]int {
-	return sentenceRangesWithDelims(s, ".!?\n")
+	var ranges [][2]int
+	start := 0
+	for i := 0; i < len(s); {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if r == '\n' || r == '!' || r == '?' {
+			if i > start {
+				ranges = append(ranges, [2]int{start, i})
+			}
+			i += size
+			start = i
+			continue
+		}
+		if r == '.' && !isCheekPolishAbbrevPeriod(s, i) {
+			if i > start {
+				ranges = append(ranges, [2]int{start, i})
+			}
+			i += size
+			start = i
+			continue
+		}
+		i += size
+	}
+	if start < len(s) {
+		ranges = append(ranges, [2]int{start, len(s)})
+	}
+	return ranges
+}
+
+func isCheekPolishAbbrevPeriod(s string, dotIdx int) bool {
+	if dotIdx+1 < len(s) {
+		r1, n1 := utf8.DecodeRuneInString(s[dotIdx+1:])
+		if unicode.IsLetter(r1) && dotIdx+1+n1 < len(s) && s[dotIdx+1+n1] == '.' {
+			return true
+		}
+	}
+	end := dotIdx
+	start := dotIdx
+	for start > 0 {
+		r, size := utf8.DecodeLastRuneInString(s[:start])
+		if !unicode.IsLetter(r) && r != '.' {
+			break
+		}
+		start -= size
+	}
+	token := strings.TrimSpace(s[start:end])
+	low := strings.ToLower(token)
+	switch low {
+	case "e.g", "i.e", "vd", "v.v":
+		return true
+	}
+	return false
 }
 
 func sentenceRanges(s string) [][2]int {
@@ -661,9 +725,6 @@ func unknownCheekSideBackstop(s string, preferEN bool) string {
 	for _, spec := range unknownCheekPhraseSpecs(true) {
 		s = replaceBoundedPhrase(s, spec.phrase, cheekAreaEN)
 	}
-	for _, p := range []string{"trái/phải", "phải/trái"} {
-		s = replaceBoundedPhrase(s, p, cheekAreaVI)
-	}
 	for _, p := range []string{
 		"cheek on the left side of the image", "cheek on the right side of the image",
 		"cheek on the left side of the photo", "cheek on the right side of the photo",
@@ -697,8 +758,7 @@ func residualCheekSideWording(s string) bool {
 	low := strings.ToLower(norm.NFC.String(s))
 	for _, p := range []string{
 		"má trái", "má phải", "má bên trái", "má bên phải",
-		"trái/phải", "phải/trái",
-		"left cheek", "right cheek", "left/right", "right/left",
+		"left cheek", "right cheek",
 		"left-hand cheek", "right-hand cheek",
 	} {
 		if strings.Contains(low, p) {
