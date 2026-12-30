@@ -343,12 +343,15 @@ func TestAlignOnboardingMorphology_PoorPhotoAsksInstead(t *testing.T) {
 	if !out.NeedsMoreInfo || len(out.ClarifyQuestions) == 0 {
 		t.Fatal("an unreadable photo must produce a clarify ask, not a confident group")
 	}
-	joined := strings.Join(out.ClarifyQuestions, " ")
-	if strings.Contains(joined, "chụp thêm") || strings.Contains(joined, "chiếu ngang") {
-		t.Fatalf("poor photo clarify must not ask for another photo: %v", out.ClarifyQuestions)
+	if len(out.ClarifyQuestions) != 1 {
+		t.Fatalf("poor photo clarify should be one retake line: %v", out.ClarifyQuestions)
 	}
-	if !strings.Contains(joined, "Sờ") {
-		t.Fatalf("poor photo clarify should ask touch/feel: %v", out.ClarifyQuestions)
+	joined := strings.ToLower(out.ClarifyQuestions[0])
+	if strings.Contains(joined, "chụp thêm") || strings.Contains(joined, "chiếu ngang") || strings.Contains(joined, "nốt") {
+		t.Fatalf("poor photo clarify: %v", out.ClarifyQuestions)
+	}
+	if !strings.Contains(joined, "chính diện") {
+		t.Fatalf("poor photo clarify should ask one front retake: %v", out.ClarifyQuestions)
 	}
 }
 
@@ -442,19 +445,22 @@ func assertMorphologyClarifyNoPhotoAsks(t *testing.T, locale string) {
 			t.Fatalf("locale vi cues %v: want sờ question, got %v", cues, qs)
 		}
 	}
-	fallback := MorphologyClarifyTouchFallback(locale)
-	fbJoined := strings.ToLower(strings.Join(fallback, " "))
+	retake := RetakePhotoTips(locale)
+	if len(retake) == 0 {
+		t.Fatalf("locale %s: empty retake tips", locale)
+	}
+	first := strings.ToLower(retake[0])
 	for _, f := range forbidden {
-		if strings.Contains(fbJoined, strings.ToLower(f)) {
-			t.Fatalf("locale %s touch fallback: forbidden %q in %v", locale, f, fallback)
+		if strings.Contains(first, strings.ToLower(f)) {
+			t.Fatalf("locale %s retake line: forbidden %q in %q", locale, f, retake[0])
 		}
 	}
 	if strings.EqualFold(locale, "en") {
-		if !strings.Contains(fbJoined, "touch") {
-			t.Fatalf("en touch fallback missing touch: %v", fallback)
+		if !strings.Contains(first, "retake") || !strings.Contains(first, "front") {
+			t.Fatalf("en retake line: %q", retake[0])
 		}
-	} else if !strings.Contains(fbJoined, "sờ") {
-		t.Fatalf("vi touch fallback missing sờ: %v", fallback)
+	} else if !strings.Contains(first, "chính diện") {
+		t.Fatalf("vi retake line: %q", retake[0])
 	}
 }
 

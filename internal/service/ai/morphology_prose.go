@@ -383,17 +383,9 @@ func CheckInVisionPhotoLimited(raw string) (limited bool, note string) {
 	return true, note
 }
 
-// MorphologyClarifyTouchFallback is the only poor-photo fallback for clarify_questions:
-// touch/feel only — never another photo, side light, or angled shot. At most one question.
-func MorphologyClarifyTouchFallback(locale string) []string {
-	if strings.EqualFold(strings.TrimSpace(locale), "en") {
-		return []string{"Touch the bumps lightly: do they feel raised, or flat?"}
-	}
-	return []string{"Sờ nhẹ vào nốt: có gồ lên dưới tay không, hay phẳng?"}
-}
-
-// RetakePhotoTips returns short retake instructions for photo_evidence / operator copy.
-// Do not pipe this slice into clarify_questions — use MorphologyClarifyTouchFallback instead.
+// RetakePhotoTips returns short retake instructions when photo quality is insufficient.
+// For clarify_questions use the first line only (one front-facing retake — no side-light
+// or extra angled shots). Full slice is also joined into photo_evidence copy.
 func RetakePhotoTips(locale string) []string {
 	if strings.EqualFold(strings.TrimSpace(locale), "en") {
 		return []string{
