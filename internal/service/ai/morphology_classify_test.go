@@ -341,7 +341,14 @@ func TestAlignOnboardingMorphology_PoorPhotoAsksInstead(t *testing.T) {
 	out.PhotoQuality.Sufficient = false
 	alignOnboardingMorphology(out, "vi")
 	if !out.NeedsMoreInfo || len(out.ClarifyQuestions) == 0 {
-		t.Fatal("an unreadable photo must produce a retake ask, not a confident group")
+		t.Fatal("an unreadable photo must produce a clarify ask, not a confident group")
+	}
+	joined := strings.Join(out.ClarifyQuestions, " ")
+	if strings.Contains(joined, "chụp thêm") || strings.Contains(joined, "chiếu ngang") {
+		t.Fatalf("poor photo clarify must not ask for another photo: %v", out.ClarifyQuestions)
+	}
+	if !strings.Contains(joined, "Sờ") {
+		t.Fatalf("poor photo clarify should ask touch/feel: %v", out.ClarifyQuestions)
 	}
 }
 
@@ -395,11 +402,59 @@ func TestCheckInVisionPhotoLimited(t *testing.T) {
 	if limited, _ := CheckInVisionPhotoLimited(clean); limited {
 		t.Fatal("clean photo must not be flagged as limited")
 	}
-	if len(RetakePhotoTips("vi")) < 2 {
-		t.Fatal("retake tips must include the oblique-light ask")
+}
+
+func TestMorphologyClarifyQuestions_NoExtraPhotoAsks(t *testing.T) {
+	t.Parallel()
+	for _, locale := range []string{"vi", "en"} {
+		assertMorphologyClarifyNoPhotoAsks(t, locale)
 	}
-	if !strings.Contains(strings.Join(RetakePhotoTips("vi"), " "), "ngang") {
-		t.Fatal("VI retake tips must mention side/oblique lighting")
+}
+
+func assertMorphologyClarifyNoPhotoAsks(t *testing.T, locale string) {
+	t.Helper()
+	forbidden := []string{
+		"chụp thêm", "thêm 1 ảnh", "chiếu ngang", "ánh sáng chiếu", "nghiêng",
+		"another photo", "side light", "raking light", "add one photo", "add a clear close-up",
+		"profile", "angled",
+	}
+	cueSets := [][]string{
+		{CueObliqueLight},
+		{CueRegionPhoto},
+		{CueObliqueLight, CueTouchFirmness},
+	}
+	for _, cues := range cueSets {
+		qs := MorphologyClarifyQuestions(MorphologyVerdict{NeedsMoreInfo: true, MissingCues: cues}, locale)
+		joined := strings.ToLower(strings.Join(qs, " "))
+		for _, f := range forbidden {
+			if strings.Contains(joined, strings.ToLower(f)) {
+				t.Fatalf("locale %s cues %v: forbidden %q in %v", locale, cues, f, qs)
+			}
+		}
+		if len(qs) == 0 {
+			t.Fatalf("locale %s cues %v: expected questions", locale, cues)
+		}
+		if strings.EqualFold(locale, "en") {
+			if !strings.Contains(joined, "touch") {
+				t.Fatalf("locale en cues %v: want touch question, got %v", cues, qs)
+			}
+		} else if !strings.Contains(joined, "sờ") {
+			t.Fatalf("locale vi cues %v: want sờ question, got %v", cues, qs)
+		}
+	}
+	fallback := MorphologyClarifyTouchFallback(locale)
+	fbJoined := strings.ToLower(strings.Join(fallback, " "))
+	for _, f := range forbidden {
+		if strings.Contains(fbJoined, strings.ToLower(f)) {
+			t.Fatalf("locale %s touch fallback: forbidden %q in %v", locale, f, fallback)
+		}
+	}
+	if strings.EqualFold(locale, "en") {
+		if !strings.Contains(fbJoined, "touch") {
+			t.Fatalf("en touch fallback missing touch: %v", fallback)
+		}
+	} else if !strings.Contains(fbJoined, "sờ") {
+		t.Fatalf("vi touch fallback missing sờ: %v", fallback)
 	}
 }
 

@@ -140,7 +140,7 @@ func alignOnboardingMorphology(out *dto.OnboardingSkinAnalyzeResponse, locale st
 		// A photo we cannot read is exactly when to ask rather than assert.
 		out.NeedsMoreInfo = true
 		if len(out.ClarifyQuestions) == 0 {
-			out.ClarifyQuestions = RetakePhotoTips(locale)
+			out.ClarifyQuestions = MorphologyClarifyTouchFallback(locale)
 		}
 	}
 	return changed

@@ -58,7 +58,7 @@ const (
 type MorphologyFeatures struct {
 	// Region uses the shared region ids (cheeks, forehead, nose, chin, neck, other…).
 	Region string
-	// Raised: raised | flat | mixed | unknown — needs oblique light to read reliably.
+	// Raised: raised | flat | mixed | unknown — often settled by touch/feel, not another photo.
 	Raised string
 	// Color: skin | white | brown | red | black | unknown.
 	Color string
@@ -104,8 +104,8 @@ const (
 	CueStalk         = "stalk"          // có cuống / dẹt không
 	CueDuration      = "duration"       // bao lâu rồi, có thay đổi không
 	CuePain          = "pain"           // đau / rát / ngứa
-	CueObliqueLight  = "oblique_light"  // ảnh ánh sáng xiên để đọc nổi/phẳng
-	CueRegionPhoto   = "region_photo"   // ảnh rõ vùng đang hỏi
+	CueObliqueLight  = "oblique_light"  // raised vs flat — ask touch, not side-light photo
+	CueRegionPhoto   = "region_photo"   // which spot — ask touch/location, not another photo
 )
 
 // MorphologyVerdict is the classification result for one region.
@@ -278,14 +278,14 @@ func ClassifyMorphology(f MorphologyFeatures) MorphologyVerdict {
 	}
 
 	if redClear {
-		return MorphologyVerdict{Group: GroupInflamedAcne, Confidence: ConfidenceLow, NeedsMoreInfo: true, MissingCues: []string{CueObliqueLight, CuePain}}
+		return MorphologyVerdict{Group: GroupInflamedAcne, Confidence: ConfidenceLow, NeedsMoreInfo: true, MissingCues: []string{CuePain}}
 	}
 
 	return MorphologyVerdict{
 		Group:         GroupUnknown,
 		Confidence:    ConfidenceLow,
 		NeedsMoreInfo: true,
-		MissingCues:   []string{CueObliqueLight, CueRegionPhoto, CueTouchFirmness},
+		MissingCues:   []string{CueObliqueLight, CueTouchFirmness},
 	}
 }
 
@@ -505,15 +505,15 @@ func MorphologyClarifyQuestions(v MorphologyVerdict, locale string) []string {
 			}
 		case CueObliqueLight:
 			if en {
-				q = "Add one photo with light from the side — it shows whether bumps are raised or flat."
+				q = "Touch the bumps lightly: do they feel raised, or flat?"
 			} else {
-				q = "Chụp thêm 1 ảnh ánh sáng chiếu ngang (đứng cạnh cửa sổ) — mới thấy nốt nổi cao hay phẳng."
+				q = "Sờ nhẹ vào nốt: có gồ lên dưới tay không, hay phẳng?"
 			}
 		case CueRegionPhoto:
 			if en {
-				q = "Add a clear close-up of the exact area you're asking about."
+				q = "Touch that spot lightly: does it feel raised under your finger, or mostly flat?"
 			} else {
-				q = "Chụp thêm 1 ảnh close-up rõ đúng vùng mày đang hỏi."
+				q = "Sờ nhẹ đúng chỗ mày đang hỏi: có gồ lên dưới tay không, hay phẳng?"
 			}
 		}
 		if q != "" {
