@@ -252,6 +252,22 @@ func TestRewritePhotoEdgeCheekCue_Table(t *testing.T) {
 			name: "EN cheeks paren side", in: "Cheeks (left/right) look dry.", known: false, en: true,
 			want: "Cheeks look dry.",
 		},
+		{
+			name: "EN e.g. no cap after inner dot", in: "Skin looks fine, e.g. left cheek is smooth.", known: false, en: true,
+			want: "Skin looks fine, e.g. cheek area is smooth.",
+		},
+		{
+			name: "EN use e.g. cheek", in: "Use e.g. left cheek.", known: false, en: true,
+			want: "Use e.g. cheek area.",
+		},
+		{
+			name: "v.v. no cap after inner dot", in: "Da khô v.v. má trái hơi đỏ.", known: false,
+			want: "Da khô v.v. vùng má hơi đỏ.",
+		},
+		{
+			name: "photo edge pair becomes hai bên má", in: "Vùng má bên trái ảnh và vùng má bên phải ảnh đều khô.", known: false,
+			want: "Hai bên má đều khô.",
+		},
 	}
 	for _, tc := range rows {
 		tc := tc
