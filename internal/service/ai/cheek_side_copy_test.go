@@ -60,8 +60,20 @@ func TestRewritePhotoEdgeCheekCue_Table(t *testing.T) {
 			want: "Cần máy rửa mặt nhẹ",
 		},
 		{
-			name: "unknown soften and collapse", in: "Má trái hơi đỏ, vùng má phải ổn", known: false,
-			want: "Vùng má hơi đỏ, vùng má ổn",
+			name: "unknown dual clause", in: "Má trái hơi đỏ, vùng má phải ổn", known: false,
+			want: "Một bên má hơi đỏ, bên còn lại ổn",
+		},
+		{
+			name: "unknown both adjacent whitespace", in: "Má trái má phải đều khô", known: false,
+			want: "Hai bên má đều khô",
+		},
+		{
+			name: "unknown both adjacent và", in: "má trái và má phải hơi khô", known: false,
+			want: "Hai bên má hơi khô",
+		},
+		{
+			name: "unknown single cheek sentence", in: "Má phải có vài nốt. Trán ổn.", known: false,
+			want: "Vùng má có vài nốt. Trán ổn.",
 		},
 		{
 			name: "unknown mát unchanged", in: "Da mát, má trái đỏ", known: false,
@@ -72,12 +84,16 @@ func TestRewritePhotoEdgeCheekCue_Table(t *testing.T) {
 			want: "Redness on the right cheek.",
 		},
 		{
-			name: "EN unknown left cheek", in: "Small spot on the left cheek.", known: false, en: true,
+			name: "EN unknown single cheek", in: "Small spot on the left cheek.", known: false, en: true,
 			want: "Small spot on the cheek area.",
 		},
 		{
 			name: "EN unknown sentence start", in: "Left cheek looks dry.", known: false, en: true,
 			want: "Cheek area looks dry.",
+		},
+		{
+			name: "EN unknown dual clause", in: "Left cheek is red, right cheek is fine.", known: false, en: true,
+			want: "One cheek is red, the other is fine.",
 		},
 	}
 	for _, tc := range rows {
@@ -89,5 +105,22 @@ func TestRewritePhotoEdgeCheekCue_Table(t *testing.T) {
 				t.Fatalf("got %q want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestPolishUnknownCheekZoneNotes_Paired(t *testing.T) {
+	t.Parallel()
+	items := []map[string]any{
+		{"zone": "left_cheek", "note": "Má trái hơi đỏ."},
+		{"zone": "right_cheek", "note": "Má phải trông ổn."},
+	}
+	polishUnknownCheekZoneNotes(items, false)
+	gotL, _ := items[0]["note"].(string)
+	gotR, _ := items[1]["note"].(string)
+	if gotL != "Một bên má hơi đỏ." {
+		t.Fatalf("left %q", gotL)
+	}
+	if gotR != "Bên còn lại trông ổn." {
+		t.Fatalf("right %q", gotR)
 	}
 }

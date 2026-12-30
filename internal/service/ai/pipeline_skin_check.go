@@ -225,7 +225,9 @@ func buildSkinCheckCoachUserMessage(
 		if CheekSideKnown(doc) {
 			userMsg.WriteString("zone_observations zone keys are already mapped to the user's own left/right cheeks (not photo edges). Use «má trái/phải» in user-facing text to match those keys.\n\n")
 		} else {
-			userMsg.WriteString("CHEEK_SIDE: unknown for this check-in (no explicit mirrored flag, not rear camera, not close-up-only). Do not write má trái, má phải, left cheek, or right cheek in any user-facing field. For cheek areas use «vùng má» or «má» only.\n\n")
+			userMsg.WriteString("CHEEK_SIDE: unknown for this check-in (no explicit mirrored flag, not rear camera, not close-up-only). Never write má trái/phải or left/right cheek.\n")
+			userMsg.WriteString("If one sentence compares both cheeks with different states, write «Một bên má …, bên còn lại …» (EN: \"One cheek …, the other …\"). If both cheeks share the same state in one breath, write «Hai bên má …» (EN: \"Both cheeks …\"). If only one cheek is in view or you mention a single cheek, write «Vùng má …» (EN: \"Cheek area …\").\n")
+			userMsg.WriteString("zone_notes: when left_cheek and right_cheek both have notes with different wording, phrase each as «Một bên má …» and «Bên còn lại …», not two «Vùng má» lines that sound contradictory.\n\n")
 		}
 		userMsg.WriteString("VISION_SUMMARY_JSON:\n")
 		userMsg.WriteString(VisionJSONForCoach(visionRaw, photoCtx))
