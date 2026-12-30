@@ -14,6 +14,7 @@ import (
 	"github.com/dadiary/backend/internal/dto"
 	"github.com/dadiary/backend/internal/platform/httpx"
 	"github.com/dadiary/backend/internal/platform/imgprep"
+	platformopenai "github.com/dadiary/backend/internal/platform/openai"
 )
 
 func onboardingOutputLocale(raw string) string {
@@ -67,10 +68,11 @@ func OnboardingSkinAnalyze(ctx context.Context, cfg *config.Config, httpClient *
 	}
 	parsed.NonDiagnostic = normalizeOnboardingDisclaimer(parsed.NonDiagnostic, locale)
 
+	imageCount := len(images)
 	coachNotes, coachMeta, coachErr := onboardingCoachPass(ctx, cfg, httpClient, parsed, locale)
 	if coachErr != nil {
 		slog.Warn("onboarding skin: coach pass failed, using vision fallback", "err", coachErr)
-		coachNotes = fallbackOnboardingCoachingNotes(parsed, locale)
+		coachNotes = fallbackOnboardingCoachingNotes(parsed, locale, imageCount)
 		coachMeta = "coach=error"
 	}
 	parsed.CoachingNotes = strings.TrimSpace(coachNotes)
@@ -89,7 +91,7 @@ func onboardingVisionPass(
 	if locale == "en" {
 		langHead = "**Output locale: English (en).** Write detailed_observations and main_concerns only in plain everyday English — no clinical jargon or raw enum codes. Tiny under-skin bumps with little/no red → closed comedones; tiny bumps + clear pink redness → closed comedones PLUS mild irritation/inflammation (BAN “comedones only” / “no inflammation”); include concern_types comedones (+ redness_irritation when red)."
 	}
-	userText := langHead + "\n\n" + OnboardingSkinJSONSchemaBlock + "\n\nPhotos: **2–3 close, well-lit photos of facial skin** (natural light, little or no makeup). Include a **front** view plus a **slight side/profile** if possible—this flow is optimized for face-only onboarding."
+	userText := langHead + "\n\n" + OnboardingSkinJSONSchemaBlock + "\n\n" + onboardingVisionPhotosUserLine(len(images))
 	parts := []map[string]any{
 		{"type": "text", "text": userText},
 	}
@@ -113,7 +115,7 @@ func onboardingVisionPass(
 			},
 		})
 	}
-	if len(parts) < 3 {
+	if len(parts) < 2 {
 		return nil, fmt.Errorf("onboarding skin: not enough valid images")
 	}
 
@@ -142,7 +144,7 @@ func onboardingVisionPass(
 	}
 	// Images are prepared before this call; retry only the network round-trip.
 	b, err := CallAIWithRetry(ctx, cfg, "openai-onboarding-vision", func(ctx context.Context) ([]byte, error) {
-		return httpx.PostJSON(ctx, httpClient, "openai onboarding vision", "https://api.openai.com/v1/chat/completions", headers, payload)
+		return httpx.PostJSON(ctx, httpClient, "openai onboarding vision", platformopenai.ChatCompletionsURL(), headers, payload)
 	})
 	if err != nil {
 		return nil, err
@@ -216,7 +218,14 @@ func onboardingCoachPass(
 	return out.CoachingNotes, meta, nil
 }
 
-func fallbackOnboardingCoachingNotes(vision *dto.OnboardingSkinAnalyzeResponse, locale string) string {
+func onboardingVisionPhotosUserLine(imageCount int) string {
+	if imageCount <= 1 {
+		return "Photos: **One close, well-lit, front-facing photo of facial skin** (natural light, little or no makeup). This flow is optimized for face-only onboarding."
+	}
+	return "Photos: **1–3 close, well-lit photos of facial skin** (natural light, little or no makeup). Include a **front** view; you may add a **slight side/profile** if helpful—this flow is optimized for face-only onboarding."
+}
+
+func fallbackOnboardingCoachingNotes(vision *dto.OnboardingSkinAnalyzeResponse, locale string, imageCount int) string {
 	if vision == nil {
 		return ""
 	}
@@ -233,7 +242,15 @@ func fallbackOnboardingCoachingNotes(vision *dto.OnboardingSkinAnalyzeResponse, 
 	if strings.EqualFold(locale, "en") {
 		p1 := obs
 		if p1 == "" {
-			p1 = "The photos were hard to read in detail — lighting or angle may be limiting."
+			if imageCount <= 1 {
+				p1 = "The photo was hard to read in detail — lighting or angle may be limiting."
+			} else {
+				p1 = "The photos were hard to read in detail — lighting or angle may be limiting."
+			}
+		} else if imageCount <= 1 {
+			if !strings.HasPrefix(strings.ToLower(p1), "on the photo") {
+				p1 = "On the photo I can see: " + p1
+			}
 		} else if !strings.HasPrefix(strings.ToLower(p1), "on the photo") {
 			p1 = "On the photos I can see: " + p1
 		}

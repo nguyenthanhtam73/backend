@@ -133,7 +133,7 @@ func onboardingPhotoQualityTips(locale string, poor bool) []string {
 	if strings.EqualFold(strings.TrimSpace(locale), "en") {
 		if poor {
 			return []string{
-				"Retake 2–3 face photos in natural daylight, front plus a slight side angle.",
+				"Retake one clear front-facing photo in natural daylight.",
 				"Remove heavy filters, keep little or no makeup, and avoid blur or extreme shadows.",
 			}
 		}
@@ -143,7 +143,7 @@ func onboardingPhotoQualityTips(locale string, poor bool) []string {
 	}
 	if poor {
 		return []string{
-			"Chụp lại 2–3 ảnh mặt đủ sáng (ánh sáng tự nhiên), góc chính diện + nghiêng nhẹ.",
+			"Chụp lại 1 ảnh chính diện, đủ sáng tự nhiên.",
 			"Bỏ filter mạnh, hạn chế makeup, tránh ảnh mờ hoặc tối quá.",
 		}
 	}

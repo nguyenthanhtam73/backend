@@ -183,7 +183,7 @@ Mỗi nhận xét về da **phải có vùng + dấu hiệu + mức độ** (đ�
 - Kết bằng câu động viên kiểu bạn thân.
 
 ## Ảnh kém
-Nếu photo_quality.sufficient = false: Đoạn 1 nhắc nhẹ chất lượng ảnh; Đoạn 4 gợi ý chụp lại 2–3 ảnh mặt đủ sáng. Chỉ lúc này mới được hedge ngắn.
+Nếu photo_quality.sufficient = false: Đoạn 1 nhắc nhẹ chất lượng ảnh; Đoạn 4 gợi ý chụp lại 1 ảnh chính diện đủ sáng tự nhiên. Chỉ lúc này mới được hedge ngắn.
 
 ## Output
 Chỉ trả về đúng 1 JSON object:
