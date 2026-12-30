@@ -213,3 +213,31 @@ Frontend page (this repo's companion):
 - Render: compact cards for signup 1d/7d, skin-check users ever/1d/7d, D0, D1
   (`n / eligible`), paid 7d, paywall views 1d/7d
 - Nav: admin header chip + links from `/admin/activity` and `/admin/payments`
+
+## Retention (`GET /api/v1/admin/retention-stats?weeks=12`)
+
+Admin JWT only, same gate as above. Read only, aggregates only. `weeks`
+(1 to 52, default 12) limits `weekly_cohorts`; `overall` and `by_source`
+always cover every account.
+
+- **Signup day**: the Vietnam civil day of `users.created_at`.
+- **Active on a day**: a skin check, a ticked care step, a new refresh session
+  (sign-in or token refresh), a funnel, paywall, usage, compatibility-check or
+  push-click row, or a quest claim, tree watering, AI quiz answer or AI wash.
+  The list is `retentionSignals` in
+  `internal/repository/retention_repository.go`.
+- **Eligible for day N**: signup day + N is before today, so that day is over.
+- **`returned`**: active on signup day + N exactly.
+- **`returned_within`**: active on any day from signup day + 1 to + N.
+- **Excluded**: deleted accounts, `testaccount.IsTestAccount` addresses, and
+  `DADIARY_ADMIN_EMAILS` / `DADIARY_SKIN_REVIEW_EMAILS`.
+- **`android` source group**: no first-touch row, and the registration session
+  came from the Android app (`X-DaDiary-Client: android-app`). The app's
+  WebView pages register as the web does and keep their web source group.
+
+The server log has the overall numbers at startup and after each Vietnam
+midnight, as `returned/eligible:percent`:
+
+```
+RETENTION_SUMMARY today=2026-12-30 accounts=6 d1=2/6:33.3% within1=2/6:33.3% d7=1/5:20.0% within7=3/5:60.0% d14=0/3:0.0% within14=3/3:100.0% d30=1/2:50.0% within30=2/2:100.0%
+```

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/dadiary/backend/internal/domain"
+	"github.com/dadiary/backend/internal/testaccount"
 	"github.com/google/uuid"
 )
 
@@ -23,10 +24,7 @@ type Recipient struct {
 // check in the window gets the "has result" link; otherwise the mail asks them
 // to check in again.
 //
-// Test accounts dropped here are only domains that are clearly not customers:
-// example.com / example.org / example.net, example.test, test.com, dadiary.test,
-// localhost, and any .test TLD. There is no qa- local-part convention in this
-// repo, so those addresses are kept.
+// Test accounts are dropped by domain only; see testaccount.IsTestDomain.
 func SelectRecipients(checks []domain.SkinCheck, start, end time.Time) []Recipient {
 	type acc struct {
 		email       string
@@ -45,7 +43,7 @@ func SelectRecipients(checks []domain.SkinCheck, start, end time.Time) []Recipie
 			continue
 		}
 		email := strings.TrimSpace(check.User.Email)
-		if email == "" || isTestEmail(email) {
+		if email == "" || testaccount.IsTestDomain(email) {
 			continue
 		}
 		row := byUser[check.UserID]
@@ -90,24 +88,4 @@ func analysisWasAffected(a *domain.SkinAnalysis) bool {
 		return true
 	}
 	return a.Status != domain.AnalysisStatusCompleted
-}
-
-func isTestEmail(email string) bool {
-	email = strings.ToLower(strings.TrimSpace(email))
-	at := strings.LastIndex(email, "@")
-	if at <= 0 || at == len(email)-1 {
-		return true
-	}
-	domain := email[at+1:]
-	switch domain {
-	case "example.com", "example.org", "example.net", "example.test", "test.com", "dadiary.test", "localhost":
-		return true
-	}
-	if strings.HasSuffix(domain, ".example.com") || strings.HasSuffix(domain, ".example.org") || strings.HasSuffix(domain, ".example.net") {
-		return true
-	}
-	if strings.HasSuffix(domain, ".test") || strings.HasSuffix(domain, ".localhost") {
-		return true
-	}
-	return false
 }
