@@ -24,6 +24,9 @@ type AdminTrafficTotals struct {
 	ToolUsesFree    int64 `json:"tool_uses_free"`
 	ToolUsesAI      int64 `json:"tool_uses_ai"`
 	SignupCTAClicks int64 `json:"signup_cta_clicks"`
+	// Sessions moved from an in-app browser to another browser.
+	HandoffsCreated   int64 `json:"handoffs_created"`
+	HandoffsCompleted int64 `json:"handoffs_completed"`
 }
 
 // AdminTrafficSource is one traffic source group.

@@ -12,6 +12,9 @@ const (
 	EventGuideView      = "guide_view"
 	EventToolUse        = "tool_use"
 	EventSignupCTAClick = "signup_cta_click"
+	// Browser handoffs are counted by the server only.
+	EventHandoffCreated   = "handoff_created"
+	EventHandoffCompleted = "handoff_completed"
 )
 
 // Compatibility tool tiers. The client reports free uses only; AI uses are

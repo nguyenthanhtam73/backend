@@ -92,6 +92,10 @@ func summarize(agg repository.TrafficAggregates) dto.AdminTrafficStats {
 			}
 		case rules.EventSignupCTAClick:
 			out.Totals.SignupCTAClicks += e.Hits
+		case rules.EventHandoffCreated:
+			out.Totals.HandoffsCreated += e.Hits
+		case rules.EventHandoffCompleted:
+			out.Totals.HandoffsCompleted += e.Hits
 		}
 	}
 	for _, v := range agg.Visits {

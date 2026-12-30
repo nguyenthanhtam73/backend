@@ -129,6 +129,22 @@ func (s *Service) RecordAIToolUse(ctx context.Context, userID uuid.UUID, actives
 	}
 }
 
+// RecordHandoff counts one browser handoff, created or completed. Best effort.
+func (s *Service) RecordHandoff(ctx context.Context, completed bool) {
+	if s == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), writeBudget)
+	defer cancel()
+	row := domain.TrafficDailyCount{Day: s.today(), Event: rules.EventHandoffCreated, SourceGroup: rules.SourceUnknown}
+	if completed {
+		row.Event = rules.EventHandoffCompleted
+	}
+	if err := s.repo.Increment(ctx, row, false, false); err != nil {
+		slog.Warn("traffic_handoff_failed", "err", err)
+	}
+}
+
 func (s *Service) today() time.Time {
 	return streaktime.DateOf(s.now())
 }
