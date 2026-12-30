@@ -100,10 +100,7 @@ func softenUnknownCheekSides(s string, en bool) string {
 	}
 	out = collapseDoubledCheekArea(out, repl)
 	out = strings.TrimSpace(out)
-	if !en {
-		out = capitalizeLeadingCheekArea(out)
-	}
-	return out
+	return capitalizeLeadingCheekArea(out, repl)
 }
 
 func unknownSidePatterns(en bool) []string {
@@ -200,13 +197,13 @@ func collapseDoubledCheekArea(s, repl string) string {
 	return s
 }
 
-func capitalizeLeadingCheekArea(s string) string {
+func capitalizeLeadingCheekArea(s, repl string) string {
 	trimmed := strings.TrimSpace(s)
-	if trimmed == "" {
+	if trimmed == "" || repl == "" {
 		return s
 	}
 	low := strings.ToLower(trimmed)
-	if strings.HasPrefix(low, cheekAreaVI) {
+	if strings.HasPrefix(low, strings.ToLower(repl)) {
 		return capitalizeFirst(trimmed)
 	}
 	return s

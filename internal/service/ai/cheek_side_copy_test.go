@@ -75,6 +75,10 @@ func TestRewritePhotoEdgeCheekCue_Table(t *testing.T) {
 			name: "EN unknown left cheek", in: "Small spot on the left cheek.", known: false, en: true,
 			want: "Small spot on the cheek area.",
 		},
+		{
+			name: "EN unknown sentence start", in: "Left cheek looks dry.", known: false, en: true,
+			want: "Cheek area looks dry.",
+		},
 	}
 	for _, tc := range rows {
 		tc := tc
