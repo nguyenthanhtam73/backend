@@ -34,7 +34,8 @@ type Service struct {
 	repo     AuthRepository
 	sessions RefreshSessionStore // optional in unit tests; required for revoke/refresh in prod
 	tokens   TokenIssuer
-	signups  SignupRecorder // optional
+	signups  SignupRecorder                   // optional
+	handoffs repository.AuthHandoffRepository // optional; set by NewHandoffs
 }
 
 // Usecase is an alias for Service (Clean Architecture naming).
@@ -281,6 +282,7 @@ func (s *Service) Logout(ctx context.Context, userID uuid.UUID, refreshToken str
 	if userID == uuid.Nil {
 		return appInvalidInput("missing user id")
 	}
+	s.dropHandoffs(ctx, userID)
 	if s.sessions == nil {
 		return nil
 	}
@@ -299,6 +301,7 @@ func (s *Service) LogoutAll(ctx context.Context, userID uuid.UUID) error {
 	if userID == uuid.Nil {
 		return appInvalidInput("missing user id")
 	}
+	s.dropHandoffs(ctx, userID)
 	if s.sessions == nil {
 		return nil
 	}
