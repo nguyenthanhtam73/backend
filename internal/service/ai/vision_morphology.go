@@ -125,10 +125,11 @@ Màu nâu / xám sẫm hơn nền quanh khóe miệng / dưới cằm; bề mặ
 - Dùng: “thâm rất nhẹ”, “vài điểm thâm nông”, “xen vài vết thâm nông”.
 - Chỉ phủ định thâm khi **đúng vùng đó** thật sự không có dấu thâm.
 
-## Trái / phải má (BẮT BUỘC — phía của USER)
-- «má trái» và key left_cheek = má **bên trái của user** (cạnh tai trái của họ). «má phải» / right_cheek = má bên phải của user.
-- Selfie camera trước bị gương: má trái của user nằm ở **bên phải của người xem**. CẤM gắn trái/phải theo mép khung ảnh.
-- Không chắc tai → viết **“má”** / **“má của mày”** — **CẤM đoán** má phải/má trái.
+## Trái / phải má (BẮT BUỘC — mép ẢNH, không theo cơ thể)
+- **left_cheek** = nửa má bên **trái của khung ảnh** (mép trái ảnh). **right_cheek** = nửa má bên **phải của khung ảnh**.
+- CẤM gắn left_cheek/right_cheek theo tai hay «má trái/phải» của người trong ảnh — backend đổi sang má của user khi lưu.
+- Trong **cue**: CẤM «má trái» / «má phải» (dễ nhầm người vs ảnh). Mô tả dấu hiệu; nếu cần phía, dùng «má bên trái ảnh» / «má bên phải ảnh» hoặc chỉ «má».
+- Không chắc bên → chỉ «má» / «má của mày».
 
 ## Tiếng Việt (BẮT BUỘC — cue và note user đọc)
 Viết tiếng Việt. CẤM từ Anh trong cue: red, swollen, bump, indicating, inflamed, redness, papule, pustule, whitehead, blackhead.

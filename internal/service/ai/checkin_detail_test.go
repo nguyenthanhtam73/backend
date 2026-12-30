@@ -126,7 +126,7 @@ func TestApplyCheckInDetail_AndroidVoiceAndStoredVision(t *testing.T) {
 	labels := map[string]any{"overall": 0.5, "hydration": 0.4}
 	parsed := &CoachStructuredOutput{
 		ZoneNotesRaw: mustRawJSON(t, []map[string]string{{
-			"zone": "left_cheek", "note": "Má của mày trông giống mụn ẩn.", "severity": "mild",
+			"zone": "right_cheek", "note": "Má phải của mày trông giống mụn ẩn.", "severity": "mild",
 		}}),
 		SkinScoreNotesRaw: mustRawJSON(t, map[string]string{
 			"overall": "Tổng thể của mày hơi thấp.", "hydration": "Độ ẩm của mày thấp.",
@@ -152,8 +152,14 @@ func TestApplyCheckInDetail_AndroidVoiceAndStoredVision(t *testing.T) {
 		t.Fatalf("vision zones %#v", labels["vision_zone_observations"])
 	}
 
+	mirroredParsed := &CoachStructuredOutput{
+		ZoneNotesRaw: mustRawJSON(t, []map[string]string{{
+			"zone": "left_cheek", "note": "Má trái của mày trông giống mụn ẩn.", "severity": "mild",
+		}}),
+		SkinScoreNotesRaw: parsed.SkinScoreNotesRaw,
+	}
 	web := map[string]any{}
-	ApplyCheckInDetail(web, parsed, vision, mirroredFullFace(t), CheckInPhotoEvidence{Kind: PhotoEvidenceOK}, domain.RefreshClientWeb, "vi")
+	ApplyCheckInDetail(web, mirroredParsed, vision, mirroredFullFace(t), CheckInPhotoEvidence{Kind: PhotoEvidenceOK}, domain.RefreshClientWeb, "vi")
 	webNotes := web["zone_notes"].([]dto.CoachZoneNote)
 	if !strings.Contains(webNotes[0].Note, "mày") {
 		t.Fatalf("web voice changed: %q", webNotes[0].Note)
@@ -165,7 +171,7 @@ func TestApplyCheckInDetail_AndroidDropsStrayComma(t *testing.T) {
 	vision := `{"zone_observations":[{"zone":"left_cheek","cue":"nốt nhỏ màu da","severity":"mild"}]}`
 	parsed := &CoachStructuredOutput{
 		ZoneNotesRaw: mustRawJSON(t, []map[string]string{{
-			"zone": "left_cheek", "note": "Má của mày trông giống nốt nhỏ, đm.", "severity": "mild",
+			"zone": "right_cheek", "note": "Má phải của mày trông giống nốt nhỏ, đm.", "severity": "mild",
 		}}),
 		SkinScoreNotesRaw: mustRawJSON(t, map[string]string{
 			"overall": "Tổng thể ổn.", "hydration": "Độ ẩm của mày, đm, thấp.",
@@ -175,7 +181,7 @@ func TestApplyCheckInDetail_AndroidDropsStrayComma(t *testing.T) {
 	labels := map[string]any{}
 	ApplyCheckInDetail(labels, parsed, vision, nil, CheckInPhotoEvidence{Kind: PhotoEvidenceOK}, domain.RefreshClientAndroid, "vi")
 	note := labels["zone_notes"].([]dto.CoachZoneNote)[0].Note
-	if note != "Má của bạn trông giống nốt nhỏ." {
+	if note != "Má phải của bạn trông giống nốt nhỏ." {
 		t.Fatalf("zone note %q", note)
 	}
 	hydration := labels["skin_score_notes"].(*dto.SkinCoachScoreNotes).Hydration
@@ -187,10 +193,16 @@ func TestApplyCheckInDetail_AndroidDropsStrayComma(t *testing.T) {
 		t.Fatalf("clarify question %#v", questions)
 	}
 
+	mirroredParsed := &CoachStructuredOutput{
+		ZoneNotesRaw: mustRawJSON(t, []map[string]string{{
+			"zone": "left_cheek", "note": "Má trái của mày trông giống nốt nhỏ, đm.", "severity": "mild",
+		}}),
+		SkinScoreNotesRaw: parsed.SkinScoreNotesRaw,
+	}
 	web := map[string]any{}
-	ApplyCheckInDetail(web, parsed, vision, mirroredFullFace(t), CheckInPhotoEvidence{Kind: PhotoEvidenceOK}, domain.RefreshClientWeb, "vi")
+	ApplyCheckInDetail(web, mirroredParsed, vision, mirroredFullFace(t), CheckInPhotoEvidence{Kind: PhotoEvidenceOK}, domain.RefreshClientWeb, "vi")
 	webNote := web["zone_notes"].([]dto.CoachZoneNote)[0].Note
-	if webNote != "Má của mày trông giống nốt nhỏ, đm." {
+	if webNote != "Má trái của mày trông giống nốt nhỏ, đm." {
 		t.Fatalf("web note %q", webNote)
 	}
 }
@@ -433,18 +445,18 @@ func TestSanitizeCheckInVisionJSON_KeepsZoneObservations(t *testing.T) {
 	}
 }
 
-func TestSavedZone_KeepsUserCheekKeysAndVietnameseNote(t *testing.T) {
+func TestSavedZone_MapsImageEdgeVisionToUserCheek(t *testing.T) {
 	t.Parallel()
 	vision := `{"zone_observations":[{"zone":"left_cheek","cue":"small red bump","severity":"mild"}]}`
 	photo := photoContextJSON(t, []dto.PhotoMetaImage{{Index: 0, Kind: dto.PhotoKindFullFace, Camera: "front"}}, nil)
 	labels := map[string]any{}
 	ApplyCheckInDetail(labels, &CoachStructuredOutput{}, vision, photo, CheckInPhotoEvidence{Kind: PhotoEvidenceOK}, domain.RefreshClientWeb, "vi")
 	notes, _ := labels["zone_notes"].([]dto.CoachZoneNote)
-	if len(notes) != 1 || notes[0].Zone != "left_cheek" || notes[0].Note != "Trông giống nốt đỏ nhỏ." {
-		t.Fatalf(`vision left_cheek saved as %#v`, notes)
+	if len(notes) != 1 || notes[0].Zone != "right_cheek" || notes[0].Note != "Trông giống nốt đỏ nhỏ." {
+		t.Fatalf(`image-edge left_cheek saved as %#v`, notes)
 	}
 	stored, _ := labels["vision_zone_observations"].([]visionZone)
-	if len(stored) != 1 || stored[0].Zone != "left_cheek" {
+	if len(stored) != 1 || stored[0].Zone != "right_cheek" {
 		t.Fatalf("stored vision zone %#v", stored)
 	}
 
@@ -457,41 +469,41 @@ func TestSavedZone_KeepsUserCheekKeysAndVietnameseNote(t *testing.T) {
 	}
 
 	parsed := &CoachStructuredOutput{ZoneNotesRaw: mustRawJSON(t, []map[string]string{{
-		"zone": "left_cheek", "note": "Má trái trông giống nốt đỏ nhỏ.", "severity": "mild",
+		"zone": "right_cheek", "note": "Má phải trông giống nốt đỏ nhỏ.", "severity": "mild",
 	}})}
 	keptLabels := map[string]any{}
 	ApplyCheckInDetail(keptLabels, parsed, vision, photo, CheckInPhotoEvidence{Kind: PhotoEvidenceOK}, domain.RefreshClientWeb, "vi")
 	kept, _ := keptLabels["zone_notes"].([]dto.CoachZoneNote)
-	if len(kept) != 1 || kept[0].Zone != "left_cheek" || kept[0].Note != "Má trái trông giống nốt đỏ nhỏ." {
+	if len(kept) != 1 || kept[0].Zone != "right_cheek" || kept[0].Note != "Má phải trông giống nốt đỏ nhỏ." {
 		t.Fatalf("coach zone note dropped %#v", kept)
 	}
 
 	android := &CoachStructuredOutput{ZoneNotesRaw: mustRawJSON(t, []map[string]string{{
-		"zone": "left_cheek", "note": "Má của bạn trông giống nốt đỏ nhỏ.", "severity": "mild",
+		"zone": "right_cheek", "note": "Má phải của bạn trông giống nốt đỏ nhỏ.", "severity": "mild",
 	}})}
 	androidLabels := map[string]any{}
 	ApplyCheckInDetail(androidLabels, android, vision, photo, CheckInPhotoEvidence{Kind: PhotoEvidenceOK}, domain.RefreshClientAndroid, "vi")
 	androidNotes, _ := androidLabels["zone_notes"].([]dto.CoachZoneNote)
-	if len(androidNotes) != 1 || androidNotes[0].Zone != "left_cheek" || androidNotes[0].Note != "Má của bạn trông giống nốt đỏ nhỏ." {
+	if len(androidNotes) != 1 || androidNotes[0].Zone != "right_cheek" || androidNotes[0].Note != "Má phải của bạn trông giống nốt đỏ nhỏ." {
 		t.Fatalf("android zone changed %#v", androidNotes)
 	}
 }
 
-func TestSavedZone_NoPhotoMetaKeepsUserCheek(t *testing.T) {
+func TestSavedZone_NoPhotoMetaSwapsToUserRight(t *testing.T) {
 	t.Parallel()
-	const text = "Má trái có một nốt đỏ nhỏ."
+	const text = "Má phải có một nốt đỏ nhỏ."
 	vision := `{"zone_observations":[{"zone":"left_cheek","cue":"một nốt đỏ nhỏ","severity":"mild"}]}`
 	parsed := &CoachStructuredOutput{ZoneNotesRaw: mustRawJSON(t, []map[string]string{{
-		"zone": "left_cheek", "note": text, "severity": "mild",
+		"zone": "right_cheek", "note": text, "severity": "mild",
 	}})}
 	labels := map[string]any{}
 	ApplyCheckInDetail(labels, parsed, vision, nil, CheckInPhotoEvidence{Kind: PhotoEvidenceOK}, domain.RefreshClientWeb, "vi")
 	notes, _ := labels["zone_notes"].([]dto.CoachZoneNote)
-	if len(notes) != 1 || notes[0].Zone != "left_cheek" {
+	if len(notes) != 1 || notes[0].Zone != "right_cheek" {
 		t.Fatalf("no photo_meta saved %#v; text %q", notes, text)
 	}
 	stored, _ := labels["vision_zone_observations"].([]visionZone)
-	if len(stored) != 1 || stored[0].Zone != "left_cheek" {
+	if len(stored) != 1 || stored[0].Zone != "right_cheek" {
 		t.Fatalf("vision zone %#v", stored)
 	}
 }
