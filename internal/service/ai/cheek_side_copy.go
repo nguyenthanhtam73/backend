@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"regexp"
 	"strings"
+
 	"github.com/dadiary/backend/internal/dto"
 	"golang.org/x/text/unicode/norm"
 )
@@ -21,16 +22,15 @@ func FilterCoachOutputForCheekSide(out *CoachStructuredOutput, photoCtx json.Raw
 	known := CheekSideKnown(doc)
 	en := strings.EqualFold(strings.TrimSpace(locale), "en")
 
-	out.SituationAnalysis = polishCheekUserCopy(out.SituationAnalysis, known, en, "")
-	out.ConcernAlignment = polishCheekUserCopy(out.ConcernAlignment, known, en, "")
+	out.SituationAnalysis = polishCheekUserCopy(out.SituationAnalysis, photoCtx, known, en)
+	out.ConcernAlignment = polishCheekUserCopy(out.ConcernAlignment, photoCtx, known, en)
 
 	if len(out.ZoneNotesRaw) > 0 {
 		var items []map[string]any
 		if json.Unmarshal(out.ZoneNotesRaw, &items) == nil {
 			for i := range items {
-				zone, _ := items[i]["zone"].(string)
 				note, _ := items[i]["note"].(string)
-				items[i]["note"] = polishCheekUserCopy(note, known, en, zone)
+				items[i]["note"] = polishCheekUserCopy(note, photoCtx, known, en)
 			}
 			if b, err := json.Marshal(items); err == nil {
 				out.ZoneNotesRaw = b
@@ -41,7 +41,7 @@ func FilterCoachOutputForCheekSide(out *CoachStructuredOutput, photoCtx json.Raw
 		var obj map[string]string
 		if json.Unmarshal(out.SkinScoreNotesRaw, &obj) == nil {
 			for k, v := range obj {
-				obj[k] = polishCheekUserCopy(v, known, en, "")
+				obj[k] = polishCheekUserCopy(v, photoCtx, known, en)
 			}
 			if b, err := json.Marshal(obj); err == nil {
 				out.SkinScoreNotesRaw = b
@@ -50,7 +50,7 @@ func FilterCoachOutputForCheekSide(out *CoachStructuredOutput, photoCtx json.Raw
 	}
 }
 
-func polishCheekUserCopy(s string, known, en bool, userZoneKey string) string {
+func polishCheekUserCopy(s string, photoCtx json.RawMessage, known, en bool) string {
 	s = strings.TrimSpace(s)
 	if s == "" {
 		return s
@@ -58,14 +58,12 @@ func polishCheekUserCopy(s string, known, en bool, userZoneKey string) string {
 	if !known {
 		return softenUnknownCheekSides(s, en)
 	}
-	if userZoneKey != "" {
-		return rewritePhotoEdgeCheekCue(s, userZoneKey, en)
-	}
-	return rewritePhotoEdgeCheekCue(s, "", en)
+	return rewritePhotoEdgeCheekCue(s, photoCtx, en)
 }
 
 // userFacingZoneNote builds fallback / cue text from a vision cue and stored user zone.
 func userFacingZoneNote(cue, userZone string, photoCtx json.RawMessage, locale string) string {
+	_ = userZone
 	cue = strings.TrimSpace(cue)
 	if cue == "" {
 		return ""
@@ -77,7 +75,7 @@ func userFacingZoneNote(cue, userZone string, photoCtx json.RawMessage, locale s
 			return ""
 		}
 	}
-	body := polishCheekUserCopy(cue, CheekSideKnown(dto.DecodePhotoContext(photoCtx)), en, userZone)
+	body := polishCheekUserCopy(cue, photoCtx, CheekSideKnown(dto.DecodePhotoContext(photoCtx)), en)
 	if body == "" {
 		return ""
 	}
@@ -95,25 +93,100 @@ func softenUnknownCheekSides(s string, en bool) string {
 	if en {
 		repl = cheekAreaEN
 	}
-	// Longest phrases first (NFC, case-insensitive pass preserves non-matched case).
-	patterns := []string{
-		`má bên trái ảnh`, `má bên phải ảnh`,
-		`vùng má bên trái`, `vùng má bên phải`,
-		`vùng má trái`, `vùng má phải`,
-		`má bên trái`, `má bên phải`,
-		`má trái`, `má phải`,
-		`left cheek`, `right cheek`,
-		`left-cheek`, `right-cheek`,
-	}
 	out := norm.NFC.String(s)
+	patterns := unknownSidePatterns(en)
 	for _, p := range patterns {
-		re := regexp.MustCompile(`(?i)` + regexp.QuoteMeta(p))
-		out = re.ReplaceAllString(out, repl)
+		out = replaceBoundedPhrase(out, p, repl)
 	}
 	out = collapseDoubledCheekArea(out, repl)
-	out = strings.ReplaceAll(out, repl+" "+repl, repl)
-	out = strings.ReplaceAll(out, repl+repl, repl)
+	out = strings.TrimSpace(out)
+	if !en {
+		out = capitalizeLeadingCheekArea(out)
+	}
+	return out
+}
+
+func unknownSidePatterns(en bool) []string {
+	if en {
+		return []string{
+			"left side of the image", "right side of the image",
+			"left side of the photo", "right side of the photo",
+			"left cheek", "right cheek",
+			"left-cheek", "right-cheek",
+		}
+	}
+	return []string{
+		"má bên trái ảnh", "má bên phải ảnh",
+		"vùng má bên trái", "vùng má bên phải",
+		"vùng má trái", "vùng má phải",
+		"má bên trái", "má bên phải",
+		"má trái", "má phải",
+	}
+}
+
+func rewritePhotoEdgeCheekCue(s string, photoCtx json.RawMessage, en bool) string {
+	out := norm.NFC.String(strings.TrimSpace(s))
+	if out == "" {
+		return out
+	}
+	swap := ShouldSwapCheeks(dto.DecodePhotoContext(photoCtx))
+	if en {
+		return rewritePhotoEdgeCheekCueEN(out, swap)
+	}
+	return rewritePhotoEdgeCheekCueVI(out, swap)
+}
+
+type photoEdgePhrase struct {
+	phrase    string
+	imageSide string // "left" or "right" on the photo
+}
+
+func rewritePhotoEdgeCheekCueVI(s string, swap bool) string {
+	phrases := []photoEdgePhrase{
+		{"má bên trái ảnh", "left"},
+		{"má bên phải ảnh", "right"},
+		{"bên trái ảnh", "left"},
+		{"bên phải ảnh", "right"},
+	}
+	out := s
+	for _, ep := range phrases {
+		repl := userCheekFromImageSide(ep.imageSide, swap, false)
+		out = replaceBoundedPhrase(out, ep.phrase, repl)
+	}
 	return strings.TrimSpace(out)
+}
+
+func rewritePhotoEdgeCheekCueEN(s string, swap bool) string {
+	phrases := []photoEdgePhrase{
+		{"left side of the image", "left"},
+		{"right side of the image", "right"},
+		{"left side of the photo", "left"},
+		{"right side of the photo", "right"},
+	}
+	out := s
+	for _, ep := range phrases {
+		repl := userCheekFromImageSide(ep.imageSide, swap, true)
+		out = replaceBoundedPhrase(out, ep.phrase, repl)
+	}
+	return strings.TrimSpace(out)
+}
+
+// userCheekFromImageSide maps a photo-edge side to the user's anatomical cheek label.
+func userCheekFromImageSide(imageSide string, swap, en bool) string {
+	userLeft := imageSide == "left"
+	if swap {
+		userLeft = !userLeft
+	}
+	if userLeft {
+		return userCheekPhrase("left_cheek", en)
+	}
+	return userCheekPhrase("right_cheek", en)
+}
+
+func replaceBoundedPhrase(s, phrase, replacement string) string {
+	phrase = norm.NFC.String(phrase)
+	re := regexp.MustCompile(`(?i)(^|[^\p{L}\p{M}])` + regexp.QuoteMeta(phrase) + `($|[^\p{L}\p{M}])`)
+	return re.ReplaceAllString(s, `${1}`+replacement+`${2}`)
 }
 
 func collapseDoubledCheekArea(s, repl string) string {
@@ -127,31 +200,16 @@ func collapseDoubledCheekArea(s, repl string) string {
 	return s
 }
 
-func rewritePhotoEdgeCheekCue(s, userZoneKey string, en bool) string {
-	out := norm.NFC.String(s)
-	edgePatterns := []string{
-		`má bên trái ảnh`, `má bên phải ảnh`,
-		`bên trái ảnh`, `bên phải ảnh`,
+func capitalizeLeadingCheekArea(s string) string {
+	trimmed := strings.TrimSpace(s)
+	if trimmed == "" {
+		return s
 	}
-	for _, p := range edgePatterns {
-		re := regexp.MustCompile(`(?i)` + regexp.QuoteMeta(p))
-		out = re.ReplaceAllString(out, cheekAreaVI)
+	low := strings.ToLower(trimmed)
+	if strings.HasPrefix(low, cheekAreaVI) {
+		return capitalizeFirst(trimmed)
 	}
-	if userZoneKey == "" {
-		return strings.TrimSpace(out)
-	}
-	userPhrase := userCheekPhrase(userZoneKey, en)
-	if userPhrase == "" {
-		return strings.TrimSpace(out)
-	}
-	for _, p := range []string{cheekAreaVI, cheekAreaEN, "má"} {
-		re := regexp.MustCompile(`(?i)` + regexp.QuoteMeta(p))
-		if re.MatchString(out) {
-			out = re.ReplaceAllString(out, userPhrase)
-			break
-		}
-	}
-	return strings.TrimSpace(out)
+	return s
 }
 
 func userCheekPhrase(userZone string, en bool) string {
@@ -177,27 +235,31 @@ func SoftenStoredCheckInCopy(labels map[string]any, locale string) {
 		return
 	}
 	en := strings.EqualFold(strings.TrimSpace(locale), "en")
+	unknown := json.RawMessage(nil)
+	if known, ok := labels["cheek_side_known"].(bool); ok && known {
+		return
+	}
 	for _, key := range []string{"situation_analysis", "concern_alignment", "photo_limited_note"} {
 		if v, ok := labels[key].(string); ok {
-			labels[key] = polishCheekUserCopy(v, false, en, "")
+			labels[key] = polishCheekUserCopy(v, unknown, false, en)
 		}
 	}
 	if raw, ok := labels["clarify_questions"].([]string); ok {
 		for i := range raw {
-			raw[i] = polishCheekUserCopy(raw[i], false, en, "")
+			raw[i] = polishCheekUserCopy(raw[i], unknown, false, en)
 		}
 	}
 	if notes, ok := labels["zone_notes"].([]dto.CoachZoneNote); ok {
 		for i := range notes {
-			notes[i].Note = polishCheekUserCopy(notes[i].Note, false, en, notes[i].Zone)
+			notes[i].Note = polishCheekUserCopy(notes[i].Note, unknown, false, en)
 		}
 		labels["zone_notes"] = notes
 	}
 	if sn, ok := labels["skin_score_notes"].(*dto.SkinCoachScoreNotes); ok && sn != nil {
-		sn.Overall = polishCheekUserCopy(sn.Overall, false, en, "")
-		sn.Hydration = polishCheekUserCopy(sn.Hydration, false, en, "")
-		sn.Clarity = polishCheekUserCopy(sn.Clarity, false, en, "")
-		sn.Barrier = polishCheekUserCopy(sn.Barrier, false, en, "")
+		sn.Overall = polishCheekUserCopy(sn.Overall, unknown, false, en)
+		sn.Hydration = polishCheekUserCopy(sn.Hydration, unknown, false, en)
+		sn.Clarity = polishCheekUserCopy(sn.Clarity, unknown, false, en)
+		sn.Barrier = polishCheekUserCopy(sn.Barrier, unknown, false, en)
 		labels["skin_score_notes"] = sn
 	}
 }
@@ -215,9 +277,4 @@ func containsCheekSideWording(s string) bool {
 		}
 	}
 	return false
-}
-
-func containsOnlyCheekArea(s string) bool {
-	low := strings.ToLower(strings.TrimSpace(s))
-	return strings.Contains(low, cheekAreaVI) && !containsCheekSideWording(s)
 }
