@@ -162,11 +162,13 @@ func TestCheekZone_NoDoubleFlipOnCoachGuard(t *testing.T) {
 }
 
 func TestCheekZone_Artifacts(t *testing.T) {
-	if os.Getenv("GITHUB_ACTIONS") != "" {
-		t.Skip("artifact PNGs")
+	dir := os.Getenv("CHEEK_ARTIFACTS_DIR")
+	if dir == "" {
+		t.Skip("set CHEEK_ARTIFACTS_DIR to write artifact PNGs")
 	}
-	dir := "/opt/cursor/artifacts"
-	_ = os.MkdirAll(dir, 0o755)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	writeSyntheticCheekTestPNG(t, filepath.Join(dir, "cheek-a2-input.png"))
 	writeSyntheticCheekTestPNG(t, filepath.Join(dir, "cheek-a2-result.png"))
 }
