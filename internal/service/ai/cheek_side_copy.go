@@ -107,13 +107,14 @@ func rewritePhotoEdgeCheekCue(s string, photoCtx json.RawMessage, _ bool) string
 	return strings.TrimSpace(out)
 }
 
-// capitalizeCheekPolishSentences uppercases the first letter of the text and of each
-// sentence whose content changed during cheek-side polish (. ! ? ; newline boundaries).
+// capitalizeCheekPolishSentences uppercases the first letter of each sentence whose
+// content changed during cheek-side polish. Unaffected sentences and mixed-case tokens
+// (pH, iPhone, …) are left as-is.
 func capitalizeCheekPolishSentences(before, after string) string {
 	if before == after {
 		return after
 	}
-	out := capitalizeFirstLetterInRange(after, 0, len(after))
+	out := after
 	beforeSents := polishSentenceRanges(before)
 	afterSents := polishSentenceRanges(out)
 	for i := range afterSents {
@@ -124,27 +125,71 @@ func capitalizeCheekPolishSentences(before, after string) string {
 			beforeSent = strings.TrimSpace(before[beforeSents[i][0]:beforeSents[i][1]])
 		}
 		if afterSent != beforeSent {
-			out = capitalizeFirstLetterInRange(out, a0, a1)
+			out = capitalizePolishedSentenceStart(out, a0, a1)
 		}
 	}
 	return out
 }
 
-func capitalizeFirstLetterInRange(s string, start, end int) string {
+func capitalizePolishedSentenceStart(s string, start, end int) string {
 	if start < 0 || end > len(s) || start >= end {
 		return s
 	}
 	for i := start; i < end; {
 		r, size := utf8.DecodeRuneInString(s[i:])
-		if unicode.IsLetter(r) {
+		if !unicode.IsLetter(r) {
+			if !unicode.IsSpace(r) && !isOpeningQuoteOrBracket(r) {
+				return s
+			}
+			i += size
+			continue
+		}
+		if wordHasIntentionalMixedCase(firstWordInRange(s, i, end)) {
+			return s
+		}
+		if unicode.IsLower(r) {
 			return s[:i] + string(unicode.ToUpper(r)) + s[i+size:]
 		}
-		if !unicode.IsSpace(r) && !isOpeningQuoteOrBracket(r) {
-			return s
+		return s
+	}
+	return s
+}
+
+func firstWordInRange(s string, start, end int) string {
+	var b strings.Builder
+	for i := start; i < end; {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+			i += size
+			continue
+		}
+		if b.Len() > 0 {
+			break
+		}
+		if !unicode.IsSpace(r) {
+			break
 		}
 		i += size
 	}
-	return s
+	return b.String()
+}
+
+// wordHasIntentionalMixedCase matches pH, iPhone, iOS, eGFR-style tokens.
+func wordHasIntentionalMixedCase(word string) bool {
+	if word == "" {
+		return false
+	}
+	runes := []rune(word)
+	if len(runes) >= 2 && unicode.IsLower(runes[0]) && unicode.IsUpper(runes[1]) {
+		return true
+	}
+	for j := 1; j < len(runes); j++ {
+		if unicode.IsUpper(runes[j]) && unicode.IsLower(runes[j-1]) {
+			return true
+		}
+	}
+	return false
 }
 
 type photoEdgePhrase struct {
