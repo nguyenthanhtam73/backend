@@ -193,7 +193,13 @@ func TestCheekSide_IsTheUsersSide(t *testing.T) {
 		t.Fatal("check-in vision prompt dropped the shared side rule")
 	}
 	web := GetCoachPrompt("intermediate")
-	if !strings.Contains(web, "má bên trái của user") {
-		t.Fatal("web coach prompt missing the user's-side cheek rule")
+	for _, needle := range []string{
+		"của chính user",
+		"theo mép khung ảnh",
+		"left_cheek",
+	} {
+		if !strings.Contains(web, needle) {
+			t.Fatalf("web coach prompt missing %q", needle)
+		}
 	}
 }
