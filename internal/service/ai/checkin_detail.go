@@ -113,13 +113,17 @@ func ApplyCheckInDetail(labels map[string]any, parsed *CoachStructuredOutput, vi
 	}
 }
 
-// cheekZonesForSave returns vision cheek keys for storage. Vision and coach
-// prompts both define left_cheek/right_cheek as the user's own cheeks (see
-// VisionMorphologyRules). No mirror or photo-edge remap runs here.
+// cheekZonesForSave maps vision's image-edge cheek keys onto the user's face
+// before storage (ShouldSwapCheeks). Coach zone_notes are already user-side
+// when the coach followed a mapped VISION_SUMMARY_JSON; vision fallback notes
+// use these mapped zones too.
 func cheekZonesForSave(visionRaw string, photoCtx json.RawMessage, clientKind string) []visionZone {
-	_ = photoCtx
 	_ = clientKind
-	return zoneObservationValues(visionRaw)
+	zones := zoneObservationValues(visionRaw)
+	if len(zones) == 0 {
+		return nil
+	}
+	return mapVisionZonesToUserCheeks(zones, dto.DecodePhotoContext(photoCtx))
 }
 
 func decodeZoneNotes(raw json.RawMessage) []dto.CoachZoneNote {

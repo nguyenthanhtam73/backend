@@ -2,6 +2,7 @@ package ai
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -208,11 +209,16 @@ func buildSkinCheckCoachUserMessage(
 	locale := localeFromUserContext(fullCtx)
 
 	var userMsg strings.Builder
+	photoCtx := json.RawMessage(nil)
+	if check != nil {
+		photoCtx = check.PhotoContext
+	}
 	switch visionStatus {
 	case "ok":
-		userMsg.WriteString("The following VISION_SUMMARY_JSON was produced by a separate vision-only pass over the user's check-in photos. It is NOT a diagnosis — only soft visual cues.\n\n")
+		userMsg.WriteString("The following VISION_SUMMARY_JSON was produced by a separate vision-only pass over the user's check-in photos. It is NOT a diagnosis — only soft visual cues.\n")
+		userMsg.WriteString("zone_observations zone keys are already mapped to the user's own left/right cheeks (not photo edges).\n\n")
 		userMsg.WriteString("VISION_SUMMARY_JSON:\n")
-		userMsg.WriteString(visionRaw)
+		userMsg.WriteString(VisionJSONForCoach(visionRaw, photoCtx))
 	default:
 		userMsg.WriteString("VISION_SUMMARY_JSON: <unavailable for this turn — skip-face, missing key, or the vision pass could not run cleanly. Coach based on TODAY_CHECK_IN + RECENT_DIARY only.>")
 	}
