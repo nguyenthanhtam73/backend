@@ -28,9 +28,13 @@ func FilterCoachOutputForCheekSide(out *CoachStructuredOutput, photoCtx json.Raw
 	if len(out.ZoneNotesRaw) > 0 {
 		var items []map[string]any
 		if json.Unmarshal(out.ZoneNotesRaw, &items) == nil {
-			for i := range items {
-				note, _ := items[i]["note"].(string)
-				items[i]["note"] = polishCheekUserCopy(note, photoCtx, known, en)
+			if known {
+				for i := range items {
+					note, _ := items[i]["note"].(string)
+					items[i]["note"] = polishCheekUserCopy(note, photoCtx, true, en)
+				}
+			} else {
+				polishUnknownCheekZoneNotes(items, en)
 			}
 			if b, err := json.Marshal(items); err == nil {
 				out.ZoneNotesRaw = b
@@ -86,39 +90,6 @@ func userFacingZoneNote(cue, userZone string, photoCtx json.RawMessage, locale s
 		return ensureSentencePeriod("Looks like " + body)
 	}
 	return ensureSentencePeriod(body)
-}
-
-func softenUnknownCheekSides(s string, en bool) string {
-	repl := cheekAreaVI
-	if en {
-		repl = cheekAreaEN
-	}
-	out := norm.NFC.String(s)
-	patterns := unknownSidePatterns(en)
-	for _, p := range patterns {
-		out = replaceBoundedPhrase(out, p, repl)
-	}
-	out = collapseDoubledCheekArea(out, repl)
-	out = strings.TrimSpace(out)
-	return capitalizeLeadingCheekArea(out, repl)
-}
-
-func unknownSidePatterns(en bool) []string {
-	if en {
-		return []string{
-			"left side of the image", "right side of the image",
-			"left side of the photo", "right side of the photo",
-			"left cheek", "right cheek",
-			"left-cheek", "right-cheek",
-		}
-	}
-	return []string{
-		"má bên trái ảnh", "má bên phải ảnh",
-		"vùng má bên trái", "vùng má bên phải",
-		"vùng má trái", "vùng má phải",
-		"má bên trái", "má bên phải",
-		"má trái", "má phải",
-	}
 }
 
 func rewritePhotoEdgeCheekCue(s string, photoCtx json.RawMessage, en bool) string {
@@ -247,9 +218,7 @@ func SoftenStoredCheckInCopy(labels map[string]any, locale string) {
 		}
 	}
 	if notes, ok := labels["zone_notes"].([]dto.CoachZoneNote); ok {
-		for i := range notes {
-			notes[i].Note = polishCheekUserCopy(notes[i].Note, unknown, false, en)
-		}
+		polishUnknownCheekZoneNotesDTO(notes, en)
 		labels["zone_notes"] = notes
 	}
 	if sn, ok := labels["skin_score_notes"].(*dto.SkinCoachScoreNotes); ok && sn != nil {
