@@ -205,7 +205,7 @@ func clampLowReasonPath(v string) string {
 
 func clampPhotoNoteTag(v string) string {
 	switch strings.ToLower(strings.TrimSpace(v)) {
-	case "blur", "dark", "crop", "shadow", "unreadable", "other", "none":
+	case "blur", "dark", "crop", "shadow", "unreadable", "other", "none", "makeup_filter":
 		return strings.ToLower(strings.TrimSpace(v))
 	default:
 		return "none"

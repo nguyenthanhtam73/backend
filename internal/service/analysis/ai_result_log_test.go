@@ -317,6 +317,18 @@ func TestApplyLowConfidenceLogFields_DoesNotLogNoteText(t *testing.T) {
 		t.Fatalf("non-keyword note: %+v", other)
 	}
 
+	makeup := aiResultLog{CheckID: id, PhotoPresent: true, Confidence: "low", Outcome: "completed"}
+	applyLowConfidenceLogFields(&makeup, "ok", `{"photo_assessment":{"makeup_filter":"clear","limitations":""},"visible_observations":[]}`, nil)
+	if makeup.PhotoEvidence != "limited" || makeup.PhotoNoteTag != "makeup_filter" || makeup.LowReasonPath != "photo" {
+		t.Fatalf("makeup_filter clear: %+v", makeup)
+	}
+	argsMakeup := skinCheckAIResultArgs(makeup)
+	var bufMakeup bytes.Buffer
+	slog.New(slog.NewJSONHandler(&bufMakeup, nil)).Info("skin_check_ai_result", argsMakeup...)
+	if !strings.Contains(bufMakeup.String(), `"photo_note_tag":"makeup_filter"`) {
+		t.Fatalf("log missing makeup_filter tag: %s", bufMakeup.String())
+	}
+
 	failed := aiResultLog{PhotoPresent: true}
 	applyLowConfidenceLogFields(&failed, "unavailable", "", nil)
 	if failed.PhotoEvidence != "limited" || failed.PhotoNoteTag != "none" || failed.LowReasonPath != "photo" || failed.ClarifyCount != 0 || failed.ClarifyKind != "none" {

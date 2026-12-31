@@ -10,8 +10,8 @@ import (
 const maxClarifyQuestions = 1
 
 // CheckInConfidence scores a photo check-in and lists follow-up questions.
-// It reuses ClassifyMorphology, MorphologyClarifyQuestions, and RetakePhotoTips (limited
-// photos: one front-facing retake line — not side-light or extra angled shots).
+// It reuses ClassifyMorphology, MorphologyClarifyQuestions, and ClarifyRetakeTips / RetakePhotoTips
+// (limited photos: one retake line — makeup_filter gets a filter-specific line).
 // No model call. Questions the user already answered in skin_context are removed.
 func CheckInConfidence(ev CheckInPhotoEvidence, visionRaw string, photoCtx json.RawMessage, locale string) (level string, needsMore bool, questions []string) {
 	var retake []string
@@ -20,7 +20,10 @@ func CheckInConfidence(ev CheckInPhotoEvidence, visionRaw string, photoCtx json.
 		level = ConfidenceLow
 	case PhotoEvidenceLimited:
 		level = ConfidenceLow
-		retake = RetakePhotoTips(locale)
+		retake = ClarifyRetakeTips(ev.Reason, locale)
+		if len(retake) == 0 {
+			retake = RetakePhotoTips(locale)
+		}
 	default:
 		level = ConfidenceHigh
 	}

@@ -102,8 +102,12 @@ skin_observations enums may stay technical. detailed_observations + main_concern
   "summary": <string — 1–2 photo-specific sentences; NEVER downplay dense flares; NEVER promise 2–3 week clear results>,
   "skin_tone": "fair" | "light" | "medium" | "tan" | "deep",
   "undertone": "warm" | "cool" | "neutral" | "unknown",
-  "photo_quality": "good" | "average" | "poor"
-}`
+  "photo_quality": "good" | "average" | "poor",
+  "photo_assessment": {
+    "makeup_filter": "none" | "light_or_unsure" | "clear"
+  }
+}
+makeup_filter: same rules as check-in vision — "clear" ONLY when heavy foundation/concealer, beauty filter, or skin smoothing visibly hides texture; never "clear" on dark/deep skin only because tone looks even. When "clear", treat photo_quality as poor for reading skin (server sets sufficient=false).`
 
 // OnboardingCoachSystemPrompt is the system prompt for onboarding coach text (Claude / text fallback).
 func OnboardingCoachSystemPrompt() string {
@@ -184,7 +188,10 @@ Mỗi nhận xét về da **phải có vùng + dấu hiệu + mức độ** (đ�
 - Kết bằng câu động viên kiểu bạn thân.
 
 ## Ảnh kém
-Nếu photo_quality.sufficient = false: Đoạn 1 nhắc nhẹ chất lượng ảnh; Đoạn 4 gợi ý chụp lại 1 ảnh chính diện đủ sáng tự nhiên. Chỉ lúc này mới được hedge ngắn.
+Nếu photo_quality.sufficient = false:
+- Nếu photo_quality.limited_reason = "makeup_filter": Đoạn 1 nói trang điểm hoặc filter/làm mịn đang che chi tiết da nên chưa đọc hết texture/mụn; Đoạn 4 bảo rửa mặt sạch, tắt filter, chụp lại **1 ảnh chính diện** (không gợi ảnh nghiêng hay ánh sáng xiên). Dùng photo_quality.tips nếu có.
+- Ngược lại: Đoạn 1 nhắc nhẹ chất lượng ảnh; Đoạn 4 gợi ý chụp lại 1 ảnh chính diện đủ sáng tự nhiên.
+Chỉ khi sufficient = false mới được hedge ngắn.
 
 ## Output
 Chỉ trả về đúng 1 JSON object:
@@ -198,6 +205,13 @@ const OnboardingCoachJSONSchemaBlock = `Return ONE JSON object only (no markdown
 {
   "coaching_notes": <string — mandatory 4-paragraph structure in plain everyday Vietnamese, tao/mày voice, confident on clear cues: (1) specific photo observations WITHOUT hard lesion counts, (2) overall assessment starting with "Tóm lại…", (3) short buddy comment, (4) brief actionable tips ideally starting "Hướng xử lý:" — NO English/medical jargon, NO hedge spam, NO graphic pus emphasis>
 }`
+
+func onboardingCoachPhotoQualityRule(locale string) string {
+	if strings.EqualFold(strings.TrimSpace(locale), "en") {
+		return `- **photo_quality** (sufficient, tips, limited_reason): when sufficient=false and limited_reason="makeup_filter", paragraph 1 must say makeup, a beauty filter, or skin smoothing hides skin detail; paragraph 4 must match tips (wash off makeup, turn off filters, retake one front-facing photo). No side-light or extra-angle photo asks.`
+	}
+	return `- **photo_quality** (sufficient, tips, limited_reason): khi sufficient=false và limited_reason="makeup_filter", Đoạn 1 nêu trang điểm/filter che chi tiết da; Đoạn 4 khớp tips (rửa mặt, tắt filter, 1 ảnh chính diện). Không gợi ảnh phụ hay ánh sáng xiên.`
+}
 
 // BuildOnboardingCoachUserMessage builds the user message for the text coach pass.
 func BuildOnboardingCoachUserMessage(visionJSON []byte, locale string) string {
@@ -218,6 +232,7 @@ Use key fields:
 - **main_concerns** / **concerns** → vấn đề da chính cho Đoạn 2–4 (dịch sang lời đời thường)
 - **skin_type_guess**, **undertone_guess**, **suggested_goal**, **barrier_signal** → Đoạn 2 (dịch sang lời đời thường, không lộ tên field)
 - **visual_observations** → bổ sung nếu cần, không lặp detailed_observations
+%s
 - **product_guidance** đã có sẵn từ server — KHÔNG viết lại brand/link; Đoạn 4 chỉ tip chung
 
 %s
@@ -227,6 +242,7 @@ Write coaching_notes (4 đoạn). Đoạn 1 mô tả ảnh trước khi nhận x
 %s`,
 		lang,
 		plainLang,
+		onboardingCoachPhotoQualityRule(locale),
 		string(visionJSON),
 		OnboardingCoachJSONSchemaBlock,
 	)
