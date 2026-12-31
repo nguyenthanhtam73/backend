@@ -87,8 +87,8 @@ func TestMapOnboardingVision_MakeupFilterClear(t *testing.T) {
 	raw := onboardingVisionRaw{
 		PhotoQuality: "good",
 		PhotoAssessment: struct {
-			MakeupFilter string `json:"makeup_filter"`
-		}{MakeupFilter: "clear"},
+			MakeupFilter json.RawMessage `json:"makeup_filter"`
+		}{MakeupFilter: json.RawMessage(`"clear"`)},
 		SkinObservations:     dto.OnboardingSkinObservations{OverallSkinType: "normal"},
 		DetailedObservations: "Da trông đều trên ảnh.",
 	}
@@ -141,12 +141,76 @@ func TestBuildOnboardingCoachUserMessage_CarriesLimitedReason(t *testing.T) {
 	}
 }
 
-func TestPhotoNoteTag_MakeupFilter(t *testing.T) {
+func TestPhotoNoteTag_MakeupFilterOnlyWhenClearField(t *testing.T) {
 	t.Parallel()
 	if tag := PhotoNoteTagFromVision(`{"photo_assessment":{"makeup_filter":"clear","limitations":""}}`); tag != photoNoteTagMakeupFilter {
 		t.Fatalf("from field: %q", tag)
 	}
-	if tag := PhotoNoteTag("ảnh có filter làm mịn da", ""); tag != photoNoteTagMakeupFilter {
-		t.Fatalf("from text: %q", tag)
+	if tag := PhotoNoteTag("ảnh có filter làm mịn da", ""); tag != photoNoteTagOther {
+		t.Fatalf("mention alone must not be makeup_filter tag: %q", tag)
+	}
+}
+
+func TestMakeupMentionInNotesDoesNotLimitWhenNotClear(t *testing.T) {
+	t.Parallel()
+	filters := []string{"none", "light_or_unsure"}
+	for _, mf := range filters {
+		raw := `{"photo_assessment":{"makeup_filter":"` + mf + `","limitations":"có trang điểm nhẹ, filter nhẹ"},"visible_observations":["má: ổn"],"uncertainty_note":"không filter"}`
+		ev := ClassifyCheckInPhotoEvidence("ok", raw)
+		if ev.Kind != PhotoEvidenceOK {
+			t.Fatalf("filter %s: evidence %+v", mf, ev)
+		}
+		if tag := PhotoNoteTagFromVision(raw); tag == photoNoteTagMakeupFilter {
+			t.Fatalf("filter %s: tag must not be makeup_filter", mf)
+		}
+	}
+	missing := `{"photo_assessment":{"limitations":"có trang điểm nhẹ"},"visible_observations":["má: ổn"],"uncertainty_note":"không filter"}`
+	if ev := ClassifyCheckInPhotoEvidence("ok", missing); ev.Kind != PhotoEvidenceOK {
+		t.Fatalf("missing field: %+v", ev)
+	}
+}
+
+func TestMakeupFilterJSONValueTypes(t *testing.T) {
+	t.Parallel()
+	blurNeedle := "ảnh hơi mờ, thiếu sáng"
+	for _, bad := range []string{`true`, `1`, `null`, `{"on":true}`} {
+		raw := `{"photo_assessment":{"makeup_filter":` + bad + `,"limitations":"` + blurNeedle + `"},"visible_observations":[]}`
+		ev := ClassifyCheckInPhotoEvidence("ok", raw)
+		if ev.Kind != PhotoEvidenceLimited || ev.Reason == PhotoLimitedReasonMakeupFilter {
+			t.Fatalf("bad makeup_filter %s: %+v", bad, ev)
+		}
+		lim, _, ok := visionPhotoNotes(raw)
+		if !ok || !strings.Contains(lim, "mờ") {
+			t.Fatalf("bad makeup_filter %s: vision notes not parsed", bad)
+		}
+	}
+	raw := onboardingVisionRaw{
+		PhotoQuality: "good",
+		PhotoAssessment: struct {
+			MakeupFilter json.RawMessage `json:"makeup_filter"`
+		}{MakeupFilter: json.RawMessage(`true`)},
+		SkinObservations:     dto.OnboardingSkinObservations{OverallSkinType: "normal"},
+		DetailedObservations: "Da ổn.",
+	}
+	out := mapOnboardingVisionRaw(raw, "vi")
+	if !out.PhotoQuality.Sufficient {
+		t.Fatal("non-string makeup_filter must not mark insufficient")
+	}
+}
+
+func TestPhotoEvidencePromptBlock_RetakeLines(t *testing.T) {
+	t.Parallel()
+	blur := PhotoEvidencePromptBlock(CheckInPhotoEvidence{Kind: PhotoEvidenceLimited, Note: "mờ", Limited: true}, "vi")
+	if !strings.Contains(blur, "Giữ tay chắc") {
+		t.Fatalf("blur limited should include full retake tips: %q", blur)
+	}
+	makeup := PhotoEvidencePromptBlock(CheckInPhotoEvidence{
+		Kind: PhotoEvidenceLimited, Limited: true, Reason: PhotoLimitedReasonMakeupFilter,
+	}, "vi")
+	if strings.Contains(makeup, "Giữ tay chắc") {
+		t.Fatalf("makeup limited should be single line: %q", makeup)
+	}
+	if !strings.Contains(makeup, "filter") {
+		t.Fatal("makeup retake missing filter wording")
 	}
 }

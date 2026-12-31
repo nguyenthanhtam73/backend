@@ -32,7 +32,6 @@ var photoNoteTagRules = []struct {
 	{photoNoteTagCrop, []string{"crop", "cắt"}},
 	{photoNoteTagShadow, []string{"shadow", "bóng"}},
 	{photoNoteTagUnreadable, []string{"khó đọc", "hard to", "cannot", "không đọc"}},
-	{photoNoteTagMakeupFilter, []string{"trang điểm", "filter", "làm mịn", "makeup", "smoothing", "beauty filter", "skin smooth"}},
 }
 
 // PhotoNoteTag classifies photo_assessment.limitations and uncertainty_note.
@@ -88,7 +87,7 @@ func visionPhotoNotes(raw string) (limitations, uncertainty string, ok bool) {
 
 func photoNoteHasProblemKeyword(limitations, uncertainty string) bool {
 	switch PhotoNoteTag(limitations, uncertainty) {
-	case photoNoteTagBlur, photoNoteTagDark, photoNoteTagCrop, photoNoteTagShadow, photoNoteTagUnreadable, photoNoteTagMakeupFilter:
+	case photoNoteTagBlur, photoNoteTagDark, photoNoteTagCrop, photoNoteTagShadow, photoNoteTagUnreadable:
 		return true
 	default:
 		return false
