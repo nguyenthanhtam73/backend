@@ -24,15 +24,15 @@ func TestMissedStageTable(t *testing.T) {
 func TestMissedScheduleEveryBoundary(t *testing.T) {
 	var (
 		normal   = stage{Mood: "normal", LineVI: "Nay chăm da chưa nè?", LineEN: "Skincare today yet?"}
-		sleepy   = stage{Mood: "sleepy", LineVI: "Hôm qua quên chăm da rồi nè", LineEN: "You forgot your skincare yesterday"}
-		pillow   = stage{Mood: "sad_pillow", LineVI: "Bé Da ôm gối nằm, nhớ routine một chút.", LineEN: "Bé Da is hugging a pillow and missing the routine a little."}
-		pouty    = stage{Mood: "pouty_arms_crossed", LineVI: "Bé Da khoanh tay, chưa giận đâu.", LineEN: "Arms crossed. Not really mad — just pouty."}
-		turned   = stage{Mood: "back_turned", LineVI: "Bé Da quay mặt vào tường một chút.", LineEN: "Bé Da turned to the wall for a moment."}
-		note     = stage{Mood: "note_on_mirror", LineVI: "Giận rồi đó!", LineEN: "I'm sulking!"}
-		pot      = stage{Mood: "pot_on_head_corner", LineVI: "Bé Da đội nồi ngồi góc, vẫn chờ.", LineEN: "Pot on head, in the corner. Still waiting."}
-		suitcase = stage{Mood: "suitcase_leaving", LineVI: "Bé Da kéo vali ra cửa, đi thật chậm.", LineEN: "Suitcase at the door. Bé Da is leaving very slowly."}
-		comeBack = stage{Mood: "waiting_door_sign", LineVI: "Về chăm da đi mà", LineEN: "Come back and take care of your skin"}
-		gone     = stage{Mood: "waiting_door_sign", LineVI: "Tôi đã bị bỏ rơi ở đây", LineEN: "I was abandoned here"}
+		sleepy   = stage{Mood: "sleepy", LineVI: "Hôm nay mình chăm da cùng nhau nha?", LineEN: "Shall we do skincare together today?"}
+		pillow   = stage{Mood: "sad_pillow", LineVI: "Bé Da ôm gối chờ bạn chăm da nè.", LineEN: "Bé Da is hugging a pillow, waiting for skincare time."}
+		pouty    = stage{Mood: "pouty_arms_crossed", LineVI: "Bé Da khoanh tay đợi bạn nè.", LineEN: "Bé Da crossed her arms, waiting for you."}
+		still    = stage{Mood: "pouty_arms_crossed", LineVI: "Bé Da vẫn ngồi đây chờ bạn quay lại chăm da nè.", LineEN: "Bé Da is still here, waiting for you to come back to your skincare."}
+		note     = stage{Mood: "note_on_mirror", LineVI: "Bé Da để lại lời nhắn: nhớ bạn lắm đó!", LineEN: "Bé Da left a note: missing you!"}
+		pot      = stage{Mood: "pot_on_head_corner", LineVI: "Bé Da đội nồi làm trò, chờ bạn quay lại nè.", LineEN: "Bé Da is goofing around with a pot, waiting for you."}
+		suitcase = stage{Mood: "suitcase_leaving", LineVI: "Bé Da ra ngoài dạo một chút, bạn về thì gọi Bé Da nha.", LineEN: "Bé Da went out for a little walk. Call when you're back!"}
+		comeBack = stage{Mood: "waiting_door_sign", LineVI: "Bé Da chờ bạn ở cửa nè.", LineEN: "Bé Da is waiting for you at the door."}
+		gone     = stage{Mood: "waiting_door_sign", LineVI: "Bé Da nhớ bạn rồi đó, quay lại chăm da với Bé Da nha.", LineEN: "Bé Da misses you. Come back for skincare together!"}
 	)
 	cases := []struct {
 		days  int
@@ -45,8 +45,8 @@ func TestMissedScheduleEveryBoundary(t *testing.T) {
 		{3, pillow, 0},
 		{4, pouty, 1},
 		{5, pouty, 1},
-		{6, turned, 1},
-		{7, turned, 1},
+		{6, still, 1},
+		{7, still, 1},
 		{8, note, 2},
 		{9, note, 2},
 		{10, pot, 3},

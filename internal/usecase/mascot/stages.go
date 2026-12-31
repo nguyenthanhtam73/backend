@@ -28,15 +28,15 @@ type stage struct {
 // missedStages is ordered by MinDay ascending. stageFor relies on that.
 var missedStages = []stage{
 	{minNormal, "normal", "Nay chăm da chưa nè?", "Skincare today yet?"},
-	{minSleepy, "sleepy", "Hôm qua quên chăm da rồi nè", "You forgot your skincare yesterday"},
-	{minSadPillow, "sad_pillow", "Bé Da ôm gối nằm, nhớ routine một chút.", "Bé Da is hugging a pillow and missing the routine a little."},
-	{minPouty, "pouty_arms_crossed", "Bé Da khoanh tay, chưa giận đâu.", "Arms crossed. Not really mad — just pouty."},
-	{minBackTurned, "back_turned", "Bé Da quay mặt vào tường một chút.", "Bé Da turned to the wall for a moment."},
-	{minNote, "note_on_mirror", "Giận rồi đó!", "I'm sulking!"},
-	{minPot, "pot_on_head_corner", "Bé Da đội nồi ngồi góc, vẫn chờ.", "Pot on head, in the corner. Still waiting."},
-	{minSuitcase, "suitcase_leaving", "Bé Da kéo vali ra cửa, đi thật chậm.", "Suitcase at the door. Bé Da is leaving very slowly."},
-	{minWaitingDoor, "waiting_door_sign", "Về chăm da đi mà", "Come back and take care of your skin"},
-	{minAbandoned, "waiting_door_sign", "Tôi đã bị bỏ rơi ở đây", "I was abandoned here"},
+	{minSleepy, "sleepy", "Hôm nay mình chăm da cùng nhau nha?", "Shall we do skincare together today?"},
+	{minSadPillow, "sad_pillow", "Bé Da ôm gối chờ bạn chăm da nè.", "Bé Da is hugging a pillow, waiting for skincare time."},
+	{minPouty, "pouty_arms_crossed", "Bé Da khoanh tay đợi bạn nè.", "Bé Da crossed her arms, waiting for you."},
+	{minBackTurned, "pouty_arms_crossed", "Bé Da vẫn ngồi đây chờ bạn quay lại chăm da nè.", "Bé Da is still here, waiting for you to come back to your skincare."},
+	{minNote, "note_on_mirror", "Bé Da để lại lời nhắn: nhớ bạn lắm đó!", "Bé Da left a note: missing you!"},
+	{minPot, "pot_on_head_corner", "Bé Da đội nồi làm trò, chờ bạn quay lại nè.", "Bé Da is goofing around with a pot, waiting for you."},
+	{minSuitcase, "suitcase_leaving", "Bé Da ra ngoài dạo một chút, bạn về thì gọi Bé Da nha.", "Bé Da went out for a little walk. Call when you're back!"},
+	{minWaitingDoor, "waiting_door_sign", "Bé Da chờ bạn ở cửa nè.", "Bé Da is waiting for you at the door."},
+	{minAbandoned, "waiting_door_sign", "Bé Da nhớ bạn rồi đó, quay lại chăm da với Bé Da nha.", "Bé Da misses you. Come back for skincare together!"},
 }
 
 func stageFor(missed int) (stage, bool) {

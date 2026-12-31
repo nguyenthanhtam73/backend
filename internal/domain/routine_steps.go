@@ -27,7 +27,7 @@ func RoutineAllStepsDone(morning, evening json.RawMessage) bool {
 }
 
 // RoutineAnyStepDone reports whether at least one stored morning or evening
-// step is ticked. This is the Bé Da care day: it keeps her from sulking and
+// step is ticked. This is the Bé Da care day: it keeps her cheerful and
 // earns no glow point.
 func RoutineAnyStepDone(morning, evening json.RawMessage) bool {
 	return slices.Contains(routineStoredSteps(morning), true) ||
