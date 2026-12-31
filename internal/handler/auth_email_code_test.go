@@ -123,6 +123,7 @@ func (a *codeApp) mount(dailyCap int) {
 		defer a.mu.Unlock()
 		return time.Now().Add(a.skew)
 	})
+	a.codes.SetSleeperForTest(func(context.Context, time.Duration) error { return nil })
 	h := NewAuthHandler(uc, a.cfg)
 	h.AttachEmailCodes(a.codes)
 	a.app = fiber.New()

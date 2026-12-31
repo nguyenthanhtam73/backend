@@ -59,6 +59,9 @@ const (
 	maxPasswordBytes = 72
 
 	emailCodeDeliveryTimeout = 30 * time.Second
+	// emailCodeMinResponse pads successful code requests so send latency does not
+	// reveal whether an address has an account.
+	emailCodeMinResponse = 1500 * time.Millisecond
 )
 
 var (
@@ -140,6 +143,7 @@ type EmailCodes struct {
 	key      []byte
 	limits   repository.AuthEmailLimits
 	now      func() time.Time
+	sleeper  func(context.Context, time.Duration) error
 
 	warnMu     sync.Mutex
 	halfWarned time.Time
@@ -175,7 +179,33 @@ func NewEmailCodes(
 		key:      mac.Sum(nil),
 		limits:   emailCodeLimits(dailyCap),
 		now:      time.Now,
+		sleeper:  emailCodeSleep,
 	}
+}
+
+func emailCodeSleep(ctx context.Context, d time.Duration) error {
+	if d <= 0 {
+		return nil
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
+func (e *EmailCodes) waitMinResponse(ctx context.Context, started time.Time) error {
+	if e == nil || e.sleeper == nil {
+		return nil
+	}
+	elapsed := e.now().Sub(started)
+	if remain := emailCodeMinResponse - elapsed; remain > 0 {
+		return e.sleeper(ctx, remain)
+	}
+	return nil
 }
 
 func emailCodeLimits(dailyCap int) repository.AuthEmailLimits {
@@ -197,14 +227,11 @@ func emailCodeLimits(dailyCap int) repository.AuthEmailLimits {
 // SetClockForTest replaces the clock.
 func (e *EmailCodes) SetClockForTest(now func() time.Time) { e.now = now }
 
-// SetProviderDownUntilForTest sets the ESP outage window. Tests only.
-func (e *EmailCodes) SetProviderDownUntilForTest(until time.Time) {
-	if e == nil {
-		return
+// SetSleeperForTest replaces the min-response wait (use a no-op in handler tests).
+func (e *EmailCodes) SetSleeperForTest(sleep func(context.Context, time.Duration) error) {
+	if e != nil && sleep != nil {
+		e.sleeper = sleep
 	}
-	e.providerMu.Lock()
-	e.providerDownUntil = until
-	e.providerMu.Unlock()
 }
 
 // Enabled reports whether codes can be emailed.
@@ -219,6 +246,7 @@ func (e *EmailCodes) Wait() {}
 // Request accepts a code request. Unknown or ineligible addresses still get 200
 // when the provider accepts the reservation path; ESP failures return 503.
 func (e *EmailCodes) Request(ctx context.Context, purpose, rawEmail, locale, clientIP string) error {
+	started := e.now()
 	if !e.Enabled() {
 		return codeUnavailable()
 	}
@@ -252,6 +280,9 @@ func (e *EmailCodes) Request(ctx context.Context, purpose, rawEmail, locale, cli
 			"status", email.StatusOf(sendErr),
 			"err_type", fmt.Sprintf("%T", sendErr),
 		)
+		if err := e.waitMinResponse(ctx, started); err != nil {
+			return err
+		}
 		return emailSendFailed(locale, after)
 	}
 	if !attempted {
@@ -261,6 +292,9 @@ func (e *EmailCodes) Request(ctx context.Context, purpose, rawEmail, locale, cli
 	}
 	if err := e.store.Purge(ctx, e.now()); err != nil {
 		slog.Warn("auth email code: purge failed", "err_type", fmt.Sprintf("%T", err))
+	}
+	if err := e.waitMinResponse(ctx, started); err != nil {
+		return err
 	}
 	return nil
 }
