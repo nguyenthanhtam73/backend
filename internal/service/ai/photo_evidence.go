@@ -15,6 +15,7 @@ type CheckInPhotoEvidence struct {
 	Kind    string // ok | skip | limited
 	Note    string
 	Limited bool
+	Reason  string // e.g. makeup_filter when makeup_filter=clear
 }
 
 // ClassifyCheckInPhotoEvidence maps visionStatus + raw vision JSON to skip/limited/ok.
@@ -29,12 +30,18 @@ func ClassifyCheckInPhotoEvidence(visionStatus, visionRaw string) CheckInPhotoEv
 	case "skipped_no_photo", "skipped", "no_photo", "skip":
 		return CheckInPhotoEvidence{Kind: PhotoEvidenceSkip}
 	case "ok":
+		if ev, ok := checkInPhotoEvidenceMakeupFilter(visionRaw); ok {
+			return ev
+		}
 		if limited, note := CheckInVisionPhotoLimited(visionRaw); limited {
 			return CheckInPhotoEvidence{Kind: PhotoEvidenceLimited, Note: note, Limited: true}
 		}
 		return CheckInPhotoEvidence{Kind: PhotoEvidenceOK}
 	default:
 		// unavailable / no_openai_key / empty — photos were intended but not readable.
+		if ev, ok := checkInPhotoEvidenceMakeupFilter(visionRaw); ok {
+			return ev
+		}
 		if limited, note := CheckInVisionPhotoLimited(visionRaw); limited {
 			return CheckInPhotoEvidence{Kind: PhotoEvidenceLimited, Note: note, Limited: true}
 		}
@@ -68,7 +75,11 @@ func PhotoEvidencePromptBlock(ev CheckInPhotoEvidence, locale string) string {
 		}
 		b.WriteString(" MUST express uncertainty in ONE short clause (ảnh hạn chế / chưa chắc).")
 		b.WriteString(" Keep the read cautious for the affected cue. Put a retake ask in routine_hints using these: ")
-		b.WriteString(strings.Join(RetakePhotoTips(locale), " | "))
+		retake := ClarifyRetakeTips(ev.Reason, locale)
+		if len(retake) == 0 {
+			retake = RetakePhotoTips(locale)
+		}
+		b.WriteString(strings.Join(retake, " | "))
 	default:
 		b.WriteString("\nPhoto is readable enough. Speak plainly — no hedge spam.")
 	}
@@ -85,5 +96,22 @@ func ApplyPhotoEvidenceToScores(labels map[string]any, ev CheckInPhotoEvidence) 
 	labels["photo_limited"] = ev.Limited
 	if n := strings.TrimSpace(ev.Note); n != "" {
 		labels["photo_limited_note"] = n
+	}
+	if r := strings.TrimSpace(ev.Reason); r != "" {
+		labels["photo_limited_reason"] = r
+	}
+}
+
+func checkInPhotoEvidenceMakeupFilter(visionRaw string) (CheckInPhotoEvidence, bool) {
+	switch visionMakeupFilter(visionRaw) {
+	case MakeupFilterClear:
+		return CheckInPhotoEvidence{
+			Kind:    PhotoEvidenceLimited,
+			Note:    "filter hoặc trang điểm che chi tiết da",
+			Limited: true,
+			Reason:  PhotoLimitedReasonMakeupFilter,
+		}, true
+	default:
+		return CheckInPhotoEvidence{}, false
 	}
 }

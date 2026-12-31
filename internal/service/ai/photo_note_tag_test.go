@@ -90,7 +90,7 @@ func TestPhotoNoteTag_AgreesWithPhotoLimited(t *testing.T) {
 			t.Fatalf("needle %q did not limit the photo", needle)
 		}
 		switch tag {
-		case photoNoteTagBlur, photoNoteTagDark, photoNoteTagCrop, photoNoteTagShadow, photoNoteTagUnreadable:
+		case photoNoteTagBlur, photoNoteTagDark, photoNoteTagCrop, photoNoteTagShadow, photoNoteTagUnreadable, photoNoteTagMakeupFilter:
 		default:
 			t.Fatalf("needle %q tag=%s", needle, tag)
 		}
@@ -116,6 +116,7 @@ func TestPhotoNoteKeywordNeedles_UnchangedSet(t *testing.T) {
 	want := []string{
 		"mờ", "mo ", "tối", "toi ", "thiếu sáng", "crop", "cắt", "blur", "dark", "lighting",
 		"shadow", "bóng", "khó đọc", "hard to", "cannot", "không đọc", "low light", "overexpos",
+		"trang điểm", "filter", "làm mịn", "makeup", "smoothing", "beauty filter", "skin smooth",
 	}
 	got := photoNoteKeywordNeedles()
 	if len(got) != len(want) {

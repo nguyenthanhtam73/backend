@@ -245,6 +245,7 @@ type checkInVisionPayload struct {
 		Lighting     string `json:"lighting"`
 		AngleClarity string `json:"angle_clarity"`
 		Limitations  string `json:"limitations"`
+		MakeupFilter string `json:"makeup_filter"`
 	} `json:"photo_assessment"`
 	VisibleObservations []string                 `json:"visible_observations"`
 	ZoneObservations    []checkInZoneObservation `json:"zone_observations,omitempty"`
@@ -381,6 +382,53 @@ func CheckInVisionPhotoLimited(raw string) (limited bool, note string) {
 		return false, ""
 	}
 	return true, note
+}
+
+// Vision makeup_filter values (photo_assessment.makeup_filter).
+const (
+	MakeupFilterNone          = "none"
+	MakeupFilterLightOrUnsure = "light_or_unsure"
+	MakeupFilterClear         = "clear"
+)
+
+// PhotoLimitedReasonMakeupFilter tags limited photos where filter/makeup blocked texture.
+const PhotoLimitedReasonMakeupFilter = "makeup_filter"
+
+// visionMakeupFilter reads photo_assessment.makeup_filter from check-in vision JSON.
+// Missing or invalid => "" (callers treat as unchanged legacy behaviour).
+func visionMakeupFilter(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	var payload checkInVisionPayload
+	if err := json.Unmarshal([]byte(trimmed), &payload); err != nil {
+		return ""
+	}
+	return normLower(strings.TrimSpace(payload.PhotoAssessment.MakeupFilter))
+}
+
+// ClarifyRetakeLine is the single user-facing retake ask for clarify_questions (max 1).
+func ClarifyRetakeLine(limitedReason, locale string) string {
+	if strings.TrimSpace(limitedReason) == PhotoLimitedReasonMakeupFilter {
+		if strings.EqualFold(strings.TrimSpace(locale), "en") {
+			return "Wash off makeup, turn off filters, then retake one front photo."
+		}
+		return "Rửa mặt sạch, tắt filter rồi chụp lại 1 ảnh chính diện nhé."
+	}
+	tips := RetakePhotoTips(locale)
+	if len(tips) == 0 {
+		return ""
+	}
+	return tips[0]
+}
+
+// ClarifyRetakeTips returns at most one retake line for poor/limited photos.
+func ClarifyRetakeTips(limitedReason, locale string) []string {
+	if line := strings.TrimSpace(ClarifyRetakeLine(limitedReason, locale)); line != "" {
+		return []string{line}
+	}
+	return nil
 }
 
 // RetakePhotoTips returns short retake instructions when photo quality is insufficient.

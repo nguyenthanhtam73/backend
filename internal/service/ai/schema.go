@@ -186,7 +186,8 @@ const VisionObservationSchemaBlock = `Return ONE JSON object only (no markdown).
   "photo_assessment": {
     "lighting": <string — a few words>,
     "angle_clarity": <string — a few words>,
-    "limitations": <string — only if blurry/cropped/badly lit blocks a cue; else "">
+    "limitations": <string — only if blurry/cropped/badly lit blocks a cue; else "">,
+    "makeup_filter": <"none" | "light_or_unsure" | "clear">
   },
   "visible_observations": [<string — ≤5 short confident bullets when signs are clear; region + CORRECT morphology group + degree; e.g. mụn ẩn / milia / sần sùi / thâm quanh miệng / mụn thịt (neck only); do not invent hard disease names>],
   "zone_observations": [
@@ -200,6 +201,8 @@ const VisionObservationSchemaBlock = `Return ONE JSON object only (no markdown).
   "redness_or_discoloration_cues": <string — one short sentence>,
   "uncertainty_note": <string — only when photo truly limits reading; else empty or one short clause>
 }
+makeup_filter (photo_assessment): "clear" ONLY when heavy foundation/concealer, a beauty filter, or skin smoothing visibly hides texture (pores invisible, plastic-smooth, uniform blur on skin but sharp eyes/hair). Light or uncertain makeup => "light_or_unsure"; otherwise "none". NEVER mark "clear" on dark or deep skin tones just because the skin looks even.
+Chỉ "clear" khi foundation/concealer đậm, filter làm đẹp hoặc làm mịn da che rõ chi tiết (lỗ chân lông không thấy, da nhựa/bóng đều nhưng mắt/tóc vẫn nét). Makeup nhẹ hoặc không chắc => "light_or_unsure"; còn lại "none". CẤM chọn "clear" chỉ vì da tông sẫm/deep trông đều màu.
 zone_observations: max 5. If a hint says an image is a CLOSE-UP of one zone, only describe that zone.
 left_cheek / right_cheek are the LEFT / RIGHT half of the IMAGE (photo edge as you look at it), NOT the person's anatomical side. In an unmirrored photo (how others see the face — typical phone save, rear camera), the person's left cheek appears on the image's RIGHT. In a mirrored file (like a mirror preview), the person's left cheek appears on the image's LEFT. Write cues in Vietnamese only; do not use «má trái/phải» for these keys — describe the sign or say «má bên trái ảnh» / «má bên phải ảnh» if needed.`
 
