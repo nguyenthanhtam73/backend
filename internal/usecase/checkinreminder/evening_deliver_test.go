@@ -28,8 +28,8 @@ func insertCheck(t *testing.T, checks *repository.GormSkinCheckRepository, user 
 func TestDeliverDue_D0StillSendsAndD1EmailWaitsForEvening(t *testing.T) {
 	now := vnAt(2026, 10, 5, 0, 30)
 	svc, users, _, db := setupReminderSvc(t, now)
-	createUser(t, users, "d0midnight@test.com", vnAt(2026, 10, 5, 0, 10))
-	createUser(t, users, "signupyday@test.com", vnAt(2026, 10, 4, 12, 0))
+	createUser(t, users, "d0midnight@users.fixture.net", vnAt(2026, 10, 5, 0, 10))
+	createUser(t, users, "signupyday@users.fixture.net", vnAt(2026, 10, 4, 12, 0))
 	if _, err := svc.RefreshWindow(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func TestDeliverEveningEmails_D1AfterFirstCheckIn(t *testing.T) {
 	now := vnAt(2026, 10, 5, 19, 30)
 	svc, users, checks, db := setupReminderSvc(t, now)
 	// Signed up long before; first check-in was yesterday. Not a signup-D1.
-	u := createUser(t, users, "first@test.com", vnAt(2026, 9, 1, 9, 0))
+	u := createUser(t, users, "first@users.fixture.net", vnAt(2026, 9, 1, 9, 0))
 	insertCheck(t, checks, u, vnAt(2026, 10, 4, 20, 0))
 
 	mailer := &stubMailer{ready: true}
@@ -96,7 +96,7 @@ func TestDeliverEveningEmails_D1AfterFirstCheckIn(t *testing.T) {
 func TestDeliverEveningEmails_SkipsWhenCheckedInToday(t *testing.T) {
 	now := vnAt(2026, 10, 5, 19, 45)
 	svc, users, checks, db := setupReminderSvc(t, now)
-	u := createUser(t, users, "back@test.com", vnAt(2026, 10, 4, 8, 0))
+	u := createUser(t, users, "back@users.fixture.net", vnAt(2026, 10, 4, 8, 0))
 	insertCheck(t, checks, u, vnAt(2026, 10, 4, 8, 0))
 	insertCheck(t, checks, u, vnAt(2026, 10, 5, 18, 0))
 	mailer := &stubMailer{ready: true}
@@ -113,8 +113,8 @@ func TestDeliverEveningEmails_SkipsWhenCheckedInToday(t *testing.T) {
 func TestDeliverEveningEmails_D3OnlyWithoutDay2Return(t *testing.T) {
 	now := vnAt(2026, 10, 5, 19, 30)
 	svc, users, checks, db := setupReminderSvc(t, now)
-	missed := createUser(t, users, "missed@test.com", vnAt(2026, 9, 1, 9, 0))
-	returned := createUser(t, users, "returned@test.com", vnAt(2026, 9, 1, 9, 0))
+	missed := createUser(t, users, "missed@users.fixture.net", vnAt(2026, 9, 1, 9, 0))
+	returned := createUser(t, users, "returned@users.fixture.net", vnAt(2026, 9, 1, 9, 0))
 	// First check-in Oct 2 → day 2 is Oct 4, day 3 email is Oct 5.
 	insertCheck(t, checks, missed, vnAt(2026, 10, 2, 11, 0))
 	insertCheck(t, checks, returned, vnAt(2026, 10, 2, 11, 0))
@@ -129,7 +129,7 @@ func TestDeliverEveningEmails_D3OnlyWithoutDay2Return(t *testing.T) {
 	if res.EmailSent != 1 || len(mailer.sent) != 1 {
 		t.Fatalf("d3: %+v emails=%d", res, len(mailer.sent))
 	}
-	if mailer.sent[0].To != "missed@test.com" {
+	if mailer.sent[0].To != "missed@users.fixture.net" {
 		t.Fatalf("sent to %s", mailer.sent[0].To)
 	}
 	if !strings.Contains(mailer.sent[0].Text, "src=email_d3") ||
@@ -144,7 +144,7 @@ func TestDeliverEveningEmails_D3OnlyWithoutDay2Return(t *testing.T) {
 func TestDeliverEveningEmails_SkipsDeletedUser(t *testing.T) {
 	now := vnAt(2026, 10, 5, 19, 30)
 	svc, users, checks, db := setupReminderSvc(t, now)
-	u := createUser(t, users, "gone@test.com", vnAt(2026, 9, 1, 9, 0))
+	u := createUser(t, users, "gone@users.fixture.net", vnAt(2026, 9, 1, 9, 0))
 	insertCheck(t, checks, u, vnAt(2026, 10, 4, 20, 0))
 	if err := db.Unscoped().Where("id = ?", u.ID).Delete(&domain.User{}).Error; err != nil {
 		t.Fatal(err)

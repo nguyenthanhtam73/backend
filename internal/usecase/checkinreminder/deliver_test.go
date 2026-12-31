@@ -49,7 +49,7 @@ func (m *stubMailer) Attempts() int {
 func TestDeliverDue_NoESPIsNoOp(t *testing.T) {
 	now := streaktime.Now()
 	svc, users, _, _ := setupReminderSvc(t, now)
-	createUser(t, users, "esp@test.com", StartOfVNDay(now).Add(20*time.Minute))
+	createUser(t, users, "esp@users.fixture.net", StartOfVNDay(now).Add(20*time.Minute))
 	if _, err := svc.RefreshWindow(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestDeliverDue_NoESPIsNoOp(t *testing.T) {
 func TestDeliverDue_SendsOnceAndSkipsCheckedIn(t *testing.T) {
 	now := streaktime.Now()
 	svc, users, checks, db := setupReminderSvc(t, now)
-	u := createUser(t, users, "once@test.com", StartOfVNDay(now).Add(15*time.Minute))
+	u := createUser(t, users, "once@users.fixture.net", StartOfVNDay(now).Add(15*time.Minute))
 	if _, err := svc.RefreshWindow(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -122,10 +122,51 @@ func TestDeliverDue_SendsOnceAndSkipsCheckedIn(t *testing.T) {
 	}
 }
 
+func TestDeliverDue_SkipsTestDomainWithoutRetry(t *testing.T) {
+	now := streaktime.Now()
+	svc, users, _, db := setupReminderSvc(t, now)
+	signup := StartOfVNDay(now).Add(14 * time.Minute)
+	createUser(t, users, "e2e-bot@e2e.dadiary.test", signup)
+	createUser(t, users, "real-customer@provider.net", signup.Add(2*time.Minute))
+	if _, err := svc.RefreshWindow(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	mailer := &stubMailer{ready: true}
+	receipts := repository.NewEmailSendReceiptRepository(db)
+	svc.AttachOutbound(mailer, receipts, nil, nil, "https://dadiary.vn/check-in")
+
+	first, err := svc.DeliverDue(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.EmailSent != 1 || len(mailer.sent) != 1 {
+		t.Fatalf("only real user: sent=%+v mailer=%d", first, len(mailer.sent))
+	}
+	if mailer.sent[0].To != "real-customer@provider.net" {
+		t.Fatalf("wrong recipient: %q", mailer.sent[0].To)
+	}
+	testUser, err := users.GetByEmail(context.Background(), "e2e-bot@e2e.dadiary.test")
+	if err != nil || testUser == nil {
+		t.Fatal(err)
+	}
+	ok, err := receipts.HasSent(context.Background(), testUser.ID, "d0")
+	if err != nil || !ok {
+		t.Fatalf("test user receipt must stay claimed: sent=%v err=%v", ok, err)
+	}
+
+	second, err := svc.DeliverDue(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.EmailSent != 0 || len(mailer.sent) != 1 || mailer.Attempts() != 1 {
+		t.Fatalf("no retry for test domain: %+v sent=%d attempts=%d", second, len(mailer.sent), mailer.Attempts())
+	}
+}
+
 func TestDeliverDue_SkipUnsubscribedAndReleaseOnFail(t *testing.T) {
 	now := streaktime.Now()
 	svc, users, _, db := setupReminderSvc(t, now)
-	u := createUser(t, users, "unsub@test.com", StartOfVNDay(now).Add(10*time.Minute))
+	u := createUser(t, users, "unsub@users.fixture.net", StartOfVNDay(now).Add(10*time.Minute))
 	at := time.Now().UTC()
 	if err := users.SetEmailUnsubscribedAt(context.Background(), u.ID, at); err != nil {
 		t.Fatal(err)
@@ -144,7 +185,7 @@ func TestDeliverDue_SkipUnsubscribedAndReleaseOnFail(t *testing.T) {
 		t.Fatalf("unsub should skip: %+v sent=%d", res, len(mailer.sent))
 	}
 
-	u2 := createUser(t, users, "fail@test.com", StartOfVNDay(now).Add(12*time.Minute))
+	u2 := createUser(t, users, "fail@users.fixture.net", StartOfVNDay(now).Add(12*time.Minute))
 	if _, err := svc.RefreshWindow(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +274,7 @@ func TestDeliverDue_TransientFailureKeepsRetrying(t *testing.T) {
 		t.Run(httpStatusName(status), func(t *testing.T) {
 			now := streaktime.Now()
 			svc, users, _, db := setupReminderSvc(t, now)
-			u := createUser(t, users, "retry@test.com", StartOfVNDay(now).Add(11*time.Minute))
+			u := createUser(t, users, "retry@users.fixture.net", StartOfVNDay(now).Add(11*time.Minute))
 			if _, err := svc.RefreshWindow(context.Background()); err != nil {
 				t.Fatal(err)
 			}
@@ -278,7 +319,7 @@ func TestDeliverDue_TransientFailureKeepsRetrying(t *testing.T) {
 func TestDeliverDue_AuthFailureDoesNotSuppress(t *testing.T) {
 	now := streaktime.Now()
 	svc, users, _, db := setupReminderSvc(t, now)
-	u := createUser(t, users, "auth@test.com", StartOfVNDay(now).Add(9*time.Minute))
+	u := createUser(t, users, "auth@users.fixture.net", StartOfVNDay(now).Add(9*time.Minute))
 	if _, err := svc.RefreshWindow(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -306,7 +347,7 @@ func TestDeliverDue_AuthFailureDoesNotSuppress(t *testing.T) {
 func TestDeliverDue_RepeatedRejectionThenStops(t *testing.T) {
 	now := streaktime.Now()
 	svc, users, _, db := setupReminderSvc(t, now)
-	u := createUser(t, users, "soft@test.com", StartOfVNDay(now).Add(8*time.Minute))
+	u := createUser(t, users, "soft@users.fixture.net", StartOfVNDay(now).Add(8*time.Minute))
 	if _, err := svc.RefreshWindow(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -336,7 +377,7 @@ func TestDeliverDue_RepeatedRejectionThenStops(t *testing.T) {
 func TestDeliverDue_SuccessDoesNotSuppress(t *testing.T) {
 	now := streaktime.Now()
 	svc, users, _, db := setupReminderSvc(t, now)
-	u := createUser(t, users, "ok@test.com", StartOfVNDay(now).Add(14*time.Minute))
+	u := createUser(t, users, "ok@users.fixture.net", StartOfVNDay(now).Add(14*time.Minute))
 	if _, err := svc.RefreshWindow(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -375,7 +416,7 @@ func TestDeliverDue_SuccessDoesNotSuppress(t *testing.T) {
 func TestDeliverDue_SuccessClearsRejectionCount(t *testing.T) {
 	now := streaktime.Now()
 	svc, users, _, db := setupReminderSvc(t, now)
-	u := createUser(t, users, "recover@test.com", StartOfVNDay(now).Add(6*time.Minute))
+	u := createUser(t, users, "recover@users.fixture.net", StartOfVNDay(now).Add(6*time.Minute))
 	if _, err := svc.RefreshWindow(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -417,7 +458,7 @@ func TestDeliverDue_EmailChangeBecomesEligible(t *testing.T) {
 		t.Fatalf("attempts=%d", mailer.Attempts())
 	}
 
-	if err := db.Model(&domain.User{}).Where("id = ?", u.ID).Update("email", "new@example.com").Error; err != nil {
+	if err := db.Model(&domain.User{}).Where("id = ?", u.ID).Update("email", "new@users.fixture.net").Error; err != nil {
 		t.Fatal(err)
 	}
 	mailer.sendErr = nil
@@ -428,7 +469,7 @@ func TestDeliverDue_EmailChangeBecomesEligible(t *testing.T) {
 	if res.EmailSent != 1 || mailer.Attempts() != 2 || len(mailer.sent) != 1 {
 		t.Fatalf("updated address should send: %+v attempts=%d sent=%d", res, mailer.Attempts(), len(mailer.sent))
 	}
-	if mailer.sent[0].To != "new@example.com" {
+	if mailer.sent[0].To != "new@users.fixture.net" {
 		t.Fatalf("to=%q", mailer.sent[0].To)
 	}
 	got, err := users.GetByID(context.Background(), u.ID)
@@ -454,7 +495,7 @@ func resendFailure(t *testing.T, status int, name, message string) *email.Failur
 func TestDeliverDue_InvalidFromDoesNotSuppressImmediately(t *testing.T) {
 	now := streaktime.Now()
 	svc, users, _, db := setupReminderSvc(t, now)
-	u := createUser(t, users, "from@example.com", StartOfVNDay(now).Add(13*time.Minute))
+	u := createUser(t, users, "from@users.fixture.net", StartOfVNDay(now).Add(13*time.Minute))
 	if _, err := svc.RefreshWindow(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -488,7 +529,7 @@ func TestDeliverDue_SenderWideErrorDoesNotCountStrikes(t *testing.T) {
 	now := streaktime.Now()
 	svc, users, _, db := setupReminderSvc(t, now)
 	var created []*domain.User
-	for i, addr := range []string{"a@example.com", "b@example.com", "c@example.com", "d@example.com"} {
+	for i, addr := range []string{"a@users.fixture.net", "b@users.fixture.net", "c@users.fixture.net", "d@users.fixture.net"} {
 		created = append(created, createUser(t, users, addr, StartOfVNDay(now).Add(time.Duration(20+i)*time.Minute)))
 	}
 	if _, err := svc.RefreshWindow(context.Background()); err != nil {
@@ -547,7 +588,7 @@ func TestChannels_EmailOnAndJobOff(t *testing.T) {
 	svc, users, _, _ := setupReminderSvc(t, now)
 	svc.SetEmailConfigured(true)
 	svc.SetJobEnabled(false)
-	u := createUser(t, users, "ch@test.com", StartOfVNDay(now).Add(5*time.Minute))
+	u := createUser(t, users, "ch@users.fixture.net", StartOfVNDay(now).Add(5*time.Minute))
 	res, err := svc.GetForUser(context.Background(), u.ID)
 	if err != nil {
 		t.Fatal(err)

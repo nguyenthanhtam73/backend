@@ -10,9 +10,9 @@ import (
 func TestDeliverEveningEmails_SkipsReminderOffKeepsNullAndTrue(t *testing.T) {
 	now := vnAt(2026, 10, 5, 19, 30)
 	svc, users, checks, db := setupReminderSvc(t, now)
-	unset := createUser(t, users, "unset@test.com", vnAt(2026, 9, 1, 9, 0))
-	on := createUser(t, users, "on@test.com", vnAt(2026, 9, 1, 9, 0))
-	off := createUser(t, users, "off@test.com", vnAt(2026, 9, 1, 9, 0))
+	unset := createUser(t, users, "unset@users.fixture.net", vnAt(2026, 9, 1, 9, 0))
+	on := createUser(t, users, "on@users.fixture.net", vnAt(2026, 9, 1, 9, 0))
+	off := createUser(t, users, "off@users.fixture.net", vnAt(2026, 9, 1, 9, 0))
 	enabled := true
 	disabled := false
 	if err := users.SetReminderSchedule(context.Background(), on.ID, &enabled, nil, nil); err != nil {
@@ -38,7 +38,7 @@ func TestDeliverEveningEmails_SkipsReminderOffKeepsNullAndTrue(t *testing.T) {
 	for _, msg := range mailer.sent {
 		got[msg.To] = true
 	}
-	if !got["unset@test.com"] || !got["on@test.com"] || got["off@test.com"] {
+	if !got["unset@users.fixture.net"] || !got["on@users.fixture.net"] || got["off@users.fixture.net"] {
 		t.Fatalf("recipients: %#v", got)
 	}
 }
