@@ -86,9 +86,9 @@ type muteCohort struct {
 func seedMuteCohort(t *testing.T, users *repository.GormUserRepository, created time.Time) muteCohort {
 	t.Helper()
 	out := muteCohort{
-		unset: createUser(t, users, "unset@test.com", created),
-		on:    createUser(t, users, "on@test.com", created),
-		off:   createUser(t, users, "off@test.com", created),
+		unset: createUser(t, users, "unset@users.fixture.net", created),
+		on:    createUser(t, users, "on@users.fixture.net", created),
+		off:   createUser(t, users, "off@users.fixture.net", created),
 	}
 	enabled := true
 	disabled := false

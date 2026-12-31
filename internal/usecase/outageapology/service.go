@@ -115,6 +115,10 @@ func (s *Service) Run(ctx context.Context, mode Mode, pause time.Duration, stopA
 			res.Skipped++
 			continue
 		}
+		if email.SkipAutomatedTestRecipient("outage_apology", rec.Email) {
+			res.Skipped++
+			continue
+		}
 		checkID := ""
 		if !rec.NeedsRecheck {
 			checkID = rec.CompletedCheck.String()

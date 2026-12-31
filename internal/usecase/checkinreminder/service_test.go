@@ -67,7 +67,7 @@ func TestGetForUser_MarksD0AndClearsAfterCheckIn(t *testing.T) {
 	if !now.After(signup) {
 		signup = StartOfVNDay(now)
 	}
-	u := createUser(t, users, "d0@test.com", signup)
+	u := createUser(t, users, "d0@users.fixture.net", signup)
 
 	res, err := svc.GetForUser(context.Background(), u.ID)
 	if err != nil {
@@ -109,9 +109,9 @@ func TestRefreshWindow_SelectsD0AndD1AndClearsPast(t *testing.T) {
 	svc, users, _, _ := setupReminderSvc(t, now)
 	todayStart := StartOfVNDay(now)
 
-	d0 := createUser(t, users, "new@test.com", todayStart.Add(20*time.Minute))
-	d1 := createUser(t, users, "yest@test.com", todayStart.Add(-2*time.Hour))
-	old := createUser(t, users, "old@test.com", todayStart.Add(-80*time.Hour))
+	d0 := createUser(t, users, "new@users.fixture.net", todayStart.Add(20*time.Minute))
+	d1 := createUser(t, users, "yest@users.fixture.net", todayStart.Add(-2*time.Hour))
+	old := createUser(t, users, "old@users.fixture.net", todayStart.Add(-80*time.Hour))
 
 	// Seed a stale due flag on the old user so refresh must clear it.
 	if err := svc.flags.Upsert(context.Background(), &domain.CheckInReminderFlag{
