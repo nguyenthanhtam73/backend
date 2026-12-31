@@ -11,6 +11,7 @@ import (
 	"github.com/dadiary/backend/internal/middleware"
 	authuc "github.com/dadiary/backend/internal/usecase/auth"
 	"github.com/dadiary/backend/pkg/response"
+	"github.com/dadiary/backend/pkg/usermsg"
 )
 
 type emailCodeRequest struct {
@@ -78,7 +79,7 @@ func (h *AuthHandler) requestCode(c *fiber.Ctx, purpose string) error {
 		return response.Error(c, fiber.StatusBadRequest, "invalid_json", "request body must be valid JSON")
 	}
 	if err := h.emailCodes.Request(c.UserContext(), purpose, body.Email, body.Locale, middleware.ClientIP(c)); err != nil {
-		return mapEmailCodeError(c, err)
+		return mapEmailCodeError(c, body.Locale, err)
 	}
 	return response.JSONWithMessage(c, fiber.StatusOK, fiber.Map{
 		"expires_in":   int(authuc.EmailCodeTTL / time.Second),
@@ -96,7 +97,7 @@ func (h *AuthHandler) LoginWithCode(c *fiber.Ctx) error {
 	client := authuc.ResolveClientKind(c.Get(authuc.ClientHeader), body.Client)
 	res, err := h.emailCodes.Login(c.UserContext(), body.Email, body.Code, client, middleware.ClientIP(c))
 	if err != nil {
-		return mapEmailCodeError(c, err)
+		return mapEmailCodeError(c, "", err)
 	}
 	h.enrichOnboardingStatus(c.UserContext(), &res.User)
 	setAccessCookie(c, res.Tokens.AccessToken, time.Now().UTC().Add(time.Duration(res.Tokens.ExpiresIn)*time.Second))
@@ -114,18 +115,22 @@ func (h *AuthHandler) ConfirmPasswordReset(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "invalid_json", "request body must be valid JSON")
 	}
 	if err := h.emailCodes.ResetPassword(c.UserContext(), body.Email, body.Code, body.NewPassword, middleware.ClientIP(c)); err != nil {
-		return mapEmailCodeError(c, err)
+		return mapEmailCodeError(c, "", err)
 	}
 	clearAccessCookie(c)
 	return response.JSONWithMessage(c, fiber.StatusOK, fiber.Map{"password_reset": true}, "password_reset")
 }
 
-func mapEmailCodeError(c *fiber.Ctx, err error) error {
+func mapEmailCodeError(c *fiber.Ctx, requestLocale string, err error) error {
 	var limited *authuc.RetryAfterError
 	if errors.As(err, &limited) {
 		if ae, ok := domain.AsAppError(limited.Err); ok {
 			seconds := max(int(math.Ceil(limited.After.Seconds())), 1)
-			return response.ErrorWithRetryAfter(c, ae.HTTPStatus, ae.Code, ae.Message, seconds)
+			msg := ae.Message
+			if authuc.EmailCodeLocale(requestLocale) != "en" {
+				msg = usermsg.Plain(msg)
+			}
+			return response.ErrorWithRetryAfter(c, ae.HTTPStatus, ae.Code, msg, seconds)
 		}
 	}
 	return mapAuthError(c, err)
