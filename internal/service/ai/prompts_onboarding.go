@@ -102,8 +102,12 @@ skin_observations enums may stay technical. detailed_observations + main_concern
   "summary": <string — 1–2 photo-specific sentences; NEVER downplay dense flares; NEVER promise 2–3 week clear results>,
   "skin_tone": "fair" | "light" | "medium" | "tan" | "deep",
   "undertone": "warm" | "cool" | "neutral" | "unknown",
-  "photo_quality": "good" | "average" | "poor"
-}`
+  "photo_quality": "good" | "average" | "poor",
+  "photo_assessment": {
+    "makeup_filter": "none" | "light_or_unsure" | "clear"
+  }
+}
+makeup_filter: same rules as check-in vision — "clear" ONLY when heavy foundation/concealer, beauty filter, or skin smoothing visibly hides texture; never "clear" on dark/deep skin only because tone looks even. When "clear", treat photo_quality as poor for reading skin (server sets sufficient=false).`
 
 // OnboardingCoachSystemPrompt is the system prompt for onboarding coach text (Claude / text fallback).
 func OnboardingCoachSystemPrompt() string {

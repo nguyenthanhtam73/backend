@@ -9,13 +9,14 @@ import (
 // a check-in photo was hard to read. The raw limitations / uncertainty text
 // is never returned.
 const (
-	photoNoteTagBlur       = "blur"
-	photoNoteTagDark       = "dark"
-	photoNoteTagCrop       = "crop"
-	photoNoteTagShadow     = "shadow"
-	photoNoteTagUnreadable = "unreadable"
-	photoNoteTagOther      = "other"
-	photoNoteTagNone       = "none"
+	photoNoteTagBlur         = "blur"
+	photoNoteTagDark         = "dark"
+	photoNoteTagCrop         = "crop"
+	photoNoteTagShadow       = "shadow"
+	photoNoteTagUnreadable   = "unreadable"
+	photoNoteTagOther        = "other"
+	photoNoteTagNone         = "none"
+	photoNoteTagMakeupFilter = "makeup_filter"
 )
 
 // photoNoteTagRules is the CheckInVisionPhotoLimited keyword list, grouped so
@@ -31,6 +32,7 @@ var photoNoteTagRules = []struct {
 	{photoNoteTagCrop, []string{"crop", "cắt"}},
 	{photoNoteTagShadow, []string{"shadow", "bóng"}},
 	{photoNoteTagUnreadable, []string{"khó đọc", "hard to", "cannot", "không đọc"}},
+	{photoNoteTagMakeupFilter, []string{"trang điểm", "filter", "làm mịn", "makeup", "smoothing", "beauty filter", "skin smooth"}},
 }
 
 // PhotoNoteTag classifies photo_assessment.limitations and uncertainty_note.
@@ -60,6 +62,9 @@ func PhotoNoteTag(limitations, uncertaintyNote string) string {
 // vision JSON and returns PhotoNoteTag. Invalid JSON, and notes that live on
 // any other field, are none. The raw JSON is not returned.
 func PhotoNoteTagFromVision(raw string) string {
+	if visionMakeupFilter(raw) == MakeupFilterClear {
+		return photoNoteTagMakeupFilter
+	}
 	lim, unc, ok := visionPhotoNotes(raw)
 	if !ok {
 		return photoNoteTagNone
@@ -83,7 +88,7 @@ func visionPhotoNotes(raw string) (limitations, uncertainty string, ok bool) {
 
 func photoNoteHasProblemKeyword(limitations, uncertainty string) bool {
 	switch PhotoNoteTag(limitations, uncertainty) {
-	case photoNoteTagBlur, photoNoteTagDark, photoNoteTagCrop, photoNoteTagShadow, photoNoteTagUnreadable:
+	case photoNoteTagBlur, photoNoteTagDark, photoNoteTagCrop, photoNoteTagShadow, photoNoteTagUnreadable, photoNoteTagMakeupFilter:
 		return true
 	default:
 		return false
