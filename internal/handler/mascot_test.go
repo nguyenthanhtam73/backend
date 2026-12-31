@@ -227,10 +227,10 @@ func TestMascotGetSleepyAfterTwoMissedDays(t *testing.T) {
 		t.Fatalf("%d %#v", status, env)
 	}
 	data := mascotData(t, env)
-	if data["mood"] != "sleepy" || data["line_vi"] != "Hôm qua quên chăm da rồi nè" {
+	if data["mood"] != "sleepy" || data["line_vi"] != "Hôm nay mình chăm da cùng nhau nha?" {
 		t.Fatalf("mood %#v", data)
 	}
-	if data["line_en"] != "You forgot your skincare yesterday" {
+	if data["line_en"] != "Shall we do skincare together today?" {
 		t.Fatalf("en %#v", data["line_en"])
 	}
 	if data["missed_days"] != float64(2) || data["messy_level"] != float64(0) {
@@ -362,7 +362,7 @@ func TestMascotMissedDaysFollowLatestCare(t *testing.T) {
 			return mascotData(t, env)
 		}
 		data := get()
-		if data["missed_days"] != float64(20) || data["messy_level"] != float64(4) || data["line_vi"] != "Tôi đã bị bỏ rơi ở đây" {
+		if data["missed_days"] != float64(20) || data["messy_level"] != float64(4) || data["line_vi"] != "Bé Da nhớ bạn rồi đó, quay lại chăm da với Bé Da nha." {
 			t.Fatalf("away %#v", data)
 		}
 
