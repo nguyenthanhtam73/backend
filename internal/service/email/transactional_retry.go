@@ -8,14 +8,31 @@ import (
 )
 
 const (
-	// TransactionalSendRetryDefault is the client wait hint for transient ESP errors.
-	TransactionalSendRetryDefault = 120 * time.Second
-	// TransactionalSendRetryQuota is the client wait hint when Resend reports quota exhaustion.
+	// TransactionalSendRetryDefault is the outage window for transient ESP errors on auth codes.
+	TransactionalSendRetryDefault = 60 * time.Second
+	// TransactionalSendRetryQuota is the outage window when Resend reports quota exhaustion.
 	TransactionalSendRetryQuota = 900 * time.Second
 )
 
-// TransactionalSendRetryAfter picks a Retry-After hint for auth login/reset codes.
-func TransactionalSendRetryAfter(err error) time.Duration {
+// OpensAuthCodeProviderBreaker reports whether a send error should open the shared
+// auth-code outage window (provider-side failures only).
+func OpensAuthCodeProviderBreaker(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, ErrNotConfigured) {
+		return true
+	}
+	switch Classify(err) {
+	case FailureTransient:
+		return true
+	default:
+		return false
+	}
+}
+
+// ProviderBreakerRetryAfter picks how long the auth-code outage window stays open.
+func ProviderBreakerRetryAfter(err error) time.Duration {
 	if err == nil {
 		return TransactionalSendRetryDefault
 	}
@@ -27,4 +44,9 @@ func TransactionalSendRetryAfter(err error) time.Duration {
 		}
 	}
 	return TransactionalSendRetryDefault
+}
+
+// TransactionalSendRetryAfter is an alias for ProviderBreakerRetryAfter.
+func TransactionalSendRetryAfter(err error) time.Duration {
+	return ProviderBreakerRetryAfter(err)
 }
