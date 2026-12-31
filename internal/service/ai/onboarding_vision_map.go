@@ -54,8 +54,16 @@ func mapOnboardingVisionRaw(raw onboardingVisionRaw, locale string) dto.Onboardi
 		SkinTone:             strings.TrimSpace(raw.SkinTone),
 	}
 	out.PhotoQuality.Sufficient = sufficient
-	out.PhotoQuality.Tips = tips
 	out.PhotoQuality.LimitedReason = limitedReason
+	if limitedReason == PhotoLimitedReasonMakeupFilter {
+		if mt := ClarifyRetakeTips(limitedReason, locale); len(mt) > 0 {
+			out.PhotoQuality.Tips = mt
+		} else {
+			out.PhotoQuality.Tips = tips
+		}
+	} else {
+		out.PhotoQuality.Tips = tips
+	}
 	applyStructuredOnboardingFields(
 		&out,
 		raw.SeverityLevel,

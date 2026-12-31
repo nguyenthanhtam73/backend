@@ -1,6 +1,7 @@
 package ai
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -98,9 +99,45 @@ func TestMapOnboardingVision_MakeupFilterClear(t *testing.T) {
 	if out.PhotoQuality.LimitedReason != PhotoLimitedReasonMakeupFilter {
 		t.Fatalf("limited reason: %q", out.PhotoQuality.LimitedReason)
 	}
+	wantTip := ClarifyRetakeLine(PhotoLimitedReasonMakeupFilter, "vi")
+	if len(out.PhotoQuality.Tips) != 1 || out.PhotoQuality.Tips[0] != wantTip {
+		t.Fatalf("photo_quality.tips: %v want %q", out.PhotoQuality.Tips, wantTip)
+	}
+	if strings.Contains(strings.Join(out.PhotoQuality.Tips, " "), "mày") {
+		t.Fatalf("tips must not use «mày»: %v", out.PhotoQuality.Tips)
+	}
 	alignOnboardingMorphology(&out, "vi")
 	if len(out.ClarifyQuestions) != 1 || !strings.Contains(out.ClarifyQuestions[0], "filter") {
 		t.Fatalf("onboarding clarify: %v", out.ClarifyQuestions)
+	}
+}
+
+func TestBuildOnboardingCoachUserMessage_CarriesLimitedReason(t *testing.T) {
+	t.Parallel()
+	vision := dto.OnboardingSkinAnalyzeResponse{
+		DetailedObservations: "Da trông đều.",
+		SkinTypeGuess:        "normal",
+	}
+	vision.PhotoQuality.Sufficient = false
+	vision.PhotoQuality.LimitedReason = PhotoLimitedReasonMakeupFilter
+	vision.PhotoQuality.Tips = ClarifyRetakeTips(PhotoLimitedReasonMakeupFilter, "vi")
+	raw, err := json.Marshal(vision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg := BuildOnboardingCoachUserMessage(raw, "vi")
+	if !strings.Contains(msg, "limited_reason") || !strings.Contains(msg, "makeup_filter") {
+		t.Fatalf("coach input must include limited_reason in JSON and rules: snippet %q", msg[len(msg)/2:])
+	}
+	if !strings.Contains(msg, "filter") {
+		t.Fatal("coach rule must mention makeup/filter handling")
+	}
+	if !strings.Contains(OnboardingCoachSystemPrompt(), "makeup_filter") {
+		t.Fatal("system prompt must describe makeup_filter poor-photo path")
+	}
+	enMsg := BuildOnboardingCoachUserMessage(raw, "en")
+	if !strings.Contains(enMsg, "wash off makeup") || !strings.Contains(enMsg, `"limited_reason":"makeup_filter"`) {
+		t.Fatal("en coach message must embed limited_reason and makeup retake rule")
 	}
 }
 
