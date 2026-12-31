@@ -75,9 +75,11 @@ func PhotoEvidencePromptBlock(ev CheckInPhotoEvidence, locale string) string {
 		}
 		b.WriteString(" MUST express uncertainty in ONE short clause (ảnh hạn chế / chưa chắc).")
 		b.WriteString(" Keep the read cautious for the affected cue. Put a retake ask in routine_hints using these: ")
-		retake := ClarifyRetakeTips(ev.Reason, locale)
-		if len(retake) == 0 {
-			retake = RetakePhotoTips(locale)
+		retake := RetakePhotoTips(locale)
+		if strings.TrimSpace(ev.Reason) == PhotoLimitedReasonMakeupFilter {
+			if mt := ClarifyRetakeTips(ev.Reason, locale); len(mt) > 0 {
+				retake = mt
+			}
 		}
 		b.WriteString(strings.Join(retake, " | "))
 	default:

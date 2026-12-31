@@ -242,10 +242,10 @@ func replaceCaseInsensitive(haystack, needle, replacement string) string {
 // would be silently dropped before the coach ever sees it.
 type checkInVisionPayload struct {
 	PhotoAssessment struct {
-		Lighting     string `json:"lighting"`
-		AngleClarity string `json:"angle_clarity"`
-		Limitations  string `json:"limitations"`
-		MakeupFilter string `json:"makeup_filter"`
+		Lighting     string          `json:"lighting"`
+		AngleClarity string          `json:"angle_clarity"`
+		Limitations  string          `json:"limitations"`
+		MakeupFilter json.RawMessage `json:"makeup_filter"`
 	} `json:"photo_assessment"`
 	VisibleObservations []string                 `json:"visible_observations"`
 	ZoneObservations    []checkInZoneObservation `json:"zone_observations,omitempty"`
@@ -405,7 +405,7 @@ func visionMakeupFilter(raw string) string {
 	if err := json.Unmarshal([]byte(trimmed), &payload); err != nil {
 		return ""
 	}
-	return normLower(strings.TrimSpace(payload.PhotoAssessment.MakeupFilter))
+	return parseMakeupFilterJSONValue(payload.PhotoAssessment.MakeupFilter)
 }
 
 // ClarifyRetakeLine is the single user-facing retake ask for clarify_questions (max 1).
