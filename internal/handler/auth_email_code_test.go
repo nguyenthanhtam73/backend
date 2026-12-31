@@ -725,18 +725,14 @@ func TestEmailCodeUnsentRequestKeepsPreviousCode(t *testing.T) {
 			if tc.name == "per-address limit" {
 				want = http.StatusTooManyRequests
 			}
-			if tc.name == "failed send" {
-				want = http.StatusServiceUnavailable
-			}
 			before := a.mailer.count()
 			status, _, payload := a.post(loginRequestPath, ip, map[string]string{"email": "lan@example.com"})
 			sent := a.mailer.count() - before
 			switch tc.name {
 			case "failed send":
-				if status != want || sent != 1 {
+				if status != http.StatusOK || sent != 1 || payload["message"] != "code_requested" {
 					t.Fatalf("request: %d %+v, %d emails", status, payload, sent)
 				}
-				wantError(t, status, payload, http.StatusServiceUnavailable, "email_send_failed")
 			default:
 				if status != want || sent != 0 {
 					t.Fatalf("request: %d %+v, %d emails", status, payload, sent)
@@ -757,7 +753,9 @@ func TestEmailCodeFailedSendsKeepNewAccountAllowance(t *testing.T) {
 		t.Helper()
 		a.advance(61 * time.Second)
 		status, _, payload := a.post(loginRequestPath, testIP, map[string]string{"email": "lan@example.com"})
-		wantError(t, status, payload, http.StatusServiceUnavailable, "email_send_failed")
+		if status != http.StatusOK || payload["message"] != "code_requested" {
+			t.Fatalf("failed send request: %d %+v", status, payload)
+		}
 	}
 	a.mailer.err = errors.New("provider down")
 	for range authuc.EmailCodePerEmailHourly - authuc.EmailCodeNewAccountDaily {
@@ -1037,19 +1035,25 @@ func TestEmailCodeProviderSendFailed(t *testing.T) {
 	a.register("member@example.com", "password1")
 
 	a.mailer.err = &email.Failure{Status: http.StatusTooManyRequests, Body: `{"name":"daily_quota_exceeded"}`}
-	status, res, payload := a.post(loginRequestPath, testIP, map[string]string{"email": "member@example.com"})
-	wantError(t, status, payload, http.StatusServiceUnavailable, "email_send_failed")
-	assertRetryAfter(t, res, payload, int(email.TransactionalSendRetryQuota/time.Second))
+	status, _, payload := a.post(loginRequestPath, testIP, map[string]string{"email": "member@example.com"})
+	if status != http.StatusOK || payload["message"] != "code_requested" {
+		t.Fatalf("quota first: %d %+v", status, payload)
+	}
 
 	before := a.mailer.count()
-	status, _, payload = a.post(loginRequestPath, "192.0.2.50", map[string]string{"email": "nobody@example.com"})
+	status, res, payload := a.post(loginRequestPath, "192.0.2.50", map[string]string{"email": "nobody@example.com"})
 	wantError(t, status, payload, http.StatusServiceUnavailable, "email_send_failed")
+	assertRetryAfter(t, res, payload, int(email.TransactionalSendRetryQuota/time.Second))
 	if a.mailer.count() != before {
 		t.Fatal("unknown address must not call mailer while provider is down")
 	}
 
 	a.advance(email.TransactionalSendRetryQuota + time.Second)
 	a.mailer.err = errors.New("transport down")
+	status, _, payload = a.post(loginRequestPath, testIP, map[string]string{"email": "member@example.com"})
+	if status != http.StatusOK || payload["message"] != "code_requested" {
+		t.Fatalf("transport first: %d %+v", status, payload)
+	}
 	status, res, payload = a.post(loginRequestPath, testIP, map[string]string{"email": "member@example.com"})
 	wantError(t, status, payload, http.StatusServiceUnavailable, "email_send_failed")
 	assertRetryAfter(t, res, payload, int(email.TransactionalSendRetryDefault/time.Second))
@@ -1063,7 +1067,9 @@ func TestEmailCodeProviderSendFailed(t *testing.T) {
 	a.advance(61 * time.Second)
 	a.mailer.err = &email.Failure{Status: http.StatusTooManyRequests, Body: `{"name":"monthly_quota_exceeded"}`}
 	status, _, payload = a.post(resetRequestPath, testIP, map[string]string{"email": "member@example.com"})
-	wantError(t, status, payload, http.StatusServiceUnavailable, "email_send_failed")
+	if status != http.StatusOK || payload["message"] != "code_requested" {
+		t.Fatalf("monthly quota first: %d %+v", status, payload)
+	}
 
 	a.advance(email.TransactionalSendRetryQuota + time.Second)
 	a.mailer.err = nil
@@ -1073,6 +1079,10 @@ func TestEmailCodeProviderSendFailed(t *testing.T) {
 
 	a.advance(61 * time.Second)
 	a.mailer.err = errors.New("provider down")
+	status, _, payload = a.post(loginRequestPath, testIP, map[string]string{"email": "member@example.com", "locale": "en"})
+	if status != http.StatusOK || payload["message"] != "code_requested" {
+		t.Fatalf("en first failure: %d %+v", status, payload)
+	}
 	status, _, payload = a.post(loginRequestPath, testIP, map[string]string{"email": "member@example.com", "locale": "en"})
 	wantError(t, status, payload, http.StatusServiceUnavailable, "email_send_failed")
 	msg, _ := payload["error"].(map[string]any)["message"].(string)
@@ -1088,7 +1098,9 @@ func TestEmailCodeFailedSendDoesNotBurnCooldown(t *testing.T) {
 	a.advance(61 * time.Second)
 	a.mailer.err = errors.New("provider down")
 	status, _, payload := a.post(loginRequestPath, testIP, map[string]string{"email": "lan@example.com"})
-	wantError(t, status, payload, http.StatusServiceUnavailable, "email_send_failed")
+	if status != http.StatusOK || payload["message"] != "code_requested" {
+		t.Fatalf("failed send: %d %+v", status, payload)
+	}
 	a.mailer.err = nil
 	a.advance(email.TransactionalSendRetryDefault + time.Second)
 	if n := a.accepted(loginRequestPath, "lan@example.com", testIP); n != 1 {
@@ -1110,7 +1122,9 @@ func TestEmailCodeNeverLogged(t *testing.T) {
 	a.advance(61 * time.Second)
 	a.mailer.err = errors.New("provider down")
 	status, _, payload := a.post(loginRequestPath, testIP, map[string]string{"email": "lan@example.com"})
-	wantError(t, status, payload, http.StatusServiceUnavailable, "email_send_failed")
+	if status != http.StatusOK || payload["message"] != "code_requested" {
+		t.Fatalf("failed send: %d %+v", status, payload)
+	}
 	a.post(loginPath, testIP, map[string]string{"email": "lan@example.com", "code": wrongCode(code)})
 	a.post(loginPath, testIP, map[string]string{"email": "lan@example.com", "code": code})
 

@@ -243,8 +243,9 @@ func (e *EmailCodes) Enabled() bool {
 // Wait is kept for router shutdown; sends are synchronous on Request.
 func (e *EmailCodes) Wait() {}
 
-// Request accepts a code request. Unknown or ineligible addresses still get 200
-// when the provider accepts the reservation path; ESP failures return 503.
+// Request accepts a code request. Unknown or ineligible addresses and provider-side
+// send failures on the first attempt return 200 after a minimum wait. While the
+// shared outage window is open, every address gets 503 without calling the provider.
 func (e *EmailCodes) Request(ctx context.Context, purpose, rawEmail, locale, clientIP string) error {
 	started := e.now()
 	if !e.Enabled() {
@@ -273,17 +274,27 @@ func (e *EmailCodes) Request(ctx context.Context, purpose, rawEmail, locale, cli
 	}
 	attempted, sendErr := e.fulfill(ctx, purpose, addr, locale, ipHash, slot, requestedAt)
 	if sendErr != nil {
-		after := email.TransactionalSendRetryAfter(sendErr)
-		e.setProviderDown(after)
-		slog.Error("auth email code: provider send failed",
-			"purpose", purpose,
-			"status", email.StatusOf(sendErr),
-			"err_type", fmt.Sprintf("%T", sendErr),
-		)
+		if email.OpensAuthCodeProviderBreaker(sendErr) {
+			e.setProviderDown(email.ProviderBreakerRetryAfter(sendErr))
+			slog.Error("auth email code: provider send failed",
+				"purpose", purpose,
+				"status", email.StatusOf(sendErr),
+				"err_type", fmt.Sprintf("%T", sendErr),
+			)
+		} else {
+			slog.Info("auth email code: send rejected",
+				"purpose", purpose,
+				"status", email.StatusOf(sendErr),
+				"err_type", fmt.Sprintf("%T", sendErr),
+			)
+		}
 		if err := e.waitMinResponse(ctx, started); err != nil {
 			return err
 		}
-		return emailSendFailed(locale, after)
+		if err := e.store.Purge(ctx, e.now()); err != nil {
+			slog.Warn("auth email code: purge failed", "err_type", fmt.Sprintf("%T", err))
+		}
+		return nil
 	}
 	if !attempted {
 		if err := e.store.ReleaseSend(ctx, slot); err != nil {

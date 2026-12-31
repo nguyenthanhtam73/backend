@@ -17,12 +17,14 @@ import (
 )
 
 type timingMailer struct {
-	err error
+	err   error
+	sends int
 }
 
 func (m *timingMailer) Configured() bool { return true }
 
 func (m *timingMailer) Send(context.Context, email.Message) (string, error) {
+	m.sends++
 	return "id", m.err
 }
 
@@ -111,19 +113,14 @@ func TestEmailCodeRequest_FirstSendFailurePadded(t *testing.T) {
 	env.seedUser(t, "m@example.com")
 	env.mailer.err = errors.New("provider down")
 
-	var limited *RetryAfterError
 	took := env.measure(func() error {
-		err := env.codes.Request(ctx, domain.AuthEmailPurposeLogin, "m@example.com", "", "203.0.113.4")
-		if errors.As(err, &limited) {
-			return err
-		}
-		return err
+		return env.codes.Request(ctx, domain.AuthEmailPurposeLogin, "m@example.com", "", "203.0.113.4")
 	})
-	if limited == nil {
-		t.Fatal("expected RetryAfterError")
-	}
 	if took != emailCodeMinResponse {
 		t.Fatalf("first failure took %v", took)
+	}
+	if _, down := env.codes.providerDown(); !down {
+		t.Fatal("breaker should be open")
 	}
 }
 

@@ -19,4 +19,16 @@ func TestTransactionalSendRetryAfter(t *testing.T) {
 	if got := TransactionalSendRetryAfter(rate); got != TransactionalSendRetryDefault {
 		t.Fatalf("rate=%v", got)
 	}
+	if OpensAuthCodeProviderBreaker(quota) != true {
+		t.Fatal("quota should open breaker")
+	}
+	if OpensAuthCodeProviderBreaker(&Failure{Status: 422, Body: `{"name":"validation_error"}`}) {
+		t.Fatal("422 should not open breaker")
+	}
+	if !OpensAuthCodeProviderBreaker(&Failure{Status: 500}) {
+		t.Fatal("5xx should open breaker")
+	}
+	if !OpensAuthCodeProviderBreaker(errors.New("dial tcp")) {
+		t.Fatal("transport should open breaker")
+	}
 }
