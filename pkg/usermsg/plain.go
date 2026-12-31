@@ -137,15 +137,15 @@ var exact = map[string]string{
 	"monthly quota exceeded":                                    "Bạn đã hết lượt miễn phí tháng này.",
 	"premium required for this action":                          "Bạn cần nâng cấp gói để dùng tính năng này.",
 
-	"invalid sepay secret":                        "Mã thanh toán không khớp.",
-	"SePay is not configured":                     "Thanh toán đang tạm ngưng. Bạn thử lại sau nhé.",
+	"invalid sepay secret":                     "Mã thanh toán không khớp.",
+	"SePay is not configured":                  "Thanh toán đang tạm ngưng. Bạn thử lại sau nhé.",
 	"Self-serve checkout is not available yet": "Thanh toán tự phục vụ chưa khả dụng.",
-	"payment service unavailable":                 "Thanh toán đang tạm ngưng. Bạn thử lại sau nhé.",
-	"payment unavailable":                         "Thanh toán đang tạm ngưng. Bạn thử lại sau nhé.",
-	"payment order not found":                     "Không tìm thấy đơn thanh toán.",
-	"paid amount does not cover order":            "Số tiền chưa đủ so với đơn.",
-	"payment processing failed":                   "Thanh toán chưa xong. Bạn thử lại nhé.",
-	"invalid payment request":                     "Thông tin thanh toán chưa đúng. Bạn kiểm tra lại nhé.",
+	"payment service unavailable":              "Thanh toán đang tạm ngưng. Bạn thử lại sau nhé.",
+	"payment unavailable":                      "Thanh toán đang tạm ngưng. Bạn thử lại sau nhé.",
+	"payment order not found":                  "Không tìm thấy đơn thanh toán.",
+	"paid amount does not cover order":         "Số tiền chưa đủ so với đơn.",
+	"payment processing failed":                "Thanh toán chưa xong. Bạn thử lại nhé.",
+	"invalid payment request":                  "Thông tin thanh toán chưa đúng. Bạn kiểm tra lại nhé.",
 
 	"subscription service unavailable": "Gói đăng ký đang tạm ngưng. Bạn thử lại sau nhé.",
 	"subscription unavailable":         "Gói đăng ký đang tạm ngưng. Bạn thử lại sau nhé.",
@@ -247,6 +247,7 @@ var exact = map[string]string{
 	"could not save completed analysis":                                "Chưa lưu được kết quả. Bạn thử lại nhé.",
 	"circuit breaker open: AI provider temporarily unavailable":        "Mình đang bận. Bạn thử lại sau ít phút nhé.",
 	"check-in reminder service unavailable":                            "Phần nhắc check-in đang tạm ngưng. Bạn thử lại sau nhé.",
+	"We couldn't send the code. Please try again in a few minutes.":    "We couldn't send the code. Please try again in a few minutes.",
 }
 
 // prefixes cover wrapped errors such as "invalid input: user id required".

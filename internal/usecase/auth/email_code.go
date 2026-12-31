@@ -69,6 +69,12 @@ var (
 	ErrCodeCooldown         = errors.New("code requested too recently")
 	ErrCodeRateLimited      = errors.New("code rate limited")
 	ErrCodeDailyLimit       = errors.New("code daily limit reached")
+	ErrEmailSendFailed      = errors.New("email send failed")
+)
+
+const (
+	EmailSendFailedMessageVI = "Chưa gửi được mã, thử lại sau ít phút nhé."
+	EmailSendFailedMessageEN = "We couldn't send the code. Please try again in a few minutes."
 )
 
 // RetryAfterError is a limit error that says how long to wait.
@@ -102,6 +108,27 @@ func codeLimitError(sentinel error, after time.Duration) error {
 	return &RetryAfterError{Err: domain.Wrap(sentinel, http.StatusTooManyRequests, code, message), After: after}
 }
 
+func emailSendFailed(locale string, after time.Duration) error {
+	msg := EmailSendFailedMessageVI
+	if EmailCodeLocale(locale) == "en" {
+		msg = EmailSendFailedMessageEN
+	}
+	return &RetryAfterError{
+		Err:   domain.Wrap(ErrEmailSendFailed, http.StatusServiceUnavailable, "email_send_failed", msg),
+		After: after,
+	}
+}
+
+// EmailCodeLocale normalises the request locale for emailed-code API copy.
+func EmailCodeLocale(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "en":
+		return "en"
+	default:
+		return "vi"
+	}
+}
+
 // EmailCodes is the passwordless login and password reset flow. It only ever
 // acts on existing accounts and never creates one.
 type EmailCodes struct {
@@ -113,10 +140,16 @@ type EmailCodes struct {
 	key      []byte
 	limits   repository.AuthEmailLimits
 	now      func() time.Time
-	wg       sync.WaitGroup
 
 	warnMu     sync.Mutex
 	halfWarned time.Time
+
+	// providerDownUntil blocks every code request after an ESP failure for the
+	// same duration as retry_after. That way a failure for a known account looks
+	// like a failure for an unknown address, and the service stops hammering
+	// Resend until the window expires or a send succeeds.
+	providerMu        sync.Mutex
+	providerDownUntil time.Time
 }
 
 // NewEmailCodes wires the flow. secret is the server secret the code HMAC key
@@ -164,25 +197,33 @@ func emailCodeLimits(dailyCap int) repository.AuthEmailLimits {
 // SetClockForTest replaces the clock.
 func (e *EmailCodes) SetClockForTest(now func() time.Time) { e.now = now }
 
+// SetProviderDownUntilForTest sets the ESP outage window. Tests only.
+func (e *EmailCodes) SetProviderDownUntilForTest(until time.Time) {
+	if e == nil {
+		return
+	}
+	e.providerMu.Lock()
+	e.providerDownUntil = until
+	e.providerMu.Unlock()
+}
+
 // Enabled reports whether codes can be emailed.
 func (e *EmailCodes) Enabled() bool {
 	return e != nil && e.auth != nil && e.auth.repo != nil && e.auth.tokens != nil &&
 		e.store != nil && e.excluded != nil && e.mailer != nil && e.mailer.Configured()
 }
 
-// Wait blocks until every accepted request has finished sending.
-func (e *EmailCodes) Wait() {
-	if e != nil {
-		e.wg.Wait()
-	}
-}
+// Wait is kept for router shutdown; sends are synchronous on Request.
+func (e *EmailCodes) Wait() {}
 
-// Request accepts a code request. The work that depends on whether the account
-// exists runs after it returns, so the caller sees the same result and timing
-// either way.
+// Request accepts a code request. Unknown or ineligible addresses still get 200
+// when the provider accepts the reservation path; ESP failures return 503.
 func (e *EmailCodes) Request(ctx context.Context, purpose, rawEmail, locale, clientIP string) error {
 	if !e.Enabled() {
 		return codeUnavailable()
+	}
+	if after, down := e.providerDown(); down {
+		return emailSendFailed(locale, after)
 	}
 	addr, err := codeEmail(rawEmail)
 	if err != nil {
@@ -202,64 +243,57 @@ func (e *EmailCodes) Request(ctx context.Context, purpose, rawEmail, locale, cli
 	case err != nil:
 		return appDatabase(err)
 	}
-	e.wg.Add(1)
-	// Fiber reuses request buffers after the handler returns.
-	go e.deliver(strings.Clone(purpose), strings.Clone(addr), strings.Clone(locale), ipHash, slot, requestedAt)
-	return nil
-}
-
-// deliver runs after Request has answered.
-func (e *EmailCodes) deliver(purpose, addr, locale, ipHash string, slot uuid.UUID, requestedAt time.Time) {
-	defer e.wg.Done()
-	defer func() {
-		if rec := recover(); rec != nil {
-			slog.Error("auth email code: panic", "purpose", purpose, "recover", fmt.Sprint(rec))
-		}
-	}()
-	slotUsed := false
-	defer func() {
-		if slotUsed {
-			return
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), emailCodeDeliveryTimeout)
-		defer cancel()
+	attempted, sendErr := e.fulfill(ctx, purpose, addr, locale, ipHash, slot, requestedAt)
+	if sendErr != nil {
+		after := email.TransactionalSendRetryAfter(sendErr)
+		e.setProviderDown(after)
+		slog.Error("auth email code: provider send failed",
+			"purpose", purpose,
+			"status", email.StatusOf(sendErr),
+			"err_type", fmt.Sprintf("%T", sendErr),
+		)
+		return emailSendFailed(locale, after)
+	}
+	if !attempted {
 		if err := e.store.ReleaseSend(ctx, slot); err != nil {
 			slog.Warn("auth email code: release failed", "purpose", purpose, "err_type", fmt.Sprintf("%T", err))
 		}
-	}()
-	ctx, cancel := context.WithTimeout(context.Background(), emailCodeDeliveryTimeout)
-	defer cancel()
-
-	slotUsed = e.sendCode(ctx, purpose, addr, locale, ipHash, slot, requestedAt)
+	}
 	if err := e.store.Purge(ctx, e.now()); err != nil {
 		slog.Warn("auth email code: purge failed", "err_type", fmt.Sprintf("%T", err))
 	}
+	return nil
+}
+
+func (e *EmailCodes) fulfill(ctx context.Context, purpose, addr, locale, ipHash string, slot uuid.UUID, requestedAt time.Time) (attempted bool, sendErr error) {
+	ctx, cancel := context.WithTimeout(ctx, emailCodeDeliveryTimeout)
+	defer cancel()
+	return e.sendCode(ctx, purpose, addr, locale, ipHash, slot, requestedAt)
 }
 
 // sendCode emails a new code when the address belongs to an eligible account and
 // no limit is reached. The stored code is replaced only after the provider
 // accepts the email, so a request that sends nothing leaves the previous code
-// working. Every such case is silent to the caller, because it depends on the
-// account. It reports whether the slot of the daily cap is used. The code is
-// never logged.
-func (e *EmailCodes) sendCode(ctx context.Context, purpose, addr, locale, ipHash string, slot uuid.UUID, requestedAt time.Time) bool {
+// working. attempted is true when the provider was called. sendErr is set only
+// on a provider failure. The code is never logged.
+func (e *EmailCodes) sendCode(ctx context.Context, purpose, addr, locale, ipHash string, slot uuid.UUID, requestedAt time.Time) (attempted bool, sendErr error) {
 	user, err := e.auth.repo.GetByEmail(ctx, addr)
 	if err != nil {
 		slog.Error("auth email code: user lookup failed", "purpose", purpose, "err_type", fmt.Sprintf("%T", err))
-		return false
+		return false, nil
 	}
 	if !e.eligible(user) {
-		return false
+		return false, nil
 	}
 	emailHash := email.AddressHash(addr)
 	if user.EmailAddressRejected(emailHash) {
 		slog.Info("auth email code: address was rejected as invalid, not sent", "purpose", purpose)
-		return false
+		return false, nil
 	}
 	code, err := newEmailCode()
 	if err != nil {
 		slog.Error("auth email code: random source failed", "purpose", purpose)
-		return false
+		return false, nil
 	}
 	now := e.now()
 	claim, err := e.store.ClaimSend(ctx, repository.AuthEmailClaim{
@@ -268,26 +302,21 @@ func (e *EmailCodes) sendCode(ctx context.Context, purpose, addr, locale, ipHash
 	}, e.limits, now)
 	if err != nil {
 		slog.Error("auth email code: claim send failed", "purpose", purpose, "err_type", fmt.Sprintf("%T", err))
-		return false
+		return false, nil
 	}
 	if claim.Refused != "" {
 		slog.Warn("auth email code: send limit reached, not sent", "purpose", purpose, "limit", claim.Refused)
-		return false
+		return false, nil
 	}
 	e.warnHalfCap(claim.Used, now)
 
-	sendErr := e.send(ctx, purpose, locale, user.Email, code)
-	// The send may have used up ctx.
-	ctx, cancel := context.WithTimeout(context.Background(), emailCodeDeliveryTimeout)
-	defer cancel()
-	if sendErr != nil {
-		slog.Error("auth email code: send failed", "purpose", purpose,
-			"status", email.StatusOf(sendErr), "resend_error", email.ResendName(sendErr))
-		if err := e.store.ReleaseRecipient(ctx, claim.RecipientMarks); err != nil {
+	if sendErr = e.send(ctx, purpose, locale, user.Email, code); sendErr != nil {
+		if err := e.store.ReleaseFailedSend(ctx, purpose, emailHash, ipHash, requestedAt, slot, claim); err != nil {
 			slog.Warn("auth email code: release failed", "purpose", purpose, "err_type", fmt.Sprintf("%T", err))
 		}
-		return true
+		return true, sendErr
 	}
+	e.clearProviderDown()
 	if err := e.store.SaveCode(ctx, &domain.AuthEmailCode{
 		Purpose:   purpose,
 		EmailHash: emailHash,
@@ -297,7 +326,42 @@ func (e *EmailCodes) sendCode(ctx context.Context, purpose, addr, locale, ipHash
 	}); err != nil {
 		slog.Error("auth email code: sent code could not be stored", "purpose", purpose, "err_type", fmt.Sprintf("%T", err))
 	}
-	return true
+	return true, nil
+}
+
+func (e *EmailCodes) providerDown() (time.Duration, bool) {
+	if e == nil {
+		return 0, false
+	}
+	e.providerMu.Lock()
+	until := e.providerDownUntil
+	e.providerMu.Unlock()
+	if until.IsZero() {
+		return 0, false
+	}
+	now := e.now()
+	if !now.Before(until) {
+		return 0, false
+	}
+	return until.Sub(now), true
+}
+
+func (e *EmailCodes) setProviderDown(after time.Duration) {
+	if e == nil || after <= 0 {
+		return
+	}
+	e.providerMu.Lock()
+	e.providerDownUntil = e.now().Add(after)
+	e.providerMu.Unlock()
+}
+
+func (e *EmailCodes) clearProviderDown() {
+	if e == nil {
+		return
+	}
+	e.providerMu.Lock()
+	e.providerDownUntil = time.Time{}
+	e.providerMu.Unlock()
 }
 
 // warnHalfCap warns once a day when half the daily cap is taken.
