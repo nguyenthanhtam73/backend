@@ -224,6 +224,8 @@ type AuthEmailClaimResult struct {
 	// RecipientMarks count this email against the new-account limits. Pass them
 	// to ReleaseRecipient if the email is not sent.
 	RecipientMarks []uuid.UUID
+	// SendIPMark tracks the per-IP send cap for this attempt.
+	SendIPMark uuid.UUID
 }
 
 // ClaimSend keeps the slot for this recipient if the per-IP and new-account
@@ -253,6 +255,7 @@ func (r *AuthEmailCodeRepository) ClaimSend(ctx context.Context, c AuthEmailClai
 			}
 		}
 		marks := []*domain.AuthEmailLimitHit{authEmailHit(domain.AuthEmailHitSendIP, c.Purpose, c.IPHash, now)}
+		res.SendIPMark = marks[0].ID
 		if c.NewAccount {
 			account := authEmailHit(domain.AuthEmailHitSendAccount, c.Purpose, c.EmailHash, now)
 			pool := authEmailHit(domain.AuthEmailHitSendNew, c.Purpose, "", now)
@@ -285,6 +288,48 @@ func (r *AuthEmailCodeRepository) ReleaseRecipient(ctx context.Context, marks []
 func (r *AuthEmailCodeRepository) ReleaseSend(ctx context.Context, slot uuid.UUID) error {
 	return r.locked(ctx, []string{authEmailSendLock}, func(tx *gorm.DB) error {
 		return releaseAuthEmailSlot(tx, slot)
+	})
+}
+
+// ReleaseFailedSend rolls back a reservation when the provider rejected an
+// email: daily slot, resend cooldown, per-address/IP request counts, and any
+// ClaimSend marks from the same attempt.
+func (r *AuthEmailCodeRepository) ReleaseFailedSend(
+	ctx context.Context,
+	purpose, emailHash, ipHash string,
+	reservedAt time.Time,
+	slot uuid.UUID,
+	claim AuthEmailClaimResult,
+) error {
+	if slot == uuid.Nil {
+		return nil
+	}
+	reservedAt = reservedAt.UTC()
+	ids := append([]uuid.UUID{slot}, claim.RecipientMarks...)
+	if claim.SendIPMark != uuid.Nil {
+		ids = append(ids, claim.SendIPMark)
+	}
+	return r.locked(ctx, []string{"authmail:email:" + emailHash, "authmail:ip:" + ipHash, authEmailSendLock}, func(tx *gorm.DB) error {
+		if err := tx.Where("id IN ?", ids).Delete(&domain.AuthEmailLimitHit{}).Error; err != nil {
+			return err
+		}
+		for _, row := range []struct {
+			scope, key string
+		}{
+			{domain.AuthEmailHitRequestEmail, emailHash},
+			{domain.AuthEmailHitRequestIP, ipHash},
+		} {
+			q := tx.Where("scope = ? AND key_hash = ? AND created_at = ?", row.scope, row.key, reservedAt)
+			if row.scope == domain.AuthEmailHitRequestEmail {
+				q = q.Where("purpose = ?", purpose)
+			} else {
+				q = q.Where("purpose = ?", purpose)
+			}
+			if err := q.Delete(&domain.AuthEmailLimitHit{}).Error; err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }
 
