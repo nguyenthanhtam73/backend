@@ -513,7 +513,7 @@ func MorphologyClarifyQuestions(v MorphologyVerdict, locale string) []string {
 			if en {
 				q = "Touch that spot lightly: does it feel raised under your finger, or mostly flat?"
 			} else {
-				q = "Sờ nhẹ đúng chỗ mày đang hỏi: có gồ lên dưới tay không, hay phẳng?"
+				q = "Sờ nhẹ đúng chỗ đó: có gồ lên dưới tay không, hay phẳng?"
 			}
 		}
 		if q != "" {

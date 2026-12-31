@@ -2,6 +2,7 @@ package ai
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -460,6 +461,31 @@ func TestMorphologyClarifyQuestions_NoExtraPhotoAsks(t *testing.T) {
 	t.Parallel()
 	for _, locale := range []string{"vi", "en"} {
 		assertMorphologyClarifyNoPhotoAsks(t, locale)
+	}
+}
+
+func TestMorphologyClarifyQuestions_VINoMayPronoun(t *testing.T) {
+	t.Parallel()
+	const regionPhotoVI = "Sờ nhẹ đúng chỗ đó: có gồ lên dưới tay không, hay phẳng?"
+	mayWord := regexp.MustCompile(`\bmày\b`)
+	for _, cue := range []string{
+		CueTouchFirmness,
+		CueStalk,
+		CueDuration,
+		CuePain,
+		CueObliqueLight,
+		CueRegionPhoto,
+	} {
+		qs := MorphologyClarifyQuestions(MorphologyVerdict{NeedsMoreInfo: true, MissingCues: []string{cue}}, "vi")
+		if len(qs) != 1 {
+			t.Fatalf("cue %s: %+v", cue, qs)
+		}
+		if mayWord.MatchString(qs[0]) {
+			t.Fatalf("cue %s must not use standalone «mày»: %q", cue, qs[0])
+		}
+		if cue == CueRegionPhoto && qs[0] != regionPhotoVI {
+			t.Fatalf("CueRegionPhoto VI: got %q want %q", qs[0], regionPhotoVI)
+		}
 	}
 }
 
