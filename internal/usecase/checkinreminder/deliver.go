@@ -234,6 +234,10 @@ func (s *Service) deliverEmail(
 		out.EmailSkipped++
 		return
 	}
+	if email.SkipAutomatedTestRecipient("checkin_"+string(kind), addr) {
+		out.EmailSkipped++
+		return
+	}
 
 	unsub := ""
 	if s.unsub != nil {
