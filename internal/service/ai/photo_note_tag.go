@@ -9,13 +9,14 @@ import (
 // a check-in photo was hard to read. The raw limitations / uncertainty text
 // is never returned.
 const (
-	photoNoteTagBlur       = "blur"
-	photoNoteTagDark       = "dark"
-	photoNoteTagCrop       = "crop"
-	photoNoteTagShadow     = "shadow"
-	photoNoteTagUnreadable = "unreadable"
-	photoNoteTagOther      = "other"
-	photoNoteTagNone       = "none"
+	photoNoteTagBlur         = "blur"
+	photoNoteTagDark         = "dark"
+	photoNoteTagCrop         = "crop"
+	photoNoteTagShadow       = "shadow"
+	photoNoteTagUnreadable   = "unreadable"
+	photoNoteTagOther        = "other"
+	photoNoteTagNone         = "none"
+	photoNoteTagMakeupFilter = "makeup_filter"
 )
 
 // photoNoteTagRules is the CheckInVisionPhotoLimited keyword list, grouped so
@@ -60,6 +61,9 @@ func PhotoNoteTag(limitations, uncertaintyNote string) string {
 // vision JSON and returns PhotoNoteTag. Invalid JSON, and notes that live on
 // any other field, are none. The raw JSON is not returned.
 func PhotoNoteTagFromVision(raw string) string {
+	if visionMakeupFilter(raw) == MakeupFilterClear {
+		return photoNoteTagMakeupFilter
+	}
 	lim, unc, ok := visionPhotoNotes(raw)
 	if !ok {
 		return photoNoteTagNone

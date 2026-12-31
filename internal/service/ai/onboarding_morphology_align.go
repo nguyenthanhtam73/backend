@@ -142,7 +142,9 @@ func alignOnboardingMorphology(out *dto.OnboardingSkinAnalyzeResponse, locale st
 		// about bumps we could not really see.
 		out.NeedsMoreInfo = true
 		out.ClarifyQuestions = nil
-		if tips := RetakePhotoTips(locale); len(tips) > 0 {
+		if tips := ClarifyRetakeTips(out.PhotoQuality.LimitedReason, locale); len(tips) > 0 {
+			out.ClarifyQuestions = tips[:1]
+		} else if tips := RetakePhotoTips(locale); len(tips) > 0 {
 			out.ClarifyQuestions = tips[:1]
 		}
 	}

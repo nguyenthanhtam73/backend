@@ -26,8 +26,9 @@ type OnboardingSkinAnalyzeResponse struct {
 	CoachingNotes      string   `json:"coaching_notes"`      // coach pass: structured buddy readback + tips
 	NonDiagnostic      string   `json:"non_diagnostic"`      // mandatory disclaimer line
 	PhotoQuality       struct {
-		Sufficient bool     `json:"sufficient"`
-		Tips       []string `json:"tips"`
+		Sufficient    bool     `json:"sufficient"`
+		Tips          []string `json:"tips"`
+		LimitedReason string   `json:"limited_reason,omitempty"` // e.g. makeup_filter for retake copy
 	} `json:"photo_quality"`
 	SkinObservations     *OnboardingSkinObservations `json:"skin_observations,omitempty"`
 	DetailedObservations string                      `json:"detailed_observations,omitempty"`

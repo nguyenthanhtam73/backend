@@ -1,6 +1,7 @@
 package ai
 
 import (
+	"encoding/json"
 	"strings"
 	"unicode"
 
@@ -9,6 +10,9 @@ import (
 
 // onboardingVisionRaw mirrors the OpenAI vision JSON schema for onboarding.
 type onboardingVisionRaw struct {
+	PhotoAssessment struct {
+		MakeupFilter json.RawMessage `json:"makeup_filter"`
+	} `json:"photo_assessment"`
 	SkinObservations     dto.OnboardingSkinObservations `json:"skin_observations"`
 	DetailedObservations string                         `json:"detailed_observations"`
 	MainConcerns         []string                       `json:"main_concerns"`
@@ -30,24 +34,36 @@ func mapOnboardingVisionRaw(raw onboardingVisionRaw, locale string) dto.Onboardi
 	obs := raw.SkinObservations
 	concerns := mapOnboardingConcerns(raw.MainConcerns, obs)
 	sufficient, confidence, tips := mapOnboardingPhotoQuality(raw.PhotoQuality, locale)
+	limitedReason := ""
+	if parseMakeupFilterJSONValue(raw.PhotoAssessment.MakeupFilter) == MakeupFilterClear {
+		sufficient = false
+		limitedReason = PhotoLimitedReasonMakeupFilter
+	}
 
 	out := dto.OnboardingSkinAnalyzeResponse{
-		SkinTypeGuess:      mapOnboardingSkinType(obs.OverallSkinType),
-		UndertoneGuess:     mapOnboardingUndertoneGuess(raw.Undertone, raw.SkinTone),
-		Concerns:           concerns,
-		SuggestedGoal:      inferOnboardingSuggestedGoal(concerns),
-		BarrierSignal:      inferOnboardingBarrierSignal(obs.Redness, obs.Texture),
-		Confidence:         confidence,
-		VisualObservations: buildOnboardingVisualObservations(obs, raw.DetailedObservations, locale),
-		CoachingNotes:      "",
-		PhotoQuality: struct {
-			Sufficient bool     `json:"sufficient"`
-			Tips       []string `json:"tips"`
-		}{Sufficient: sufficient, Tips: tips},
+		SkinTypeGuess:        mapOnboardingSkinType(obs.OverallSkinType),
+		UndertoneGuess:       mapOnboardingUndertoneGuess(raw.Undertone, raw.SkinTone),
+		Concerns:             concerns,
+		SuggestedGoal:        inferOnboardingSuggestedGoal(concerns),
+		BarrierSignal:        inferOnboardingBarrierSignal(obs.Redness, obs.Texture),
+		Confidence:           confidence,
+		VisualObservations:   buildOnboardingVisualObservations(obs, raw.DetailedObservations, locale),
+		CoachingNotes:        "",
 		SkinObservations:     &obs,
 		DetailedObservations: strings.TrimSpace(raw.DetailedObservations),
 		MainConcerns:         append([]string(nil), raw.MainConcerns...),
 		SkinTone:             strings.TrimSpace(raw.SkinTone),
+	}
+	out.PhotoQuality.Sufficient = sufficient
+	out.PhotoQuality.LimitedReason = limitedReason
+	if limitedReason == PhotoLimitedReasonMakeupFilter {
+		if mt := ClarifyRetakeTips(limitedReason, locale); len(mt) > 0 {
+			out.PhotoQuality.Tips = mt
+		} else {
+			out.PhotoQuality.Tips = tips
+		}
+	} else {
+		out.PhotoQuality.Tips = tips
 	}
 	applyStructuredOnboardingFields(
 		&out,
