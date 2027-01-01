@@ -93,7 +93,8 @@ func TestRegistrationsBySource_TimezoneSinceAndExclusions(t *testing.T) {
 	day := vn.Days[0]
 	// boundary tiktok + inactive other. onStart is none (medium only).
 	// beforeVNDay is the previous civil day. deleted tiktok is gone.
-	if day.TikTok != 1 || day.Facebook != 0 || day.Other != 1 || day.None != 1 {
+	if day.TikTok != 1 || day.Facebook != 0 || day.Other != 1 || day.None != 1 ||
+		day.TikTokOrganic != 0 || day.FacebookOrganic != 0 || day.Threads != 0 {
 		t.Fatalf("vn counts: %+v", day)
 	}
 
@@ -106,7 +107,8 @@ func TestRegistrationsBySource_TimezoneSinceAndExclusions(t *testing.T) {
 	}
 	// exactVNStart is 2026-10-30 17:00 UTC, same UTC day as boundary.
 	// beforeVNDay is 2026-10-29 UTC, outside since=2026-10-30.
-	if utc.Days[0].TikTok != 1 || utc.Days[0].Other != 1 || utc.Days[0].None != 1 || utc.Days[0].Facebook != 0 {
+	if utc.Days[0].TikTok != 1 || utc.Days[0].Other != 1 || utc.Days[0].None != 1 || utc.Days[0].Facebook != 0 ||
+		utc.Days[0].Threads != 0 {
 		t.Fatalf("utc counts: %+v", utc.Days[0])
 	}
 
@@ -130,6 +132,52 @@ func TestRegistrationsBySource_TimezoneSinceAndExclusions(t *testing.T) {
 	} {
 		if strings.Contains(body, secret) {
 			t.Fatalf("response contains %q: %s", secret, body)
+		}
+	}
+}
+
+func TestRegistrationsBySource_OrganicThreadsTotalsAndJSON(t *testing.T) {
+	db, svc := setupStatsDB(t)
+	day := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
+
+	seedSignup(t, db, "tok-o@t.com", "toko", day, strPtr("tiktok"), nil, nil, strPtr("organic"), false)
+	seedSignup(t, db, "tok-p@t.com", "tokp", day, strPtr("tiktok"), nil, strPtr("tt.paid"), strPtr("organic"), false)
+	seedSignup(t, db, "fb-o@t.com", "fbo", day, strPtr("facebook"), nil, nil, strPtr("organic"), false)
+	seedSignup(t, db, "th@t.com", "th", day, strPtr("threads"), nil, nil, strPtr("organic"), false)
+	seedSignup(t, db, "oth@t.com", "oth", day, strPtr("newsletter"), nil, nil, strPtr("organic"), false)
+	seedSignup(t, db, "non@t.com", "non", day, nil, nil, nil, strPtr("cpc"), false)
+
+	out, err := svc.RegistrationsBySource(context.Background(), "2026-11-01", "UTC")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Days) != 1 {
+		t.Fatalf("days: %+v", out.Days)
+	}
+	d := out.Days[0]
+	total := d.TikTok + d.Facebook + d.Threads + d.Other + d.None
+	if total != 6 {
+		t.Fatalf("total=%d counts=%+v", total, d)
+	}
+	if d.TikTok != 2 || d.TikTokOrganic != 1 || d.Facebook != 1 || d.FacebookOrganic != 1 ||
+		d.Threads != 1 || d.Other != 1 || d.None != 1 {
+		t.Fatalf("counts: %+v", d)
+	}
+
+	raw, err := json.Marshal(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &m); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{
+		"date", "tiktok", "tiktok_organic", "facebook", "facebook_organic",
+		"threads", "other", "none",
+	} {
+		if _, ok := m[key]; !ok {
+			t.Fatalf("missing key %q in %s", key, raw)
 		}
 	}
 }

@@ -565,7 +565,8 @@ func Router(app *fiber.App, cfg *config.Config, db *gorm.DB, tok *token.Service,
 		api.Get("/admin/retention-stats", jwt, admin, NewAdminRetentionHandler(
 			retentionuc.NewService(repository.NewRetentionRepository(db), cfg),
 		).Get)
-		// Daily signup counts from users.utm_source / fbclid / ttclid.
+		// Daily signup counts from users.utm_source / utm_medium / fbclid / ttclid
+		// (tiktok, facebook, threads, organic subsets, other, none).
 		// Same admin gate as funnel-stats. Response is counts only.
 		adminStatsH := NewAdminStatsHandler(adminstatsuc.NewService(userRepo))
 		api.Get("/admin/stats/registrations-by-source", jwt, admin, adminStatsH.RegistrationsBySource)
