@@ -786,6 +786,7 @@ func (r *GormUserRepository) ListNewUserFunnelRows(ctx context.Context, since ti
 		return nil, err
 	}
 	var rows []NewUserFunnelRow
+	// One row per user: onboarding_snapshot from the latest non-deleted profile only (no join fan-out).
 	err = db.WithContext(ctx).Raw(`
 SELECT
 	u.id AS user_id,
@@ -796,10 +797,15 @@ SELECT
 	u.utm_medium,
 	u.fbclid,
 	u.ttclid,
-	sp.onboarding_snapshot,
+	(
+		SELECT sp.onboarding_snapshot
+		FROM skin_profiles sp
+		WHERE sp.user_id = u.id AND sp.deleted_at IS NULL
+		ORDER BY sp.updated_at DESC
+		LIMIT 1
+	) AS onboarding_snapshot,
 	COALESCE(ch.distinct_check_days, 0) AS distinct_check_days
 FROM users u
-LEFT JOIN skin_profiles sp ON sp.user_id = u.id AND sp.deleted_at IS NULL
 LEFT JOIN (
 	SELECT user_id, COUNT(DISTINCT check_date) AS distinct_check_days
 	FROM skin_checks
