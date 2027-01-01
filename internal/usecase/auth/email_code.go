@@ -279,13 +279,19 @@ func (e *EmailCodes) Request(ctx context.Context, purpose, rawEmail, locale, cli
 			slog.Error("auth email code: provider send failed",
 				"purpose", purpose,
 				"status", email.StatusOf(sendErr),
-				"err_type", fmt.Sprintf("%T", sendErr),
+				"resend_error", email.ResendName(sendErr),
 			)
-		} else {
+		} else if email.AuthCodeSendFailureRecipient(sendErr) {
 			slog.Info("auth email code: send rejected",
 				"purpose", purpose,
 				"status", email.StatusOf(sendErr),
-				"err_type", fmt.Sprintf("%T", sendErr),
+				"resend_error", email.ResendName(sendErr),
+			)
+		} else {
+			slog.Warn("auth email code: send rejected (unknown client error, treating as recipient)",
+				"purpose", purpose,
+				"status", email.StatusOf(sendErr),
+				"resend_error", email.ResendName(sendErr),
 			)
 		}
 		if err := e.waitMinResponse(ctx, started); err != nil {
