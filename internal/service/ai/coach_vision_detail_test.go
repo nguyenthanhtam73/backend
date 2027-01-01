@@ -73,3 +73,35 @@ func TestPrompts_NoFixedDetailCountDemands(t *testing.T) {
 		t.Fatal("schema missing en at-most-4 rule")
 	}
 }
+
+func TestCoachPhotoDetailRule_ClearOnlyWhenPhotoClear(t *testing.T) {
+	t.Parallel()
+	const viClause = "nếu ảnh đủ rõ thì nói vùng còn lại trông ổn; ảnh chưa rõ thì không khẳng định"
+	const enClause = "if the photo is clear enough, note the other regions look fine; if the photo is not clear, do not claim that"
+	if !strings.Contains(coachPhotoDetailRuleVI, viClause) {
+		t.Fatalf("vi rule missing clause: %q", coachPhotoDetailRuleVI)
+	}
+	if !strings.Contains(coachPhotoDetailRuleEN, enClause) {
+		t.Fatalf("en rule missing clause: %q", coachPhotoDetailRuleEN)
+	}
+	for _, bad := range []string{"rồi nói rõ vùng còn lại trông ổn", "then note other regions look calm"} {
+		if strings.Contains(coachPhotoDetailRuleVI, bad) || strings.Contains(coachPhotoDetailRuleEN, bad) {
+			t.Fatalf("old unconditional clause still present: %q", bad)
+		}
+	}
+	for _, blob := range []string{CoachOutputJSONSchemaBlock, coachOutputJSONSchemaBlockAndroid} {
+		if !strings.Contains(blob, enClause) {
+			t.Fatal("schema missing en clear-photo clause")
+		}
+		if strings.Contains(blob, "then note other regions look calm") {
+			t.Fatal("schema still has old en clause")
+		}
+	}
+	web := GetCoachPrompt("intermediate")
+	if !strings.Contains(web, viClause) {
+		t.Fatal("web coach missing vi clear-photo clause")
+	}
+	if strings.Contains(web, "rồi nói rõ vùng còn lại trông ổn") {
+		t.Fatal("web coach still has old vi clause")
+	}
+}
