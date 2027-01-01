@@ -63,7 +63,7 @@ func OnboardingSkinAnalyze(ctx context.Context, cfg *config.Config, httpClient *
 	}
 
 	imageCount := len(images)
-	parsed, err := onboardingVisionPass(ctx, cfg, httpClient, images, locale, model)
+	parsed, err := onboardingVisionPass(ctx, cfg, httpClient, images, locale, model, answers)
 	if err != nil {
 		return nil, err
 	}
@@ -86,12 +86,16 @@ func onboardingVisionPass(
 	httpClient *http.Client,
 	images []ImageBytes,
 	locale, model string,
+	answers OnboardingCoachUserAnswers,
 ) (*dto.OnboardingSkinAnalyzeResponse, error) {
 	langHead := "**Output locale: Vietnamese (vi).** Write detailed_observations and main_concerns only in plain everyday Vietnamese — no barrier/erythema/sebum/papules/hyperpigmentation/texture/T-zone jargon. Tiny under-skin bumps with little/no red → **mụn ẩn**; tiny bumps + clear pink redness → mụn ẩn + kích ứng/viêm nhẹ (BAN “chỉ mụn ẩn” / “không viêm”); include comedones (+ redness_irritation when red); BAN denying mụn ẩn when bumps are clear."
 	if locale == "en" {
 		langHead = "**Output locale: English (en).** Write detailed_observations and main_concerns only in plain everyday English — no clinical jargon or raw enum codes. Tiny under-skin bumps with little/no red → closed comedones; tiny bumps + clear pink redness → closed comedones PLUS mild irritation/inflammation (BAN “comedones only” / “no inflammation”); include concern_types comedones (+ redness_irritation when red)."
 	}
 	userText := langHead + "\n\n" + OnboardingSkinJSONSchemaBlock + "\n\n" + onboardingVisionPhotosUserLine(len(images))
+	var userConcernsBlock strings.Builder
+	appendOnboardingVisionUserConcernsBlock(&userConcernsBlock, answers, locale)
+	userText += userConcernsBlock.String()
 	parts := []map[string]any{
 		{"type": "text", "text": userText},
 	}
@@ -170,7 +174,7 @@ func onboardingVisionPass(
 	if err := json.Unmarshal(raw, &visionRaw); err != nil {
 		return nil, fmt.Errorf("parse onboarding vision json: %w", err)
 	}
-	parsed := mapOnboardingVisionRaw(visionRaw, locale)
+	parsed := mapOnboardingVisionRaw(visionRaw, locale, answers)
 	parsed.CoachingNotes = ""
 	return &parsed, nil
 }

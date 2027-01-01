@@ -27,7 +27,7 @@ Quan sát 1–3 ảnh da mặt và trả về JSON đúng cấu trúc:
 3. main_concerns (nhãn tiếng Việt đời thường)
 4. skin_tone, undertone, photo_quality
 5. severity_level, primary_regions, concern_types, phase, summary (bắt buộc — đọc từ ảnh)
-6. issues — danh sách tối đa 6 vấn đề, quan trọng nhất trước (xem schema)
+6. issues — liệt kê **mọi** vấn đề bạn thấy rõ trên ảnh, tối đa **4**, quan trọng nhất trước. Nếu người dùng đã chọn mối lo (answers.concerns) và ảnh có dấu hiệu đó → **bắt buộc** có trong issues. Không thêm vấn đề không nhìn thấy.
 
 Chỉ mô tả những gì thực sự nhìn thấy. Không bịa. Không chẩn đoán bệnh danh y khoa. Không gợi ý brand / link mua ở pass này. Rule hình thái (mụn ẩn / milia / sần sùi / khóe miệng / cổ) nằm ở block chung ngay dưới — phải tuân.
 
@@ -46,6 +46,7 @@ Chỉ mô tả những gì thực sự nhìn thấy. Không bịa. Không chẩn
   · CẤM: nói “không quá nặng” khi ảnh dày/đỏ rõ
   · CẤM: hứa “2–3 tuần cải thiện rõ” / “hết mụn 7 ngày”
 - issues: mỗi phần tử = một vấn đề độc lập; **zones** chỉ liệt kê vùng bạn thấy cho **đúng vấn đề đó** — không đoán, không copy primary_regions; không có vùng rõ cho vấn đề → zones = [].
+- issues.use / issues.avoid: kiểu **sản phẩm hoặc thói quen cụ thể** (vd. «dầu tẩy trang đặc», «kem dưỡng dạng kem đặc», «gel rửa mặt có BHA nhẹ», «chạm tay lên mặt») — **CẤM** mơ hồ như «sản phẩm dầu», «sản phẩm mạnh». Không brand.
 
 ## Ngôn ngữ dễ hiểu (BẮT BUỘC — detailed_observations + main_concerns)
 Viết cho người mới: đọc xong không cần tra từ.
@@ -114,8 +115,8 @@ skin_observations enums may stay technical. detailed_observations + main_concern
       "level": "mild" | "moderate" | "marked",
       "zones": ["forehead" | "nose" | "cheeks" | "chin" | "jaw" | "perioral" | "temples" | "t_zone"] /* per-issue only; [] if none named */,
       "why": <string — one short sentence, plain language, what is visible>,
-      "use": [<up to 2 product TYPE strings, no brands>],
-      "avoid": [<up to 2 short avoid strings>]
+      "use": [<up to 2 concrete product-type or habit strings, no brands — not vague «sản phẩm dầu»>],
+      "avoid": [<up to 2 concrete avoid strings>]
     }
   ],
   "skin_tone": "fair" | "light" | "medium" | "tan" | "deep",

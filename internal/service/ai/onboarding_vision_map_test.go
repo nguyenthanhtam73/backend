@@ -27,7 +27,7 @@ func TestMapOnboardingVisionRaw(t *testing.T) {
 		PhotoQuality:         "good",
 	}
 
-	out := mapOnboardingVisionRaw(raw, "vi")
+	out := mapOnboardingVisionRaw(raw, "vi", OnboardingCoachUserAnswers{})
 	if out.SkinTypeGuess != "combo" {
 		t.Fatalf("skin type: got %q", out.SkinTypeGuess)
 	}

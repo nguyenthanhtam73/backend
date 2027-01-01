@@ -28,7 +28,7 @@ func TestPrintOnboardingPlainLanguageSamples(t *testing.T) {
 		Undertone:            "warm",
 		PhotoQuality:         "good",
 	}
-	mapped := mapOnboardingVisionRaw(raw, "vi")
+	mapped := mapOnboardingVisionRaw(raw, "vi", OnboardingCoachUserAnswers{})
 	notes := fallbackOnboardingCoachingNotes(&mapped, "vi", 2)
 
 	fmt.Println("\n=== SAMPLE coaching_notes (fallback, có ảnh) ===")

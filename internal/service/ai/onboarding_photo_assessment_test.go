@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
-
 )
 
 func TestOnboardingVisionRaw_PhotoAssessmentShapes(t *testing.T) {
@@ -52,7 +51,7 @@ func TestOnboardingVisionRaw_PhotoAssessmentShapes(t *testing.T) {
 			if err := json.Unmarshal([]byte(payload), &raw); err != nil {
 				t.Fatalf("unmarshal: %v", err)
 			}
-			out := mapOnboardingVisionRaw(raw, "vi")
+			out := mapOnboardingVisionRaw(raw, "vi", OnboardingCoachUserAnswers{})
 			if out.SkinTypeGuess != tc.wantSkinType {
 				t.Fatalf("skin_type=%q", out.SkinTypeGuess)
 			}
@@ -109,7 +108,7 @@ func TestOnboardingVisionRaw_MalformedPhotoAssessmentObject(t *testing.T) {
 	if err := json.Unmarshal([]byte(good), &raw); err != nil {
 		t.Fatal(err)
 	}
-	out := mapOnboardingVisionRaw(raw, "vi")
+	out := mapOnboardingVisionRaw(raw, "vi", OnboardingCoachUserAnswers{})
 	if out.PhotoQuality.LimitedReason != PhotoLimitedReasonMakeupFilter {
 		t.Fatalf("reason=%q", out.PhotoQuality.LimitedReason)
 	}

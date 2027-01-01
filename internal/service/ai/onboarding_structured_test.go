@@ -31,7 +31,7 @@ func TestDenseInflammatoryAcneMapsCalmFirst(t *testing.T) {
 		Undertone:            "warm",
 		PhotoQuality:         "good",
 	}
-	out := mapOnboardingVisionRaw(raw, "vi")
+	out := mapOnboardingVisionRaw(raw, "vi", OnboardingCoachUserAnswers{})
 	if out.SeverityLevel != SeverityDense {
 		t.Fatalf("severity: got %q", out.SeverityLevel)
 	}

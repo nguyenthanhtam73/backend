@@ -44,6 +44,28 @@ func TestOnboardingOwnedPromptLeads_NoMayTaoExamples(t *testing.T) {
 	}
 }
 
+func TestOnboardingSkinVisionPrompt_IssuesRules(t *testing.T) {
+	t.Parallel()
+	lead := onboardingSkinVisionLead
+	if !strings.Contains(lead, "tối đa **4**") {
+		t.Fatal("vision lead must cap issues at 4")
+	}
+	for _, needle := range []string{
+		"answers.concerns",
+		"dầu tẩy trang đặc",
+		"gel rửa mặt có BHA nhẹ",
+		"«sản phẩm dầu»",
+		"**mọi** vấn đề",
+	} {
+		if !strings.Contains(lead, needle) {
+			t.Fatalf("vision lead missing %q", needle)
+		}
+	}
+	if !strings.Contains(OnboardingSkinJSONSchemaBlock, "concrete product-type") {
+		t.Fatal("schema should require concrete use/avoid wording")
+	}
+}
+
 func TestCheckinCoachPrompt_UnchangedMayVoice(t *testing.T) {
 	t.Parallel()
 	if got := androidPromptHash("intermediate"); got != goldenAndroidIntermediateHash {
@@ -70,7 +92,7 @@ func TestOnboardingVisionMap_NoMayInScrubbedOutput(t *testing.T) {
 		SkinObservations: dtoOnboardingObsMinimal(),
 		PhotoQuality:     "good",
 	}
-	out := mapOnboardingVisionRaw(raw, "vi")
+	out := mapOnboardingVisionRaw(raw, "vi", OnboardingCoachUserAnswers{})
 	applyOnboardingPostVisionScrubAndAlign(&out, "vi")
 	for _, s := range []string{out.Summary, out.DetailedObservations, out.Issues[0].Why} {
 		if strings.Contains(strings.ToLower(s), "mày") || strings.Contains(strings.ToLower(s), "tao") {
