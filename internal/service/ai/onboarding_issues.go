@@ -34,12 +34,16 @@ var concernTypeToOnboardingIssueID = map[string]string{
 	"inflammatory_acne":  "acne",
 	"comedones":          "acne",
 	"pih":                "dark_spots",
+	"hyperpigmentation":  "dark_spots",
 	"redness_irritation": "redness",
+	"redness":            "redness",
 	"dryness":            "dryness",
 	"oiliness":           "oily",
 	"large_pores":        "large_pores",
 	"uneven_tone":        "uneven_tone",
 	"texture":            "texture",
+	"uneven_texture":     "texture",
+	"rough_texture":      "texture",
 	"wrinkles":           "fine_lines",
 	"dry_lips":           "",
 }
@@ -162,16 +166,11 @@ func sortOnboardingIssues(issues []dto.OnboardingSkinIssue, userConcerns []strin
 	})
 }
 
-// auditOnboardingIssuesMissingSignals logs when vision labels a concern the issues list omits (no auto-fill).
-func auditOnboardingIssuesMissingSignals(concernTypes, concerns []string, issues []dto.OnboardingSkinIssue, photoSufficient bool) {
-	if !photoSufficient {
+func logOnboardingIssuesAutofilled(autofilledIDs []string, oilyRaised bool) {
+	if len(autofilledIDs) == 0 && !oilyRaised {
 		return
 	}
-	missing := visionIssueIDsMissingFromList(concernTypes, concerns, issues)
-	if len(missing) == 0 {
-		return
-	}
-	slog.Warn("onboarding_issues_missing", "missing_ids", missing)
+	slog.Info("onboarding_issues_autofilled", "ids", autofilledIDs, "oily_raised", oilyRaised)
 }
 
 func visionIssueIDsMissingFromList(concernTypes, concerns []string, issues []dto.OnboardingSkinIssue) []string {
@@ -779,16 +778,33 @@ func alignOnboardingSummaryWithIssues(summary string, issues []dto.OnboardingSki
 	if len(issues) == 0 {
 		return summary
 	}
+	alignIssues := onboardingIssuesForSummaryAlignment(issues)
+	if len(alignIssues) == 0 {
+		return summary
+	}
 	if summary == "" {
 		return deterministicOnboardingSummaryFromIssues(issues, locale)
 	}
 	if onboardingAISummaryContainsNegation(summary, locale) {
 		return deterministicOnboardingSummaryFromIssues(issues, locale)
 	}
-	if onboardingSummaryMatchesIssues(summary, issues, locale) {
+	if onboardingSummaryMatchesIssues(summary, alignIssues, locale) {
 		return summary
 	}
 	return deterministicOnboardingSummaryFromIssues(issues, locale)
+}
+
+func onboardingIssuesForSummaryAlignment(issues []dto.OnboardingSkinIssue) []dto.OnboardingSkinIssue {
+	out := make([]dto.OnboardingSkinIssue, 0, len(issues))
+	for _, iss := range issues {
+		if !iss.AutoFilled {
+			out = append(out, iss)
+		}
+	}
+	if len(out) > 0 {
+		return out
+	}
+	return issues
 }
 
 func onboardingAISummaryContainsNegation(summary, locale string) bool {
