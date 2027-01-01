@@ -194,11 +194,14 @@ func TestRegistrationsBySource_GroupsAndOmitsPII(t *testing.T) {
 			Timezone string `json:"timezone"`
 			Since    string `json:"since"`
 			Days     []struct {
-				Date     string `json:"date"`
-				TikTok   int64  `json:"tiktok"`
-				Facebook int64  `json:"facebook"`
-				Other    int64  `json:"other"`
-				None     int64  `json:"none"`
+				Date            string `json:"date"`
+				TikTok          int64  `json:"tiktok"`
+				TikTokOrganic   int64  `json:"tiktok_organic"`
+				Facebook        int64  `json:"facebook"`
+				FacebookOrganic int64  `json:"facebook_organic"`
+				Threads         int64  `json:"threads"`
+				Other           int64  `json:"other"`
+				None            int64  `json:"none"`
 			} `json:"days"`
 		} `json:"data"`
 	}
