@@ -372,6 +372,19 @@ func TestAlignSummary_EmptySummaryEmptyIssues_Neutral(t *testing.T) {
 	}
 }
 
+func TestInsufficientPhotoOnboardingSummary_EmptyTipReturnsLeadOnly(t *testing.T) {
+	t.Parallel()
+	for _, lead := range []string{insufficientPhotoLeadSentence("vi"), insufficientPhotoLeadSentence("en")} {
+		got := joinInsufficientPhotoLeadAndTip(lead, "")
+		if got != lead {
+			t.Fatalf("got %q want %q", got, lead)
+		}
+		if strings.HasSuffix(got, "..") {
+			t.Fatalf("double period: %q", got)
+		}
+	}
+}
+
 func TestInsufficientPhotoOnboardingSummary_ViWithPoorTip(t *testing.T) {
 	t.Parallel()
 	tips := onboardingPhotoQualityTips("vi", true)

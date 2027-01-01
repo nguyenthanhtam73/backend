@@ -856,10 +856,14 @@ func firstInsufficientPhotoTip(locale string, tips []string) string {
 func insufficientPhotoOnboardingSummary(locale string, photoTips []string) string {
 	lead := insufficientPhotoLeadSentence(locale)
 	tip := firstInsufficientPhotoTip(locale, photoTips)
-	if tip == "" {
-		return lead + "."
+	return joinInsufficientPhotoLeadAndTip(lead, tip)
+}
+
+func joinInsufficientPhotoLeadAndTip(lead, tip string) string {
+	if strings.TrimSpace(tip) == "" {
+		return lead
 	}
-	return lead + " " + tip
+	return lead + " " + strings.TrimSpace(tip)
 }
 
 func insufficientPhotoOnboardingCoachingNotes(locale string, tips []string) string {
