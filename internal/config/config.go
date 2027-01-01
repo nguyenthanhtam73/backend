@@ -48,6 +48,8 @@ type Config struct {
 	Subscription SubscriptionConfig `mapstructure:"subscription"`
 	// CheckInReminder marks D0/D1 first-check-in flags (GET /me/check-in-reminder).
 	CheckInReminder CheckInReminderConfig `mapstructure:"checkin_reminder"`
+	// WinbackEmail controls the signup win-back evening emails.
+	WinbackEmail WinbackEmailConfig `mapstructure:"winback_email"`
 	// Email is the outbound ESP (Resend). Empty key/from → no-op, channels.email=false.
 	Email EmailConfig `mapstructure:"email"`
 	// PublicAPIURL is the public API origin (unsubscribe links), e.g. Railway host.
@@ -126,6 +128,12 @@ func (s SePayConfig) NormalizedEnv() string {
 // CheckInReminderConfig toggles the D0/D1 snapshot job (API GET always computes live).
 type CheckInReminderConfig struct {
 	Enabled bool `mapstructure:"enabled"` // DADIARY_CHECKIN_REMINDER_ENABLED
+}
+
+// WinbackEmailConfig toggles signup win-back emails (default off).
+type WinbackEmailConfig struct {
+	Enabled  bool `mapstructure:"enabled"`   // DADIARY_WINBACK_EMAIL_ENABLED
+	DailyCap int  `mapstructure:"daily_cap"` // DADIARY_WINBACK_EMAIL_DAILY_CAP (default 50)
 }
 
 // EmailConfig is the Resend ESP. Both ResendAPIKey and From must be set to send.
@@ -511,6 +519,22 @@ func Load(relativeEnvPath string) (*Config, error) {
 		cfg.CheckInReminder.Enabled = true
 	} else {
 		cfg.CheckInReminder.Enabled = parseEnvBool(raw, true)
+	}
+
+	if raw := strings.TrimSpace(os.Getenv("DADIARY_WINBACK_EMAIL_ENABLED")); raw == "" {
+		cfg.WinbackEmail.Enabled = false
+	} else {
+		cfg.WinbackEmail.Enabled = parseEnvBool(raw, false)
+	}
+	if cfg.WinbackEmail.DailyCap == 0 {
+		if raw := strings.TrimSpace(os.Getenv("DADIARY_WINBACK_EMAIL_DAILY_CAP")); raw != "" {
+			if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+				cfg.WinbackEmail.DailyCap = n
+			}
+		}
+	}
+	if cfg.WinbackEmail.DailyCap <= 0 {
+		cfg.WinbackEmail.DailyCap = 50
 	}
 
 	// ESP: prefer DADIARY_* then the unprefixed Resend/EMAIL names.

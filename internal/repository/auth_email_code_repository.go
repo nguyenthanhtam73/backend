@@ -284,6 +284,19 @@ func (r *AuthEmailCodeRepository) ReleaseRecipient(ctx context.Context, marks []
 	})
 }
 
+// CountDailyAuthSends counts AuthEmailHitSend rows since (rolling auth email budget).
+func (r *AuthEmailCodeRepository) CountDailyAuthSends(ctx context.Context, since time.Time) (int64, error) {
+	if r == nil || r.db == nil {
+		return 0, fmt.Errorf("database not configured")
+	}
+	var n int64
+	err := r.db.WithContext(ctx).
+		Model(&domain.AuthEmailLimitHit{}).
+		Where("scope = ? AND created_at >= ?", domain.AuthEmailHitSend, since.UTC()).
+		Count(&n).Error
+	return n, err
+}
+
 // ReleaseSend gives back a slot that will not be used.
 func (r *AuthEmailCodeRepository) ReleaseSend(ctx context.Context, slot uuid.UUID) error {
 	return r.locked(ctx, []string{authEmailSendLock}, func(tx *gorm.DB) error {

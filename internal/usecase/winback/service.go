@@ -1,0 +1,440 @@
+package winback
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/dadiary/backend/internal/domain"
+	"github.com/dadiary/backend/internal/repository"
+	"github.com/dadiary/backend/internal/service/email"
+	"github.com/dadiary/backend/internal/streaktime"
+	authuc "github.com/dadiary/backend/internal/usecase/auth"
+	"github.com/google/uuid"
+)
+
+const (
+	defaultDailyCap    = 50
+	closeRunDayTimeout = 5 * time.Second
+)
+
+// DeliveryResult summarises one win-back evening pass.
+type DeliveryResult struct {
+	Candidates   int `json:"candidates"`
+	EmailSent    int `json:"email_sent"`
+	EmailSkipped int `json:"email_skipped"`
+	EmailFailed  int `json:"email_failed"`
+	DryRun       int `json:"dry_run"`
+}
+
+// Service sends signup win-back emails inside the evening window.
+type Service struct {
+	users      *repository.GormUserRepository
+	checks     *repository.GormSkinCheckRepository
+	steps      *repository.WinbackEmailRepository
+	daily      *repository.ReminderEmailDailyRepository
+	authSends  *repository.AuthEmailCodeRepository
+	quickLinks *authuc.QuickLinks
+	mailer     email.Sender
+	unsub      *email.UnsubscribeSigner
+	staff      StaffFilter
+	webOrigin  string
+	authCap    int
+	enabled    bool
+	dailyCap   int
+	now        func() time.Time
+}
+
+// NewService wires dependencies.
+func NewService(
+	users *repository.GormUserRepository,
+	checks *repository.GormSkinCheckRepository,
+	steps *repository.WinbackEmailRepository,
+	daily *repository.ReminderEmailDailyRepository,
+	authSends *repository.AuthEmailCodeRepository,
+) *Service {
+	return &Service{
+		users:     users,
+		checks:    checks,
+		steps:     steps,
+		daily:     daily,
+		authSends: authSends,
+		dailyCap:  defaultDailyCap,
+		now:       time.Now,
+	}
+}
+
+// Configure sets runtime flags from app config.
+func (s *Service) Configure(enabled bool, dailyCap, authDailyCap int, webOrigin string, staff StaffFilter) {
+	if s == nil {
+		return
+	}
+	s.enabled = enabled
+	if dailyCap > 0 {
+		s.dailyCap = dailyCap
+	}
+	s.authCap = authDailyCap
+	s.webOrigin = strings.TrimRight(strings.TrimSpace(webOrigin), "/")
+	s.staff = staff
+}
+
+// AttachOutbound wires ESP and quick-link minting.
+func (s *Service) AttachOutbound(mailer email.Sender, unsub *email.UnsubscribeSigner, quick *authuc.QuickLinks) {
+	if s == nil {
+		return
+	}
+	s.mailer = mailer
+	s.unsub = unsub
+	s.quickLinks = quick
+}
+
+// DeliverWinbackEmails runs the 19:30 win-back pass.
+func (s *Service) DeliverWinbackEmails(ctx context.Context) (DeliveryResult, error) {
+	var out DeliveryResult
+	if s == nil || s.steps == nil {
+		return out, nil
+	}
+	now := s.clock().In(streaktime.Location)
+	today := streaktime.DateOf(now)
+	vnToday := today.Format("2006-01-02")
+	since := s.clock().UTC().Add(-24 * time.Hour)
+
+	if !s.enabled {
+		cands, err := s.steps.ListCandidates(ctx, today, 5000)
+		if err != nil {
+			return out, err
+		}
+		dry := s.countDryRun(ctx, cands, today)
+		out.DryRun = dry
+		out.Candidates = len(cands)
+		slog.Info("winback_email_job: disabled — dry run only", "eligible", dry, "candidates", len(cands))
+		return out, nil
+	}
+
+	emailReady := s.mailer != nil && s.mailer.Configured()
+	if !emailReady {
+		slog.Info("winback_email_job: no-op — ESP not configured")
+		return out, nil
+	}
+
+	closed, err := s.steps.IsRunDayClosed(ctx, vnToday)
+	if err != nil {
+		return out, err
+	}
+	if closed {
+		slog.Info("winback_email_job: no-op — pass already finished for VN date", "vn_date", vnToday)
+		return out, nil
+	}
+
+	if err := s.checkResendCeiling(ctx, since, vnToday); err != nil {
+		if errors.Is(err, ErrResendCeiling) {
+			slog.Warn("winback_email_job: stopped — near shared Resend quota before send")
+			return out, nil
+		}
+		return out, err
+	}
+
+	sentToday, err := s.steps.CountSentOnDate(ctx, vnToday)
+	if err != nil {
+		return out, err
+	}
+	if sentToday >= int64(s.dailyCap) {
+		slog.Info("winback_email_job: daily cap reached", "sent_today", sentToday, "cap", s.dailyCap)
+		return out, nil
+	}
+
+	users, err := s.steps.ListCandidates(ctx, today, 5000)
+	if err != nil {
+		return out, err
+	}
+	out.Candidates = len(users)
+
+	users = sortCandidatesByUrgency(users, today, func(id uuid.UUID) map[int]bool {
+		sent, _ := s.steps.SentSteps(ctx, id)
+		return sent
+	})
+
+	var (
+		stopErr    error
+		runEntered bool
+		halted     bool
+	)
+	defer func() {
+		if runEntered {
+			if err := s.persistRunDay(vnToday, halted); err != nil {
+				slog.Error("winback_email_job: close run day failed", "vn_date", vnToday, "err", err)
+			}
+		}
+	}()
+
+	runEntered = true
+	for i := range users {
+		if err := ctx.Err(); err != nil {
+			return out, err
+		}
+		if sentToday >= int64(s.dailyCap) {
+			break
+		}
+		if stopErr != nil {
+			break
+		}
+		u := &users[i]
+		step, ok, skip := s.evaluateUser(ctx, u, today)
+		if skip {
+			out.EmailSkipped++
+			continue
+		}
+		if !ok {
+			out.EmailSkipped++
+			continue
+		}
+
+		closed, err := s.steps.IsRunDayClosed(ctx, vnToday)
+		if err != nil {
+			return out, err
+		}
+		if closed {
+			slog.Info("winback_email_job: stopped — pass closed before send", "vn_date", vnToday)
+			break
+		}
+
+		if sent, err := s.deliverOne(ctx, u, step, since, vnToday); err != nil {
+			if errors.Is(err, ErrResendCeiling) {
+				break
+			}
+			if errors.Is(err, ErrStopWinbackRun) {
+				stopErr = err
+				halted = true
+				if err := s.persistRunDay(vnToday, true); err != nil {
+					slog.Error("winback_email_job: persist halt failed", "vn_date", vnToday, "err", err)
+				}
+				break
+			}
+			out.EmailFailed++
+			continue
+		} else if sent {
+			out.EmailSent++
+			sentToday++
+		} else {
+			out.EmailSkipped++
+		}
+	}
+
+	slog.Info("winback_email_job: end",
+		"candidates", out.Candidates,
+		"email_sent", out.EmailSent,
+		"email_skipped", out.EmailSkipped,
+		"email_failed", out.EmailFailed,
+	)
+	return out, stopErr
+}
+
+// ErrStopWinbackRun ends the evening pass early after a provider send failure.
+var ErrStopWinbackRun = errors.New("winback: stop run for provider fault")
+
+// ErrResendCeiling means the shared daily send budget is full (no provider error).
+var ErrResendCeiling = errors.New("winback: shared resend ceiling")
+
+func (s *Service) evaluateUser(ctx context.Context, u *domain.User, today time.Time) (Step, bool, bool) {
+	if reason := ExcludeUser(u, s.staff); reason != ExcludeNone {
+		return 0, false, true
+	}
+	signup := streaktime.DateOf(u.CreatedAt)
+	days := int(today.Sub(signup).Hours() / 24)
+	returned, err := s.checks.HasCheckInAfterDay(ctx, u.ID, signup)
+	if err != nil || returned {
+		return 0, false, true
+	}
+	sent, err := s.steps.SentSteps(ctx, u.ID)
+	if err != nil {
+		return 0, false, true
+	}
+	if SequenceComplete(sent) {
+		return 0, false, true
+	}
+	step, ok := SelectNextStep(days, sent)
+	return step, ok, false
+}
+
+func (s *Service) countDryRun(ctx context.Context, users []domain.User, today time.Time) int {
+	n := 0
+	for i := range users {
+		u := &users[i]
+		if reason := ExcludeUser(u, s.staff); reason != ExcludeNone {
+			continue
+		}
+		signup := streaktime.DateOf(u.CreatedAt)
+		returned, _ := s.checks.HasCheckInAfterDay(ctx, u.ID, signup)
+		if returned {
+			continue
+		}
+		sent, _ := s.steps.SentSteps(ctx, u.ID)
+		if SequenceComplete(sent) {
+			continue
+		}
+		days := int(today.Sub(signup).Hours() / 24)
+		if _, ok := SelectNextStep(days, sent); ok {
+			n++
+		}
+	}
+	return n
+}
+
+func (s *Service) persistRunDay(vnDate string, halted bool) error {
+	if s == nil || s.steps == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), closeRunDayTimeout)
+	defer cancel()
+	return s.steps.CloseRunDay(ctx, vnDate, halted)
+}
+
+func (s *Service) checkResendCeiling(ctx context.Context, since time.Time, vnToday string) error {
+	vol := &volumeAdapter{auth: s.authSends, daily: s.daily, winback: s.steps}
+	total, err := email.TotalSendsSince(ctx, vol, since, vnToday)
+	if err != nil {
+		return err
+	}
+	if total >= email.ReminderSendCeiling(s.authCap) {
+		return ErrResendCeiling
+	}
+	return nil
+}
+
+func (s *Service) deliverOne(ctx context.Context, u *domain.User, step Step, since time.Time, vnToday string) (bool, error) {
+	if err := s.checkResendCeiling(ctx, since, vnToday); err != nil {
+		return false, err
+	}
+	if s.daily != nil {
+		has, err := s.daily.HasSent(ctx, u.ID, vnToday)
+		if err != nil {
+			return false, err
+		}
+		if has {
+			return false, nil
+		}
+	}
+	claimedDaily, err := s.daily.TryClaim(ctx, u.ID, vnToday)
+	if err != nil {
+		return false, err
+	}
+	if !claimedDaily {
+		return false, nil
+	}
+
+	claimedStep, err := s.steps.TryClaimStep(ctx, u.ID, int(step))
+	if err != nil {
+		_ = s.daily.Release(ctx, u.ID, vnToday)
+		return false, err
+	}
+	if !claimedStep {
+		_ = s.daily.Release(ctx, u.ID, vnToday)
+		return false, nil
+	}
+
+	raw, err := s.quickLinks.Mint(ctx, u.ID)
+	if err != nil {
+		_ = s.steps.ReleaseStep(ctx, u.ID, int(step))
+		_ = s.daily.Release(ctx, u.ID, vnToday)
+		return false, err
+	}
+	loginURL := s.quickLoginURL(raw)
+	unsub := ""
+	if s.unsub != nil {
+		unsub = s.unsub.URL(u.ID)
+	}
+	tpl := email.BuildWinbackTemplate(email.WinbackStep(step), loginURL, unsub)
+
+	providerID, err := s.mailer.Send(ctx, email.Message{
+		To:          strings.TrimSpace(u.Email),
+		Subject:     tpl.Subject,
+		Text:        tpl.Text,
+		HTML:        tpl.HTML,
+		Unsubscribe: unsub,
+	})
+	if err != nil {
+		_ = s.steps.ReleaseStep(ctx, u.ID, int(step))
+		_ = s.daily.Release(ctx, u.ID, vnToday)
+		if errors.Is(err, email.ErrNotConfigured) {
+			return false, nil
+		}
+		class := email.Classify(err)
+		if class == email.FailureTransient || class == email.FailureRejection {
+			slog.Error("winback_email_job: send failed — stopping run",
+				"user_id", u.ID.String(),
+				"step", int(step),
+				"err", err,
+			)
+			return false, fmt.Errorf("%w: %v", ErrStopWinbackRun, err)
+		}
+		return false, err
+	}
+	_ = providerID
+	slog.Info("winback_email_job: sent",
+		"user_id", u.ID.String(),
+		"email_hash", maskEmailHash(u.Email),
+		"step", int(step),
+	)
+	return true, nil
+}
+
+func (s *Service) quickLoginURL(rawToken string) string {
+	base := s.webOrigin
+	if base == "" {
+		base = "https://dadiary.vn"
+	}
+	u, err := url.Parse(base + "/dang-nhap-nhanh")
+	if err != nil {
+		return base + "/dang-nhap-nhanh?token=" + url.QueryEscape(rawToken)
+	}
+	q := u.Query()
+	q.Set("token", rawToken)
+	u.RawQuery = q.Encode()
+	return u.String()
+}
+
+func (s *Service) clock() time.Time {
+	if s != nil && s.now != nil {
+		return s.now()
+	}
+	return time.Now()
+}
+
+func maskEmailHash(addr string) string {
+	addr = strings.TrimSpace(strings.ToLower(addr))
+	sum := sha256.Sum256([]byte(addr))
+	return hex.EncodeToString(sum[:8])
+}
+
+type volumeAdapter struct {
+	auth    *repository.AuthEmailCodeRepository
+	daily   *repository.ReminderEmailDailyRepository
+	winback *repository.WinbackEmailRepository
+}
+
+func (v *volumeAdapter) CountDailyAuthSends(ctx context.Context, since time.Time) (int64, error) {
+	if v == nil || v.auth == nil {
+		return 0, nil
+	}
+	return v.auth.CountDailyAuthSends(ctx, since)
+}
+
+func (v *volumeAdapter) CountReminderEmailsOnDate(ctx context.Context, vnDate string) (int64, error) {
+	if v == nil || v.daily == nil {
+		return 0, nil
+	}
+	return v.daily.CountForDate(ctx, vnDate)
+}
+
+func (v *volumeAdapter) CountWinbackOnDate(ctx context.Context, vnDate string) (int64, error) {
+	if v == nil || v.winback == nil {
+		return 0, nil
+	}
+	return v.winback.CountSentOnDate(ctx, vnDate)
+}

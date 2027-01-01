@@ -43,6 +43,7 @@ func TestEveryReminderJobSkipsMutedUsers(t *testing.T) {
 		reminder.JobD0Email:          runD0EmailMute,
 		reminder.JobD0D1Push:         runD0D1PushMute,
 		reminder.JobScheduledCapture: runScheduledCaptureMute,
+		reminder.JobWinbackEmail:     runWinbackEmailMute,
 	}
 
 	jobs := reminder.All()
@@ -173,7 +174,7 @@ func runEveningEmailMute(t *testing.T, ctx context.Context) {
 	insertCheck(t, checks, c.off, vnAt(2026, 10, 4, 20, 0))
 
 	mailer := &stubMailer{ready: true}
-	svc.AttachOutbound(mailer, repository.NewEmailSendReceiptRepository(db), nil, nil, "https://dadiary.vn/check-in")
+	svc.AttachOutbound(mailer, repository.NewEmailSendReceiptRepository(db), nil, nil, nil, "https://dadiary.vn/check-in")
 	res, err := svc.DeliverEveningEmails(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -193,7 +194,7 @@ func runD0EmailMute(t *testing.T, ctx context.Context) {
 		t.Fatal(err)
 	}
 	mailer := &stubMailer{ready: true}
-	svc.AttachOutbound(mailer, repository.NewEmailSendReceiptRepository(db), nil, nil, "https://dadiary.vn/check-in")
+	svc.AttachOutbound(mailer, repository.NewEmailSendReceiptRepository(db), nil, nil, nil, "https://dadiary.vn/check-in")
 	res, err := svc.DeliverDue(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -251,7 +252,7 @@ func runD0D1PushMute(t *testing.T, ctx context.Context) {
 		t.Fatal(err)
 	}
 	pushSvc := pushuc.NewService(subs, newMutePushSender(t, subs), nil, nil, nil)
-	svc.AttachOutbound(nil, nil, pushSvc, nil, "https://dadiary.vn/check-in")
+	svc.AttachOutbound(nil, nil, nil, pushSvc, nil, "https://dadiary.vn/check-in")
 	res, err := svc.DeliverDue(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -349,6 +350,31 @@ func newMutePushSender(t *testing.T, subs *repository.GormPushSubscriptionReposi
 			Subject:    "mailto:test@dadiary.vn",
 		},
 	}, subs)
+}
+
+func runWinbackEmailMute(t *testing.T, ctx context.Context) {
+	t.Helper()
+	db, err := gorm.Open(sqlite.Open("file:winback_mute_"+uuid.NewString()+"?mode=memory&cache=shared"), &gorm.Config{
+		Logger: logger.Default.LogMode(logger.Silent),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(&domain.User{}, &domain.WinbackEmailStep{}); err != nil {
+		t.Fatal(err)
+	}
+	users := repository.NewUserRepository(db)
+	c := seedMuteCohort(t, users, vnAt(2026, 10, 4, 9, 0))
+	repo := repository.NewWinbackEmailRepository(db)
+	rows, err := repo.ListCandidates(ctx, vnAt(2026, 10, 6, 19, 30), 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, u := range rows {
+		if u.ID == c.off.ID {
+			t.Fatal("winback query included reminder_enabled=false user")
+		}
+	}
 }
 
 func mustMutePushKeys(t *testing.T) (p256dh, auth string) {

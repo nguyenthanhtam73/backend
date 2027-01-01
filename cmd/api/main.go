@@ -21,9 +21,11 @@ import (
 	"github.com/dadiary/backend/internal/repository"
 	"github.com/dadiary/backend/internal/scheduler"
 	"github.com/dadiary/backend/internal/service/ai"
+	"github.com/dadiary/backend/internal/service/email"
 	pushsvc "github.com/dadiary/backend/internal/service/push"
 	"github.com/dadiary/backend/internal/storage"
 	"github.com/dadiary/backend/internal/token"
+	authuc "github.com/dadiary/backend/internal/usecase/auth"
 	checkinreminderuc "github.com/dadiary/backend/internal/usecase/checkinreminder"
 	paymentuc "github.com/dadiary/backend/internal/usecase/payment"
 	premiumuc "github.com/dadiary/backend/internal/usecase/premium"
@@ -32,6 +34,7 @@ import (
 	scheduledreminderuc "github.com/dadiary/backend/internal/usecase/scheduledreminder"
 	subscriptionuc "github.com/dadiary/backend/internal/usecase/subscription"
 	trafficuc "github.com/dadiary/backend/internal/usecase/traffic"
+	winbackuc "github.com/dadiary/backend/internal/usecase/winback"
 	"github.com/dadiary/backend/pkg/alert"
 	"github.com/gofiber/fiber/v2"
 	"gorm.io/gorm"
@@ -109,6 +112,7 @@ func main() {
 	startMonthlyUsageResetJob(ctx, db)
 	startPlanExpiryJob(ctx, cfg, db)
 	startCheckInReminderJob(ctx, cfg, db)
+	startWinbackEmailJob(ctx, cfg, db, tok)
 	startPendingOrderExpiryJob(ctx, cfg, db)
 	startTrafficSummaryJob(ctx, db)
 	startRetentionSummaryJob(ctx, cfg, db)
@@ -289,6 +293,48 @@ func startCheckInReminderJob(ctx context.Context, cfg *config.Config, db *gorm.D
 	scheduler.NewCheckInReminderJob(svc, jobLocks).Start(ctx)
 	// D1 and Day-3 emails send only from 19:30 until 21:30 ICT. D0 stays on the hourly job above.
 	scheduler.NewEveningCheckInEmailJob(svc, jobLocks).Start(ctx)
+}
+
+// startWinbackEmailJob sends signup win-back emails in the 19:30–21:30 ICT window.
+func startWinbackEmailJob(ctx context.Context, cfg *config.Config, db *gorm.DB, tok *token.Service) {
+	if db == nil {
+		slog.Warn("winback_email_job: skipped — database not available")
+		return
+	}
+	enabled := false
+	dailyCap := 50
+	authCap := 0
+	web := "https://dadiary.vn"
+	var staff func(string) bool
+	if cfg != nil {
+		enabled = cfg.WinbackEmail.Enabled
+		dailyCap = cfg.WinbackEmail.DailyCap
+		authCap = cfg.Email.AuthDailyCap
+		web = cfg.PublicWebOrigin()
+		staff = cfg.CanSkinReviewEmail
+	}
+	users := repository.NewUserRepository(db)
+	checks := repository.NewSkinCheckRepository(db)
+	steps := repository.NewWinbackEmailRepository(db)
+	daily := repository.NewReminderEmailDailyRepository(db)
+	authSends := repository.NewAuthEmailCodeRepository(db)
+	svc := winbackuc.NewService(users, checks, steps, daily, authSends)
+	svc.Configure(enabled, dailyCap, authCap, web, staff)
+	if cfg != nil && cfg.HasEmailESP() && tok != nil {
+		authSvc := authuc.NewUsecase(repository.NewAuthRepository(db), tok)
+		authSvc.AttachSessions(repository.NewRefreshSessionRepository(db))
+		quick := authuc.NewQuickLinks(authSvc, repository.NewAuthQuickLinkRepository(db), staff)
+		svc.AttachOutbound(
+			email.NewResendClient(cfg.Email.ResendAPIKey, cfg.Email.From),
+			email.NewUnsubscribeSigner(cfg.JWT.Secret, cfg.PublicAPIOrigin()),
+			quick,
+		)
+	}
+	if !enabled {
+		slog.Info("winback_email_job: registered but disabled (set DADIARY_WINBACK_EMAIL_ENABLED=true to send)")
+	}
+	jobLocks := repository.NewPushJobLockRepository(db)
+	scheduler.NewWinbackEmailJob(svc, jobLocks).Start(ctx)
 }
 
 // startPendingOrderExpiryJob expires leftover SePay pending orders past the local TTL.

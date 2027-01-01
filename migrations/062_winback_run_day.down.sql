@@ -1,0 +1,1 @@
+DROP TABLE IF EXISTS winback_email_run_days;

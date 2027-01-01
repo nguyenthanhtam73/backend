@@ -12,6 +12,7 @@ import (
 	"github.com/dadiary/backend/internal/reminder"
 	"github.com/dadiary/backend/internal/service/email"
 	pushsvc "github.com/dadiary/backend/internal/service/push"
+	"github.com/dadiary/backend/internal/streaktime"
 	pushuc "github.com/dadiary/backend/internal/usecase/push"
 	"github.com/google/uuid"
 )
@@ -205,6 +206,26 @@ func (s *Service) deliverEmail(
 		out.EmailSkipped++
 		return
 	}
+	vnToday := streaktime.TodayString()
+	if s.reminderDaily != nil {
+		has, err := s.reminderDaily.HasSent(ctx, u.ID, vnToday)
+		if err != nil {
+			slog.Error("checkin_reminder: daily reminder lookup failed",
+				"user_id", u.ID.String(),
+				"err", err,
+			)
+			out.EmailFailed++
+			return
+		}
+		if has {
+			slog.Info("checkin_reminder: email skip — reminder already sent today",
+				"user_id", u.ID.String(),
+				"kind", string(kind),
+			)
+			out.EmailSkipped++
+			return
+		}
+	}
 	if state.AddressHash != "" && state.AddressHash != hash {
 		if err := s.users.SaveReminderEmailState(ctx, u.ID, 0, "", nil); err != nil {
 			slog.Error("checkin_reminder: email suppression clear failed",
@@ -234,7 +255,28 @@ func (s *Service) deliverEmail(
 		out.EmailSkipped++
 		return
 	}
+	if s.reminderDaily != nil {
+		dailyClaimed, err := s.reminderDaily.TryClaim(ctx, u.ID, vnToday)
+		if err != nil {
+			_ = s.emailReceipts.Release(ctx, u.ID, string(kind))
+			slog.Error("checkin_reminder: daily reminder claim failed",
+				"user_id", u.ID.String(),
+				"err", err,
+			)
+			out.EmailFailed++
+			return
+		}
+		if !dailyClaimed {
+			_ = s.emailReceipts.Release(ctx, u.ID, string(kind))
+			out.EmailSkipped++
+			return
+		}
+	}
 	if email.SkipAutomatedTestRecipient("checkin_"+string(kind), addr) {
+		_ = s.emailReceipts.Release(ctx, u.ID, string(kind))
+		if s.reminderDaily != nil {
+			_ = s.reminderDaily.Release(ctx, u.ID, vnToday)
+		}
 		out.EmailSkipped++
 		return
 	}
@@ -260,6 +302,9 @@ func (s *Service) deliverEmail(
 				"user_id", u.ID.String(),
 				"err", relErr,
 			)
+		}
+		if s.reminderDaily != nil {
+			_ = s.reminderDaily.Release(ctx, u.ID, vnToday)
 		}
 		if errors.Is(err, email.ErrNotConfigured) {
 			out.EmailSkipped++
