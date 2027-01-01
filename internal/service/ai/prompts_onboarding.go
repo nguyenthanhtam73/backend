@@ -129,6 +129,7 @@ skin_observations enums may stay technical. detailed_observations + main_concern
     "face_frontal_full": "yes" | "partial" | "no",
     "face_in_frame": "full" | "cropped",
     "occlusion": "none" | "minor" | "major",
+    "occlusion_cause": "glasses_glare" | "mask" | "hand" | "hair" | "other",
     "lighting": "ok" | "dim" | "backlit" | "overexposed" | "harsh",
     "sharpness": "ok" | "soft" | "blurry",
     "compression": "ok" | "heavy",
@@ -136,12 +137,12 @@ skin_observations enums may stay technical. detailed_observations + main_concern
     "makeup_filter": "none" | "light_or_unsure" | "clear"
   }
 }
-photo_assessment — fill honestly from the image only:
-- face_count: human faces visible (0 if none).
+photo_assessment — fill honestly from the image only (when 2–3 photos are sent: count faces **per single photo**, never sum across photos — same person in 3 photos = 1; judge face_frontal_full / face_in_frame only on the **main front-facing photo**, not side/angled extras):
+- face_count: number of **different people visible inside each single photo** (0 if none). Never add face counts across multiple uploaded photos.
 - face_frontal_full: ONLY head angle/pose — "yes" = roughly facing camera; "partial" = tilted head, side-ish angle, or low/high camera angle but the **whole face is still in frame**; "no" = face mostly turned away / profile so cheek skin cannot be read.
 - face_in_frame: "full" when forehead-to-chin and both cheeks are inside the photo; "cropped" when the edge of the photo cuts off forehead, chin, or a cheek / the shot is too tight to fit the full face.
-- occlusion: "major" for mask, hand, hair or heavy glasses/glare hiding cheek/forehead skin; "minor" for small stray hair/shadow.
-- lighting: backlit / overexposed / dim / harsh when clearly true; do not mark harsh alone as a reject on the server.
+- occlusion: normal eyeglasses alone = "minor". "major" only when a mask/hand/hair hides a large cheek/forehead area, or eyeglass **glare** or thick frames hide the skin of the eyes/cheeks (not mere presence of clear glasses). Optional occlusion_cause when major: glasses_glare | mask | hand | hair | other.
+- lighting: "dim" ONLY when the photo is so dark that skin detail cannot be seen; indoor evening photos where skin is still readable → "ok". backlit / overexposed / harsh when clearly true; server does not reject harsh alone.
 - sharpness: "blurry" for motion blur or strong out-of-focus; "soft" for mild softness.
 - compression: "heavy" for obvious blockiness or very low resolution.
 - filter: "heavy" for obvious beauty/smoothing filters; "light" for mild smoothing.

@@ -251,7 +251,7 @@ func onboardingVisionPhotosUserLine(imageCount int) string {
 	if imageCount <= 1 {
 		return "Photos: **One close, well-lit, front-facing photo of facial skin** (natural light, little or no makeup). This flow is optimized for face-only onboarding."
 	}
-	return "Photos: **1–3 close, well-lit photos of facial skin** (natural light, little or no makeup). Include a **front** view; you may add a **slight side/profile** if helpful—this flow is optimized for face-only onboarding."
+	return "Photos: **1–3 close, well-lit photos of facial skin** (natural light, little or no makeup). Include a **main front-facing** view; you may add a **slight side/profile** as extras—this flow is optimized for face-only onboarding. In photo_assessment: **face_count** = people visible **in each single photo**, never summed across uploads (same person in 3 photos → 1). Judge **face_frontal_full** / **face_in_frame** only on the main frontal photo; side photos must not force framing to no/cropped."
 }
 
 func fallbackOnboardingCoachingNotes(vision *dto.OnboardingSkinAnalyzeResponse, locale string, imageCount int) string {
