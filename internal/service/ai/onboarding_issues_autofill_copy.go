@@ -21,8 +21,8 @@ func onboardingAutofillCopyTable() map[string]onboardingAutofillCopy {
 			avoidEN: []string{"Heavy creams that can clog pores", "Harsh bar soap or scrubbing"},
 		},
 		"oily": {
-			whyVI:   "Da bạn trông bóng dầu rõ trên ảnh.",
-			whyEN:   "Your skin looks clearly shiny in the photo.",
+			whyVI:   "Da bạn hơi bóng dầu trên ảnh.",
+			whyEN:   "Your skin looks a little shiny in the photo.",
 			useVI:   []string{"Sữa rửa mặt dạng gel dịu nhẹ", "Kem dưỡng dạng gel mỏng nhẹ"},
 			useEN:   []string{"Mild gel cleanser", "Lightweight gel moisturizer"},
 			avoidVI: []string{"Kem dưỡng đặc, nhiều dầu", "Rửa mặt quá nhiều lần trong ngày"},
@@ -47,8 +47,8 @@ func onboardingAutofillCopyTable() map[string]onboardingAutofillCopy {
 		"large_pores": {
 			whyVI:   "Lỗ chân lông trông to hoặc rõ trên ảnh.",
 			whyEN:   "Pores look enlarged or visible in the photo.",
-			useVI:   []string{"Sữa rửa mặt có BHA nhẹ buổi tối (làm sạch sâu lỗ chân lông)", "Tinh chất niacinamide (giúp lỗ chân lông trông nhỏ hơn)"},
-			useEN:   []string{"Gentle BHA face wash at night (deep pore cleanse)", "Niacinamide serum (helps pores look smaller)"},
+			useVI:   []string{"Sữa rửa mặt có BHA nhẹ buổi tối (làm sạch sâu lỗ chân lông)", "Tinh chất niacinamide (giúp lỗ chân lông trông gọn hơn)"},
+			useEN:   []string{"Gentle BHA face wash at night (deep pore cleanse)", "Niacinamide serum (helps pores look tidier)"},
 			avoidVI: []string{"Kem nền dày để cả ngày", "Sờ hoặc nặn mụn bằng tay chưa rửa"},
 			avoidEN: []string{"Heavy foundation worn all day", "Touching or squeezing spots with unwashed hands"},
 		},
@@ -93,9 +93,27 @@ func autofillCopyForIssue(id, locale string) (why string, use, avoid []string) {
 		return "", nil, nil
 	}
 	if stringsEqualFoldLocale(locale, "en") {
-		return row.whyEN, append([]string(nil), row.useEN...), append([]string(nil), row.avoidEN...)
+		why, use, avoid = row.whyEN, append([]string(nil), row.useEN...), append([]string(nil), row.avoidEN...)
+	} else {
+		why, use, avoid = row.whyVI, append([]string(nil), row.useVI...), append([]string(nil), row.avoidVI...)
 	}
-	return row.whyVI, append([]string(nil), row.useVI...), append([]string(nil), row.avoidVI...)
+	if id == "oily" {
+		why = oilyAutofillWhy("mild", locale)
+	}
+	return why, use, avoid
+}
+
+func oilyAutofillWhy(level, locale string) string {
+	if onboardingIssueLevelRank(level) >= onboardingIssueLevelRank("moderate") {
+		if stringsEqualFoldLocale(locale, "en") {
+			return "Your skin looks clearly shiny in the photo."
+		}
+		return "Da bạn trông bóng dầu rõ trên ảnh."
+	}
+	if stringsEqualFoldLocale(locale, "en") {
+		return "Your skin looks a little shiny in the photo."
+	}
+	return "Da bạn hơi bóng dầu trên ảnh."
 }
 
 func stringsEqualFoldLocale(locale, want string) bool {

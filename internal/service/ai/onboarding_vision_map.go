@@ -85,14 +85,14 @@ func mapOnboardingVisionRaw(raw onboardingVisionRaw, locale string, answers Onbo
 	var oilyRaised bool
 	if out.PhotoQuality.Sufficient {
 		out.Issues, autofilledIDs, oilyRaised = autofillOnboardingIssues(autofillOnboardingIssuesParams{
-			Issues:         out.Issues,
-			ConcernTypes:   out.ConcernTypes,
-			Concerns:       out.Concerns,
-			PrimaryRegions: out.PrimaryRegions,
-			Obs:            obs,
-			Locale:         locale,
-			UserConcerns:   answers.Concerns,
-			ModelOrder:     modelOrder,
+			Issues:          out.Issues,
+			RawConcernTypes: append([]string(nil), raw.ConcernTypes...),
+			RawMainConcerns: append([]string(nil), raw.MainConcerns...),
+			PrimaryRegions:  out.PrimaryRegions,
+			Obs:             obs,
+			Locale:          locale,
+			UserConcerns:    answers.Concerns,
+			ModelOrder:      modelOrder,
 		})
 		logOnboardingIssuesAutofilled(autofilledIDs, oilyRaised)
 	}

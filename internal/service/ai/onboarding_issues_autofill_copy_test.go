@@ -79,13 +79,13 @@ func viCopyContainsEnglishWord(text, word string) bool {
 
 func TestAutofill_SignalInsertOrderDeterministic(t *testing.T) {
 	t.Parallel()
-	obs := dto.OnboardingSkinObservations{OverallSkinType: "normal"}
+	obs := dto.OnboardingSkinObservations{OverallSkinType: "normal", AcneStatus: "few_whiteheads"}
 	for i := 0; i < 100; i++ {
 		_ = i
 		got, _, _ := autofillOnboardingIssues(autofillOnboardingIssuesParams{
-			ConcernTypes: []string{"comedones", "redness_irritation"},
-			Locale:       "vi",
-			Obs:          obs,
+			RawConcernTypes: []string{"comedones", "redness_irritation"},
+			Locale:          "vi",
+			Obs:             obs,
 		})
 		if len(got) != 1 || got[0].ID != "acne" {
 			t.Fatalf("comedones+redness: %+v", got)
@@ -94,9 +94,9 @@ func TestAutofill_SignalInsertOrderDeterministic(t *testing.T) {
 	for i := 0; i < 100; i++ {
 		_ = i
 		got, _, _ := autofillOnboardingIssues(autofillOnboardingIssuesParams{
-			ConcernTypes: []string{"pih", "uneven_tone"},
-			Locale:       "vi",
-			Obs:          obs,
+			RawConcernTypes: []string{"pih", "uneven_tone"},
+			Locale:          "vi",
+			Obs:             obs,
 		})
 		if len(got) != 1 || got[0].ID != "dark_spots" {
 			t.Fatalf("pih+uneven_tone: %+v", got)

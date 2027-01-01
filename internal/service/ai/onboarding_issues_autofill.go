@@ -18,29 +18,32 @@ var onboardingAutoIssuePriorityOrder = []string{
 }
 
 type autofillOnboardingIssuesParams struct {
-	Issues         []dto.OnboardingSkinIssue
-	ConcernTypes   []string
-	Concerns       []string
-	PrimaryRegions []string
-	Obs            dto.OnboardingSkinObservations
-	Locale         string
-	UserConcerns   []string
-	ModelOrder     map[string]int
+	Issues          []dto.OnboardingSkinIssue
+	RawConcernTypes []string
+	RawMainConcerns []string
+	PrimaryRegions  []string
+	Obs             dto.OnboardingSkinObservations
+	Locale          string
+	UserConcerns    []string
+	ModelOrder      map[string]int
 }
 
 func autofillOnboardingIssues(p autofillOnboardingIssuesParams) ([]dto.OnboardingSkinIssue, []string, bool) {
 	out := append([]dto.OnboardingSkinIssue(nil), p.Issues...)
-	oilyRaised, oilyAdded := applyOnboardingOilyAutofillRule(&out, p.ConcernTypes, p.Obs, p.Locale)
+	oilyRaised, oilyAdded := applyOnboardingOilyAutofillRule(&out, p.RawConcernTypes, p.RawMainConcerns, p.Obs, p.Locale)
 	have := issueIDSet(out)
 	var added []string
 	if oilyAdded {
 		added = append(added, "oily")
 	}
 
-	signals := collectVisionAutofillIssueSignals(p.ConcernTypes, p.Concerns)
+	signals := collectVisionAutofillIssueSignals(p.RawConcernTypes, p.RawMainConcerns, p.Obs)
 
 	for _, id := range onboardingAutoIssuePriorityOrder {
 		if _, ok := signals[id]; !ok {
+			continue
+		}
+		if id == "acne" && obsBlocksAutofillAcneTile(p.Obs) {
 			continue
 		}
 		if _, ok := have[id]; ok {
@@ -49,9 +52,12 @@ func autofillOnboardingIssues(p autofillOnboardingIssuesParams) ([]dto.Onboardin
 		if shouldSkipAutofillIssue(id, have) {
 			continue
 		}
-		tile := buildAutofillOnboardingIssue(id, p.Locale, zonesForAutofillIssue(id, p.PrimaryRegions, p.Obs))
+		tile := buildAutofillOnboardingIssue(id, p.Locale, zonesForAutofillIssue(id, p.PrimaryRegions, p.Obs), "mild")
 		if tile == nil {
 			continue
+		}
+		if id == "oily" {
+			tile.Why = oilyAutofillWhy(tile.Level, p.Locale)
 		}
 		out = append(out, *tile)
 		have[id] = struct{}{}
@@ -65,24 +71,91 @@ func autofillOnboardingIssues(p autofillOnboardingIssuesParams) ([]dto.Onboardin
 	return out, added, oilyRaised
 }
 
-func collectVisionAutofillIssueSignals(concernTypes, concerns []string) map[string]struct{} {
+func concernTypesFromRawVisionJSON(rawConcernTypes, rawMainConcerns []string) []string {
+	out := make([]string, 0, len(rawConcernTypes)+len(rawMainConcerns))
+	seen := map[string]struct{}{}
+	add := func(label string) {
+		id := mapConcernTypeLabel(label)
+		if id == "" {
+			return
+		}
+		if _, dup := seen[id]; dup {
+			return
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+	}
+	for _, r := range rawConcernTypes {
+		add(r)
+	}
+	for _, r := range rawMainConcerns {
+		add(r)
+	}
+	return out
+}
+
+func profileConcernsFromRawMainConcerns(rawMain []string) []string {
+	out := make([]string, 0, len(rawMain))
+	seen := map[string]struct{}{}
+	for _, label := range rawMain {
+		id := mapOnboardingConcernLabel(label)
+		if id == "" {
+			continue
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+	}
+	return out
+}
+
+func collectVisionAutofillIssueSignals(rawConcernTypes, rawMainConcerns []string, obs dto.OnboardingSkinObservations) map[string]struct{} {
 	want := map[string]struct{}{}
 	add := func(signal string) {
 		id := MapConcernTypeToOnboardingIssueID(signal)
 		if id == "" {
 			id = mapVisionConcernLabelToIssueID(signal)
 		}
+		if id == "" {
+			id = userConcernToOnboardingIssueID(signal)
+		}
 		if id != "" {
 			want[id] = struct{}{}
 		}
 	}
-	for _, ct := range concernTypes {
+	for _, ct := range concernTypesFromRawVisionJSON(rawConcernTypes, rawMainConcerns) {
 		add(ct)
 	}
-	for _, c := range concerns {
+	for _, c := range profileConcernsFromRawMainConcerns(rawMainConcerns) {
 		add(c)
 	}
+	if obsBlocksAutofillAcneTile(obs) {
+		delete(want, "acne")
+	}
 	return want
+}
+
+func obsBlocksAutofillAcneTile(obs dto.OnboardingSkinObservations) bool {
+	switch normLower(strings.TrimSpace(obs.AcneStatus)) {
+	case "clear", "none", "no_acne":
+		return true
+	default:
+		return false
+	}
+}
+
+func visionRawSignalsIncludeOiliness(rawConcernTypes, rawMainConcerns []string) bool {
+	if concernTypesIncludeOiliness(concernTypesFromRawVisionJSON(rawConcernTypes, rawMainConcerns)) {
+		return true
+	}
+	for _, id := range profileConcernsFromRawMainConcerns(rawMainConcerns) {
+		if id == "oily" {
+			return true
+		}
+	}
+	return false
 }
 
 func mapVisionConcernLabelToIssueID(label string) string {
@@ -126,10 +199,7 @@ func onboardingVisionHighOiliness(obs dto.OnboardingSkinObservations) bool {
 	return obsHighOilinessLevels.has(obs.OilinessLevel) || normLower(obs.TZone) == "very_oily"
 }
 
-func onboardingVisionMediumOiliness(concernTypes []string, obs dto.OnboardingSkinObservations) bool {
-	if !concernTypesIncludeOiliness(concernTypes) {
-		return false
-	}
+func onboardingVisionMediumOiliness(obs dto.OnboardingSkinObservations) bool {
 	return normLower(obs.OilinessLevel) == "medium" || normLower(obs.TZone) == "slightly_oily"
 }
 
@@ -142,9 +212,12 @@ func concernTypesIncludeOiliness(concernTypes []string) bool {
 	return false
 }
 
-func applyOnboardingOilyAutofillRule(issues *[]dto.OnboardingSkinIssue, concernTypes []string, obs dto.OnboardingSkinObservations, locale string) (raised bool, added bool) {
+func applyOnboardingOilyAutofillRule(issues *[]dto.OnboardingSkinIssue, rawConcernTypes, rawMainConcerns []string, obs dto.OnboardingSkinObservations, locale string) (raised bool, added bool) {
+	if !visionRawSignalsIncludeOiliness(rawConcernTypes, rawMainConcerns) {
+		return false, false
+	}
 	high := onboardingVisionHighOiliness(obs)
-	medium := onboardingVisionMediumOiliness(concernTypes, obs)
+	medium := onboardingVisionMediumOiliness(obs)
 	if !high && !medium {
 		return false, false
 	}
@@ -164,9 +237,10 @@ func applyOnboardingOilyAutofillRule(issues *[]dto.OnboardingSkinIssue, concernT
 		return raised, false
 	}
 	if high || medium {
-		tile := buildAutofillOnboardingIssue("oily", locale, zonesForAutofillIssue("oily", nil, obs))
+		tile := buildAutofillOnboardingIssue("oily", locale, zonesForAutofillIssue("oily", nil, obs), minLevel)
 		if tile != nil {
 			tile.Level = minLevel
+			tile.Why = oilyAutofillWhy(minLevel, locale)
 			*issues = append(*issues, *tile)
 			return raised, true
 		}
@@ -182,8 +256,11 @@ func zonesForAutofillIssue(id string, primaryRegions []string, obs dto.Onboardin
 	return nil
 }
 
-func buildAutofillOnboardingIssue(id, locale string, zones []string) *dto.OnboardingSkinIssue {
+func buildAutofillOnboardingIssue(id, locale string, zones []string, level string) *dto.OnboardingSkinIssue {
 	why, use, avoid := autofillCopyForIssue(id, locale)
+	if id == "oily" {
+		why = oilyAutofillWhy(level, locale)
+	}
 	why = scrubOnboardingUserText(why, locale)
 	if why == "" {
 		return nil
@@ -197,9 +274,12 @@ func buildAutofillOnboardingIssue(id, locale string, zones []string) *dto.Onboar
 		avoid = avoid[:maxOnboardingIssueListItems]
 	}
 	zones = normalizeOnboardingIssueZones(zones)
+	if level == "" {
+		level = "mild"
+	}
 	return &dto.OnboardingSkinIssue{
 		ID:         id,
-		Level:      "mild",
+		Level:      level,
 		Zones:      zones,
 		Why:        why,
 		Use:        use,
@@ -248,8 +328,13 @@ func capOnboardingIssuesPreservingAI(issues []dto.OnboardingSkinIssue) []dto.Onb
 func dedupeOnboardingIssueListItemsAcrossTiles(issues []dto.OnboardingSkinIssue) {
 	var seenUse, seenAvoid []string
 	for i := range issues {
-		issues[i].Use, seenUse = dedupeOnboardingIssueItemsKeepingFirst(issues[i].Use, seenUse)
-		issues[i].Avoid, seenAvoid = dedupeOnboardingIssueItemsKeepingFirst(issues[i].Avoid, seenAvoid)
+		if issues[i].AutoFilled {
+			issues[i].Use, seenUse = dedupeOnboardingIssueItemsAgainstSeen(issues[i].Use, seenUse)
+			issues[i].Avoid, seenAvoid = dedupeOnboardingIssueItemsAgainstSeen(issues[i].Avoid, seenAvoid)
+		} else {
+			seenUse = appendUniqueOnboardingIssueItems(seenUse, issues[i].Use)
+			seenAvoid = appendUniqueOnboardingIssueItems(seenAvoid, issues[i].Avoid)
+		}
 		if issues[i].Use == nil {
 			issues[i].Use = []string{}
 		}
@@ -257,6 +342,49 @@ func dedupeOnboardingIssueListItemsAcrossTiles(issues []dto.OnboardingSkinIssue)
 			issues[i].Avoid = []string{}
 		}
 	}
+}
+
+func appendUniqueOnboardingIssueItems(seen, items []string) []string {
+	for _, item := range items {
+		item = strings.TrimSpace(item)
+		if item == "" {
+			continue
+		}
+		dup := false
+		for _, prev := range seen {
+			if onboardingIssueListItemsSemanticallyDuplicate(item, prev) {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			seen = append(seen, item)
+		}
+	}
+	return seen
+}
+
+func dedupeOnboardingIssueItemsAgainstSeen(items, seen []string) ([]string, []string) {
+	out := make([]string, 0, len(items))
+	for _, item := range items {
+		item = strings.TrimSpace(item)
+		if item == "" {
+			continue
+		}
+		dup := false
+		for _, prev := range seen {
+			if onboardingIssueListItemsSemanticallyDuplicate(item, prev) {
+				dup = true
+				break
+			}
+		}
+		if dup {
+			continue
+		}
+		seen = append(seen, item)
+		out = append(out, item)
+	}
+	return out, seen
 }
 
 func normalizeOnboardingIssueListItem(s string) string {
@@ -292,27 +420,4 @@ func onboardingIssueListItemsSemanticallyDuplicate(a, b string) bool {
 		}
 	}
 	return false
-}
-
-func dedupeOnboardingIssueItemsKeepingFirst(items, seen []string) ([]string, []string) {
-	out := make([]string, 0, len(items))
-	for _, item := range items {
-		item = strings.TrimSpace(item)
-		if item == "" {
-			continue
-		}
-		dup := false
-		for _, prev := range seen {
-			if onboardingIssueListItemsSemanticallyDuplicate(item, prev) {
-				dup = true
-				break
-			}
-		}
-		if dup {
-			continue
-		}
-		seen = append(seen, item)
-		out = append(out, item)
-	}
-	return out, seen
 }

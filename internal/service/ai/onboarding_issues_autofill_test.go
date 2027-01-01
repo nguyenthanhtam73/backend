@@ -199,12 +199,147 @@ func TestAutofill_EnglishLocaleCopy(t *testing.T) {
 	}
 }
 
+func TestAutofill_Batch35_NoDarkSpotsFromInferredPIH(t *testing.T) {
+	t.Parallel()
+	obs := dto.OnboardingSkinObservations{
+		OverallSkinType: "normal",
+		Pigmentation:    "slight_uneven",
+		AcneStatus:      "clear",
+	}
+	raw := visionRawWithSignals(
+		`{"face_count":1,"face_frontal_full":"yes","face_in_frame":"full","occlusion":"none","lighting":"ok","sharpness":"ok","compression":"ok","filter":"none","makeup_filter":"none"}`,
+		nil,
+		nil,
+		obs,
+		"Milia nhỏ trên má.",
+	)
+	out := mapOnboardingVisionRaw(raw, "vi", OnboardingCoachUserAnswers{})
+	for _, iss := range out.Issues {
+		if iss.ID == "dark_spots" || iss.ID == "uneven_tone" {
+			t.Fatalf("inferred pih must not autofill pigment tiles: issues=%v concern_types=%v", out.Issues, out.ConcernTypes)
+		}
+	}
+}
+
+func TestAutofill_Batch31_DarkCirclesOnlyNoPigmentTiles(t *testing.T) {
+	t.Parallel()
+	obs := dto.OnboardingSkinObservations{
+		OverallSkinType: "normal",
+		Pigmentation:    "slight_uneven",
+		AcneStatus:      "clear",
+	}
+	raw := visionRawWithSignals(
+		`{"face_count":1,"face_frontal_full":"yes","face_in_frame":"full","occlusion":"none","lighting":"ok","sharpness":"ok","compression":"ok","filter":"none","makeup_filter":"none"}`,
+		nil,
+		nil,
+		obs,
+		"Có quầng thâm nhẹ dưới mắt.",
+	)
+	raw.MainConcerns = []string{"vùng dưới mắt tối màu"}
+	out := mapOnboardingVisionRaw(raw, "vi", OnboardingCoachUserAnswers{})
+	for _, iss := range out.Issues {
+		if iss.ID == "dark_spots" || iss.ID == "uneven_tone" {
+			t.Fatalf("dark circles alone must not autofill: issues=%v", out.Issues)
+		}
+	}
+}
+
+func TestAutofill_Batch27_ClearAcneStatusNoAcneTile(t *testing.T) {
+	t.Parallel()
+	obs := dto.OnboardingSkinObservations{
+		OverallSkinType: "dry",
+		AcneStatus:      "clear",
+		Redness:         "mild",
+		Texture:         "slightly_rough",
+	}
+	raw := visionRawWithSignals(
+		`{"face_count":1,"face_frontal_full":"yes","face_in_frame":"full","occlusion":"none","lighting":"ok","sharpness":"ok","compression":"ok","filter":"none","makeup_filter":"none"}`,
+		[]string{"redness_irritation", "texture", "dryness", "inflammatory_acne"},
+		nil,
+		obs,
+		"Da khô, hơi đỏ, bề mặt hơi sần, không thấy mụn viêm.",
+	)
+	out := mapOnboardingVisionRaw(raw, "vi", OnboardingCoachUserAnswers{})
+	for _, iss := range out.Issues {
+		if iss.ID == "acne" {
+			t.Fatalf("acne_status clear blocks acne autofill even when raw lists inflammatory_acne: %v", out.Issues)
+		}
+	}
+}
+
+func TestAutofill_HighOilinessWithoutRawSignalNoOilyTile(t *testing.T) {
+	t.Parallel()
+	obs := dto.OnboardingSkinObservations{OverallSkinType: "oily", OilinessLevel: "high", TZone: "very_oily"}
+	raw := visionRawWithSignals(
+		`{"face_count":1,"face_frontal_full":"yes","face_in_frame":"full","occlusion":"none","lighting":"ok","sharpness":"ok","compression":"ok","filter":"none","makeup_filter":"none"}`,
+		nil,
+		nil,
+		obs,
+		"Da bóng nhưng model không ghi dầu.",
+	)
+	out := mapOnboardingVisionRaw(raw, "vi", OnboardingCoachUserAnswers{})
+	for _, iss := range out.Issues {
+		if iss.ID == "oily" {
+			t.Fatalf("obs-only oiliness must not add oily tile: %v", out.Issues)
+		}
+	}
+}
+
+func TestAutofill_OilyModerateWhyCopy(t *testing.T) {
+	t.Parallel()
+	obs := dto.OnboardingSkinObservations{OverallSkinType: "oily", OilinessLevel: "high"}
+	raw := visionRawWithSignals(
+		`{"face_count":1,"face_frontal_full":"yes","face_in_frame":"full","occlusion":"none","lighting":"ok","sharpness":"ok","compression":"ok","filter":"none","makeup_filter":"none"}`,
+		[]string{"oiliness"},
+		nil,
+		obs,
+		"Da bóng.",
+	)
+	out := mapOnboardingVisionRaw(raw, "vi", OnboardingCoachUserAnswers{})
+	var oily *dto.OnboardingSkinIssue
+	for i := range out.Issues {
+		if out.Issues[i].ID == "oily" {
+			oily = &out.Issues[i]
+		}
+	}
+	if oily == nil || oily.Level != "moderate" {
+		t.Fatalf("issues=%v", out.Issues)
+	}
+	if oily.Why != "Da bạn trông bóng dầu rõ trên ảnh." {
+		t.Fatalf("why=%q", oily.Why)
+	}
+}
+
+func TestAutofill_SummaryDeterministicWhenOnlyAutoTiles(t *testing.T) {
+	t.Parallel()
+	summary := "Da trông khỏe, không có vấn đề rõ."
+	raw := visionRawWithSignals(
+		`{"face_count":1,"face_frontal_full":"yes","face_in_frame":"full","occlusion":"none","lighting":"ok","sharpness":"ok","compression":"ok","filter":"none","makeup_filter":"none"}`,
+		[]string{"dryness"},
+		nil,
+		dto.OnboardingSkinObservations{OverallSkinType: "dry"},
+		summary,
+	)
+	out := mapOnboardingVisionRaw(raw, "vi", OnboardingCoachUserAnswers{})
+	applyOnboardingPostVisionScrubAndAlign(&out, "vi")
+	if out.Summary == summary {
+		t.Fatalf("summary should reflect autofilled dryness tile, got %q issues=%v", out.Summary, out.Issues)
+	}
+	if len(out.Issues) != 1 || !out.Issues[0].AutoFilled {
+		t.Fatalf("issues=%v", out.Issues)
+	}
+	want := deterministicOnboardingSummaryFromIssues(out.Issues, "vi")
+	if out.Summary != want {
+		t.Fatalf("summary=%q want %q", out.Summary, want)
+	}
+}
+
 func TestAutofill_DirectParams(t *testing.T) {
 	p := autofillOnboardingIssuesParams{
-		Issues:       nil,
-		ConcernTypes: []string{"pih", "uneven_tone"},
-		Locale:       "vi",
-		Obs:          dto.OnboardingSkinObservations{OverallSkinType: "normal"},
+		Issues:          nil,
+		RawConcernTypes: []string{"pih", "uneven_tone"},
+		Locale:          "vi",
+		Obs:             dto.OnboardingSkinObservations{OverallSkinType: "normal"},
 	}
 	got, ids, _ := autofillOnboardingIssues(p)
 	if len(got) != 1 || ids[0] != "dark_spots" {

@@ -801,7 +801,10 @@ func onboardingIssuesForSummaryAlignment(issues []dto.OnboardingSkinIssue) []dto
 			out = append(out, iss)
 		}
 	}
-	return out
+	if len(out) > 0 {
+		return out
+	}
+	return issues
 }
 
 func onboardingAISummaryContainsNegation(summary, locale string) bool {
