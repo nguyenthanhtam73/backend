@@ -79,8 +79,23 @@ func mapOnboardingVisionRaw(raw onboardingVisionRaw, locale string, answers Onbo
 	// Reconcile labels with the prose BEFORE product guidance is derived — guidance keys
 	// off phase/concerns, so a wrong group here becomes wrong routine advice.
 	alignOnboardingMorphology(&out, locale)
+	modelOrder := modelOrderFromRawIssues(raw.Issues)
 	out.Issues = finalizeOnboardingIssues(raw.Issues, out.PhotoQuality.Sufficient, locale, answers.Concerns)
-	auditOnboardingIssuesMissingSignals(out.ConcernTypes, out.Concerns, out.Issues, out.PhotoQuality.Sufficient)
+	var autofilledIDs []string
+	var oilyRaised bool
+	if out.PhotoQuality.Sufficient {
+		out.Issues, autofilledIDs, oilyRaised = autofillOnboardingIssues(autofillOnboardingIssuesParams{
+			Issues:         out.Issues,
+			ConcernTypes:   out.ConcernTypes,
+			Concerns:       out.Concerns,
+			PrimaryRegions: out.PrimaryRegions,
+			Obs:            obs,
+			Locale:         locale,
+			UserConcerns:   answers.Concerns,
+			ModelOrder:     modelOrder,
+		})
+		logOnboardingIssuesAutofilled(autofilledIDs, oilyRaised)
+	}
 	if out.PhotoQuality.Sufficient {
 		guidance, suggestions := BuildOnboardingProductGuidance(
 			out.Phase,

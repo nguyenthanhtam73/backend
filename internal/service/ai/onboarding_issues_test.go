@@ -10,6 +10,19 @@ import (
 	"github.com/dadiary/backend/internal/dto"
 )
 
+func TestAlignSummary_AutoFilledTilesExempt(t *testing.T) {
+	t.Parallel()
+	summary := "Vài nốt mụn nhỏ ở cằm."
+	issues := []dto.OnboardingSkinIssue{
+		{ID: "acne", Level: "mild", Why: "x"},
+		{ID: "dark_spots", Level: "mild", Why: "y", AutoFilled: true},
+	}
+	got := alignOnboardingSummaryWithIssues(summary, issues, "vi", true, nil)
+	if got != summary {
+		t.Fatalf("got %q", got)
+	}
+}
+
 func TestMapConcernTypeToOnboardingIssueID(t *testing.T) {
 	t.Parallel()
 	cases := map[string]string{
@@ -1060,7 +1073,7 @@ func TestAlignSummary_PhraseOverlapThomSauMunKept(t *testing.T) {
 	}
 }
 
-func TestAuditOnboardingIssuesMissingSignals_SkipsInsufficientPhoto(t *testing.T) {
+func TestLogOnboardingIssuesAutofilled_EmitsInfo(t *testing.T) {
 	t.Parallel()
 	var buf bytes.Buffer
 	h := slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelInfo})
@@ -1068,13 +1081,13 @@ func TestAuditOnboardingIssuesMissingSignals_SkipsInsufficientPhoto(t *testing.T
 	slog.SetDefault(slog.New(h))
 	t.Cleanup(func() { slog.SetDefault(old) })
 
-	auditOnboardingIssuesMissingSignals([]string{"pih"}, nil, nil, false)
-	if strings.Contains(buf.String(), "onboarding_issues_missing") {
-		t.Fatalf("unexpected warn: %s", buf.String())
+	logOnboardingIssuesAutofilled(nil, false)
+	if buf.Len() != 0 {
+		t.Fatalf("unexpected log: %s", buf.String())
 	}
-	auditOnboardingIssuesMissingSignals([]string{"pih"}, nil, nil, true)
-	if !strings.Contains(buf.String(), "onboarding_issues_missing") {
-		t.Fatalf("expected warn, got %s", buf.String())
+	logOnboardingIssuesAutofilled([]string{"dark_spots"}, false)
+	if !strings.Contains(buf.String(), "onboarding_issues_autofilled") {
+		t.Fatalf("expected info, got %s", buf.String())
 	}
 }
 
@@ -1111,7 +1124,7 @@ func TestVisionIssueIDsMissingFromList(t *testing.T) {
 	}
 }
 
-func TestMapOnboardingVisionRaw_MissingIssueSignalDoesNotSynthesize(t *testing.T) {
+func TestMapOnboardingVisionRaw_AutofillsMissingPihSignal(t *testing.T) {
 	t.Parallel()
 	raw := onboardingVisionRaw{
 		PhotoQuality:     "good",
@@ -1124,8 +1137,11 @@ func TestMapOnboardingVisionRaw_MissingIssueSignalDoesNotSynthesize(t *testing.T
 		}},
 	}
 	out := mapOnboardingVisionRaw(raw, "vi", OnboardingCoachUserAnswers{})
-	if len(out.Issues) != 1 || out.Issues[0].ID != "acne" {
-		t.Fatalf("must not add dark_spots: %+v", out.Issues)
+	if len(out.Issues) != 2 || out.Issues[0].ID != "acne" {
+		t.Fatalf("AI acne first: %+v", out.Issues)
+	}
+	if out.Issues[1].ID != "dark_spots" || !out.Issues[1].AutoFilled {
+		t.Fatalf("autofill dark_spots: %+v", out.Issues[1])
 	}
 }
 

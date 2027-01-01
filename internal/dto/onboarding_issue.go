@@ -8,4 +8,6 @@ type OnboardingSkinIssue struct {
 	Why   string   `json:"why"`
 	Use   []string `json:"use"`   // product types only, max 2; always []
 	Avoid []string `json:"avoid"` // max 2; always []
+	// AutoFilled is true when the server added this tile from vision signals (omitted from JSON).
+	AutoFilled bool `json:"-"`
 }
