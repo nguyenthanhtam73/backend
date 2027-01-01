@@ -11,8 +11,8 @@ import (
 	"github.com/dadiary/backend/internal/dto"
 	"github.com/dadiary/backend/internal/reminder"
 	"github.com/dadiary/backend/internal/service/email"
-	"github.com/dadiary/backend/internal/streaktime"
 	pushsvc "github.com/dadiary/backend/internal/service/push"
+	"github.com/dadiary/backend/internal/streaktime"
 	pushuc "github.com/dadiary/backend/internal/usecase/push"
 	"github.com/google/uuid"
 )

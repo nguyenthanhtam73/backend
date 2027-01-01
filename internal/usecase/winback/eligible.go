@@ -12,13 +12,13 @@ import (
 type ExcludeReason string
 
 const (
-	ExcludeNone           ExcludeReason = ""
-	ExcludeUnsubscribed   ExcludeReason = "email_unsubscribed"
-	ExcludeNoEmail        ExcludeReason = "no_email"
-	ExcludeInvalidEmail   ExcludeReason = "invalid_email"
-	ExcludeTestAccount    ExcludeReason = "test_account"
-	ExcludeStaff          ExcludeReason = "staff"
-	ExcludeInactive       ExcludeReason = "inactive"
+	ExcludeNone         ExcludeReason = ""
+	ExcludeUnsubscribed ExcludeReason = "email_unsubscribed"
+	ExcludeNoEmail      ExcludeReason = "no_email"
+	ExcludeInvalidEmail ExcludeReason = "invalid_email"
+	ExcludeTestAccount  ExcludeReason = "test_account"
+	ExcludeStaff        ExcludeReason = "staff"
+	ExcludeInactive     ExcludeReason = "inactive"
 )
 
 // StaffFilter matches the new-user funnel staff rule (CanSkinReviewEmail).

@@ -32,7 +32,7 @@ func setupQuickLinks(t *testing.T) (*QuickLinks, *gorm.DB, *domain.User) {
 		t.Fatal(err)
 	}
 	tok, err := token.NewService(config.JWTConfig{
-		Secret: "quick-link-test-secret-32b-minimum",
+		Secret:    "quick-link-test-secret-32b-minimum",
 		AccessTTL: time.Hour, RefreshTTL: time.Hour,
 	})
 	if err != nil {

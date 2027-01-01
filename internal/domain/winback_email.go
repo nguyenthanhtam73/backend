@@ -8,9 +8,9 @@ import (
 
 // WinbackEmailStep records one win-back email (day 1, 3, or 7 after signup).
 type WinbackEmailStep struct {
-	UserID  uuid.UUID `gorm:"type:uuid;primaryKey"`
-	Step    int       `gorm:"primaryKey"`
-	SentAt  time.Time `gorm:"not null"`
+	UserID uuid.UUID `gorm:"type:uuid;primaryKey"`
+	Step   int       `gorm:"primaryKey"`
+	SentAt time.Time `gorm:"not null"`
 }
 
 func (WinbackEmailStep) TableName() string { return "winback_email_steps" }
