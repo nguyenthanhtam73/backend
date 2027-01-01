@@ -326,6 +326,11 @@ func TestAlignSummary_NegationHardRuleMustReplace(t *testing.T) {
 		{"vi", []string{"redness", "acne"}, "Má hơi đỏ nhưng không có mụn."},
 		{"vi", []string{"uneven_tone"}, "Da không đều màu ở hai má."},
 		{"en", []string{"acne", "dryness"}, "No breakouts, slightly dry cheeks."},
+		{"vi", []string{"acne"}, "Da đâu có mụn."},
+		{"vi", []string{"acne"}, "Da ko có mụn."},
+		{"vi", []string{"acne"}, "Mụn đã hết."},
+		{"vi", []string{"acne"}, "Da sạch mụn."},
+		{"en", []string{"acne"}, "Skin looks acne-free."},
 	}
 	for _, tc := range replace {
 		issues := make([]dto.OnboardingSkinIssue, len(tc.ids))
@@ -336,6 +341,16 @@ func TestAlignSummary_NegationHardRuleMustReplace(t *testing.T) {
 		if got == tc.s {
 			t.Fatalf("must replace %q", tc.s)
 		}
+	}
+}
+
+func TestAlignSummary_NegationHardRule_KeepWithoutNegation(t *testing.T) {
+	t.Parallel()
+	issues := []dto.OnboardingSkinIssue{{ID: "acne", Level: "mild", Why: "x"}}
+	summary := "Có vài nốt mụn ở cằm."
+	got := alignOnboardingSummaryWithIssues(summary, issues, "vi", true)
+	if got != summary {
+		t.Fatalf("keep %q got %q", summary, got)
 	}
 }
 
@@ -563,6 +578,17 @@ func TestNormalizeOnboardingIssueLevel_UnknownDropped(t *testing.T) {
 	}
 }
 
+func TestNormalizeOnboardingIssueLevel_EmptyDefaultsMild(t *testing.T) {
+	t.Parallel()
+	for _, lvl := range []string{"", "   "} {
+		raw := []onboardingIssueRaw{{ID: "acne", Level: lvl, Why: "Vài nốt đỏ."}}
+		got := normalizeOnboardingIssuesFromModel(raw, "vi")
+		if len(got) != 1 || got[0].Level != "mild" {
+			t.Fatalf("level %q: %+v", lvl, got)
+		}
+	}
+}
+
 func TestNormalizeOnboardingSummary_AllowsEmpty(t *testing.T) {
 	t.Parallel()
 	if got := normalizeOnboardingSummary("", "", SeverityMild, "vi"); got != "" {
@@ -582,6 +608,19 @@ func TestSplitOnboardingSentenceSpans_HonorificDrJart(t *testing.T) {
 	}
 	first := s[spans[0][0]:spans[0][1]]
 	if !strings.Contains(first, "Dr. Jart") {
+		t.Fatalf("first span %q", first)
+	}
+}
+
+func TestSplitOnboardingSentenceSpans_HonorificMrsPGSThS(t *testing.T) {
+	t.Parallel()
+	s := "Mrs. Smith dùng PGS. Nguyễn và ThS. Lan. Má hơi đỏ."
+	spans := splitOnboardingSentenceSpans(s)
+	if len(spans) != 2 {
+		t.Fatalf("got %d spans: %v", len(spans), spans)
+	}
+	first := s[spans[0][0]:spans[0][1]]
+	if !strings.Contains(first, "Mrs.") || !strings.Contains(first, "PGS.") || !strings.Contains(first, "ThS.") {
 		t.Fatalf("first span %q", first)
 	}
 }
