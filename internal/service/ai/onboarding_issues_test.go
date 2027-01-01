@@ -480,6 +480,7 @@ func TestAlignSummaryAfterScrub_PronounThenAgreement(t *testing.T) {
 		Issues:  issues,
 		Summary: "Má mày có vài nốt đỏ nhỏ.",
 	}
+	out.PhotoQuality.Sufficient = true
 	applyOnboardingPostVisionScrubAndAlign(out, "vi")
 	if strings.Contains(strings.ToLower(out.Summary), "mày") {
 		t.Fatalf("scrubbed %q", out.Summary)
@@ -688,6 +689,242 @@ func TestOnboardingAnalyzeFlow_EmptySummaryInsufficientPhoto(t *testing.T) {
 	want := insufficientPhotoOnboardingSummary("vi")
 	if out.Summary != want {
 		t.Fatalf("got %q want %q", out.Summary, want)
+	}
+}
+
+func TestApplyPostVisionScrub_InsufficientPhotoScrubsPraiseSummary(t *testing.T) {
+	t.Parallel()
+	aiSummary := "Da bạn hiện tại rất mịn màng và không có dấu hiệu mụn hay kích ứng."
+	tips := onboardingPhotoQualityTips("vi", true)
+	out := &dto.OnboardingSkinAnalyzeResponse{
+		Summary:              aiSummary,
+		Issues:               []dto.OnboardingSkinIssue{},
+		CoachingNotes:        "da bạn hiện tại đang ở trạng thái rất tốt và đã sẵn sàng",
+		VisualObservations:   []string{"Da bạn trông mịn màng, khỏe"},
+		DetailedObservations: "Không có vấn đề rõ trên ảnh.",
+	}
+	out.PhotoQuality.Sufficient = false
+	out.PhotoQuality.LimitedReason = PhotoLimitedReasonMakeupFilter
+	out.PhotoQuality.Tips = tips
+	applyOnboardingPostVisionScrubAndAlign(out, "vi")
+	if out.Summary == aiSummary {
+		t.Fatalf("summary must be replaced, still %q", out.Summary)
+	}
+	if out.Summary != insufficientPhotoOnboardingSummary("vi") {
+		t.Fatalf("summary %q", out.Summary)
+	}
+	if len(out.Issues) != 0 {
+		t.Fatalf("issues %#v", out.Issues)
+	}
+	for _, banned := range []string{"mịn màng", "rất tốt", "sẵn sàng", "khỏe", "ổn định", "không có vấn đề"} {
+		if strings.Contains(strings.ToLower(out.CoachingNotes), banned) {
+			t.Fatalf("coaching still praises %q in %q", banned, out.CoachingNotes)
+		}
+	}
+	if !strings.Contains(out.CoachingNotes, "bạn") {
+		t.Fatalf("coaching %q", out.CoachingNotes)
+	}
+	if !strings.Contains(out.CoachingNotes, tips[0]) {
+		t.Fatalf("coaching should include tip %q in %q", tips[0], out.CoachingNotes)
+	}
+	if len(out.VisualObservations) != 0 || out.DetailedObservations != "" {
+		t.Fatalf("visual=%v detailed=%q", out.VisualObservations, out.DetailedObservations)
+	}
+}
+
+func TestApplyPostVisionScrub_InsufficientPhotoClearsIssues(t *testing.T) {
+	t.Parallel()
+	out := &dto.OnboardingSkinAnalyzeResponse{
+		Summary: "Da bạn rất khỏe.",
+		Issues: []dto.OnboardingSkinIssue{
+			{ID: "acne", Level: "mild", Why: "Nốt trên cằm."},
+		},
+	}
+	out.PhotoQuality.Sufficient = false
+	out.PhotoQuality.Tips = onboardingPhotoQualityTips("vi", true)
+	applyOnboardingPostVisionScrubAndAlign(out, "vi")
+	if len(out.Issues) != 0 {
+		t.Fatalf("issues %#v", out.Issues)
+	}
+	if out.Summary != insufficientPhotoOnboardingSummary("vi") {
+		t.Fatalf("summary %q", out.Summary)
+	}
+}
+
+func TestApplyPostVisionScrub_InsufficientPhotoEnglish(t *testing.T) {
+	t.Parallel()
+	out := &dto.OnboardingSkinAnalyzeResponse{
+		Summary:       "Your skin looks very smooth with no issues.",
+		CoachingNotes: "Your skin is in great shape and ready to go.",
+	}
+	out.PhotoQuality.Sufficient = false
+	out.PhotoQuality.Tips = onboardingPhotoQualityTips("en", true)
+	applyOnboardingPostVisionScrubAndAlign(out, "en")
+	if out.Summary != insufficientPhotoOnboardingSummary("en") {
+		t.Fatalf("summary %q", out.Summary)
+	}
+	if !strings.Contains(strings.ToLower(out.CoachingNotes), "clearer photo") {
+		t.Fatalf("coaching %q", out.CoachingNotes)
+	}
+}
+
+func TestApplyPostVisionScrub_InsufficientClearsAllSkinReadFields(t *testing.T) {
+	t.Parallel()
+	obs := dto.OnboardingSkinObservations{
+		OverallSkinType: "oily",
+		AcneStatus:      "inflammatory_acne",
+	}
+	out := &dto.OnboardingSkinAnalyzeResponse{
+		SkinTypeGuess:        "oily",
+		UndertoneGuess:       "warm",
+		Concerns:             []string{"acne", "oily"},
+		SuggestedGoal:        "clear_acne",
+		BarrierSignal:        "likely_ok",
+		Confidence:           0.85,
+		VisualObservations:   []string{"Da bóng dầu"},
+		CoachingNotes:        "Da bạn rất tốt và sẵn sàng",
+		NonDiagnostic:        "Đây chỉ là gợi ý từ ảnh.",
+		DetailedObservations: "Trán bóng.",
+		MainConcerns:         []string{"mụn viêm"},
+		SkinTone:             "medium",
+		SeverityLevel:        "moderate",
+		PrimaryRegions:       []string{"forehead", "cheeks"},
+		ConcernTypes:         []string{"inflammatory_acne"},
+		Phase:                "calm_first",
+		Summary:              "Da bạn hiện tại rất mịn màng.",
+		MorphologyGroup:      "inflammatory_acne",
+		GroupConfidence:      "high",
+		NeedsMoreInfo:        true,
+		ClarifyQuestions:     []string{"Retake?"},
+		ModelUsed:            "vision=test",
+		SkinObservations:     &obs,
+		Issues: []dto.OnboardingSkinIssue{
+			{ID: "acne", Level: "marked", Why: "Nhiều nốt."},
+		},
+		ProductGuidance: []dto.ProductGuidanceItem{
+			{Step: "cleanse", NameOrCategory: "gel"},
+		},
+		ProductSuggestions: []dto.ProductSuggestion{
+			{Step: "cleanse", ProductName: "X"},
+		},
+	}
+	out.PhotoQuality.Sufficient = false
+	out.PhotoQuality.LimitedReason = PhotoLimitedReasonMakeupFilter
+	out.PhotoQuality.Tips = onboardingPhotoQualityTips("vi", true)
+	preservedTips := append([]string(nil), out.PhotoQuality.Tips...)
+	preservedNonDiag := out.NonDiagnostic
+	preservedModel := out.ModelUsed
+
+	applyOnboardingPostVisionScrubAndAlign(out, "vi")
+	assertInsufficientOnboardingReadFieldsScrubbed(t, out)
+	if out.Summary != insufficientPhotoOnboardingSummary("vi") {
+		t.Fatalf("summary %q", out.Summary)
+	}
+	if out.NonDiagnostic != preservedNonDiag {
+		t.Fatalf("non_diagnostic changed")
+	}
+	if out.ModelUsed != preservedModel {
+		t.Fatalf("model_used changed")
+	}
+	if len(out.PhotoQuality.Tips) != len(preservedTips) || out.PhotoQuality.Tips[0] != preservedTips[0] {
+		t.Fatalf("photo_quality tips changed %#v", out.PhotoQuality.Tips)
+	}
+	if !out.PhotoQuality.Sufficient {
+		// still false
+	} else {
+		t.Fatal("sufficient must stay false")
+	}
+}
+
+func TestOnboardingVisionMap_PoorPhotoScrubsAfterPostVision(t *testing.T) {
+	t.Parallel()
+	raw := onboardingVisionRaw{
+		PhotoQuality:         "poor",
+		Summary:              "Da bạn mịn màng, không có vấn đề.",
+		SeverityLevel:        "dense",
+		Phase:                "can_add_active",
+		ConcernTypes:         []string{"inflammatory_acne", "pih"},
+		PrimaryRegions:       []string{"cheeks", "chin"},
+		MainConcerns:         []string{"mụn viêm", "thâm"},
+		DetailedObservations: "Da khỏe.",
+		Issues: []onboardingIssueRaw{
+			{ID: "acne", Level: "marked", Why: "Nhiều nốt đỏ."},
+		},
+		SkinObservations: dto.OnboardingSkinObservations{
+			OverallSkinType: "oily",
+			AcneStatus:      "inflammatory_acne",
+		},
+	}
+	out := mapOnboardingVisionRaw(raw, "vi", OnboardingCoachUserAnswers{})
+	applyOnboardingPostVisionScrubAndAlign(&out, "vi")
+	assertInsufficientOnboardingReadFieldsScrubbed(t, &out)
+	if len(out.ProductGuidance) != 0 || len(out.ProductSuggestions) != 0 {
+		t.Fatalf("product fields %#v %#v", out.ProductGuidance, out.ProductSuggestions)
+	}
+}
+
+func assertInsufficientOnboardingReadFieldsScrubbed(t *testing.T, out *dto.OnboardingSkinAnalyzeResponse) {
+	t.Helper()
+	if out.SkinObservations != nil {
+		t.Fatalf("skin_observations %#v", out.SkinObservations)
+	}
+	if out.NeedsMoreInfo {
+		t.Fatal("needs_more_info must be false")
+	}
+	for name, sl := range map[string][]string{
+		"concerns": out.Concerns, "concern_types": out.ConcernTypes, "primary_regions": out.PrimaryRegions,
+		"main_concerns": out.MainConcerns, "visual_observations": out.VisualObservations,
+		"clarify_questions": out.ClarifyQuestions,
+	} {
+		if sl == nil {
+			t.Fatalf("%s must be non-nil empty slice", name)
+		}
+		if len(sl) != 0 {
+			t.Fatalf("%s %#v", name, sl)
+		}
+	}
+	if out.Issues == nil || len(out.Issues) != 0 {
+		t.Fatalf("issues %#v", out.Issues)
+	}
+	if out.ProductGuidance == nil || len(out.ProductGuidance) != 0 {
+		t.Fatalf("product_guidance %#v", out.ProductGuidance)
+	}
+	if out.ProductSuggestions == nil || len(out.ProductSuggestions) != 0 {
+		t.Fatalf("product_suggestions %#v", out.ProductSuggestions)
+	}
+	for name, s := range map[string]string{
+		"severity_level": out.SeverityLevel, "phase": out.Phase, "detailed_observations": out.DetailedObservations,
+		"skin_tone": out.SkinTone, "morphology_group": out.MorphologyGroup, "group_confidence": out.GroupConfidence,
+	} {
+		if s != "" {
+			t.Fatalf("%s %q", name, s)
+		}
+	}
+	if out.SkinTypeGuess != "prefer_not" || out.UndertoneGuess != "prefer_not" || out.SuggestedGoal != "unsure" || out.BarrierSignal != "unclear" {
+		t.Fatalf("guesses type=%q undertone=%q goal=%q barrier=%q", out.SkinTypeGuess, out.UndertoneGuess, out.SuggestedGoal, out.BarrierSignal)
+	}
+	if out.Confidence > 0.4 {
+		t.Fatalf("confidence %v", out.Confidence)
+	}
+}
+
+func TestApplyPostVisionScrub_SufficientEmptyIssuesKeepsAISummary(t *testing.T) {
+	t.Parallel()
+	aiSummary := "Da bạn hiện tại rất mịn màng và không có dấu hiệu mụn hay kích ứng."
+	out := &dto.OnboardingSkinAnalyzeResponse{
+		Summary:              aiSummary,
+		Issues:               []dto.OnboardingSkinIssue{},
+		CoachingNotes:        "da bạn đã sẵn sàng",
+		VisualObservations:   []string{"Da mịn"},
+		DetailedObservations: "Ổn định.",
+	}
+	out.PhotoQuality.Sufficient = true
+	applyOnboardingPostVisionScrubAndAlign(out, "vi")
+	if out.Summary != aiSummary {
+		t.Fatalf("sufficient photo keeps AI summary: got %q", out.Summary)
+	}
+	if out.CoachingNotes == "" {
+		t.Fatal("coaching unchanged path")
 	}
 }
 

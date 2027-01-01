@@ -78,17 +78,19 @@ func mapOnboardingVisionRaw(raw onboardingVisionRaw, locale string, answers Onbo
 	alignOnboardingMorphology(&out, locale)
 	out.Issues = finalizeOnboardingIssues(raw.Issues, out.PhotoQuality.Sufficient, locale, answers.Concerns)
 	auditOnboardingIssuesMissingSignals(out.ConcernTypes, out.Concerns, out.Issues, out.PhotoQuality.Sufficient)
-	guidance, suggestions := BuildOnboardingProductGuidance(
-		out.Phase,
-		out.SeverityLevel,
-		out.SkinTypeGuess,
-		out.Concerns,
-		out.ConcernTypes,
-		locale,
-		out.PrimaryRegions...,
-	)
-	out.ProductGuidance = guidance
-	out.ProductSuggestions = suggestions
+	if out.PhotoQuality.Sufficient {
+		guidance, suggestions := BuildOnboardingProductGuidance(
+			out.Phase,
+			out.SeverityLevel,
+			out.SkinTypeGuess,
+			out.Concerns,
+			out.ConcernTypes,
+			locale,
+			out.PrimaryRegions...,
+		)
+		out.ProductGuidance = guidance
+		out.ProductSuggestions = suggestions
+	}
 	return out
 }
 
