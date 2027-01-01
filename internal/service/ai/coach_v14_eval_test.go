@@ -13,7 +13,7 @@ func TestCoachPrompt_v32_WarmBuddyTone(t *testing.T) {
 			mustContain(t, p, "1–2 lần")
 			mustContain(t, p, "da hỗn hợp")
 			mustContain(t, p, "da dễ nổi mụn")
-			mustContain(t, p, "≥3–4 chi tiết cụ thể")
+			mustContain(t, p, "tối đa 4 ý")
 			mustContain(t, p, "KHÔNG chép nguyên văn")
 			mustContain(t, p, "sản phẩm nhẹ nhàng")
 			if skill == "beginner" {
@@ -156,6 +156,10 @@ func TestMinVisionDetailCitations_v20(t *testing.T) {
 	if MinVisionDetailCitations != 4 {
 		t.Fatalf("expected MinVisionDetailCitations == 4, got %d", MinVisionDetailCitations)
 	}
+	sixCues := `{"visible_observations":["má trái đỏ","má phải thâm","trán bóng","cằm sần","mũi lỗ chân lông","mắt khô"]}`
+	if RequiredVisionDetailCitations(sixCues) != 4 {
+		t.Fatalf("required citations should cap at %d, got %d", MinVisionDetailCitations, RequiredVisionDetailCitations(sixCues))
+	}
 }
 
 func TestScoreCoachNaturalness(t *testing.T) {
@@ -230,7 +234,7 @@ func TestOutputHasRequiredVisionOpener(t *testing.T) {
 
 func TestCoachTurnChecklist_Vision(t *testing.T) {
 	got := coachTurnChecklist("USER_MEMORY\n(no saved memory yet)", true)
-	mustContain(t, got, "≥4–5 photo details")
+	mustContain(t, got, "tối đa 4 ý ảnh thật")
 	mustContain(t, got, "da hỗn hợp")
 	// With MaxCoachValidationRetries == 0 the coach's first output is final, so the
 	// checklist tells the model there is no second chance instead of promising retries.
@@ -245,7 +249,7 @@ func TestUserPhotoCoachScenarios_Fixtures(t *testing.T) {
 	for _, s := range scenarios {
 		t.Run(s.ID, func(t *testing.T) {
 			msg := s.CoachUserMessage()
-			mustContain(t, msg, "≥4–5 photo details")
+			mustContain(t, msg, "tối đa 4 ý ảnh thật")
 			mustContain(t, msg, "da hỗn hợp")
 		})
 	}

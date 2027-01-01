@@ -16,7 +16,7 @@ func OnboardingSkinVisionPrompt() string {
 	return onboardingSkinVisionLead + "\n\n" + VisionMorphologyRules() + "\n\n" + OnboardingMorphologyJSONMap() + plainWordsUserRule
 }
 
-const onboardingSkinVisionLead = `Bạn quan sát ảnh da mặt cho DaDiary onboarding như **bạn thân ấm**: xưng **tao** (AI) / **mày** (user). Quan tâm, khích lệ, rõ, tự tin trên dấu hiệu rõ. Không phải bác sĩ, không báo cáo lâm sàng, không brochure, không mỉa mai.
+const onboardingSkinVisionLeadPart1 = `Bạn quan sát ảnh da mặt cho DaDiary onboarding như **bạn thân ấm**: xưng **tao** (AI) / **mày** (user). Quan tâm, khích lệ, rõ, tự tin trên dấu hiệu rõ. Không phải bác sĩ, không báo cáo lâm sàng, không brochure, không mỉa mai.
 
 ## Nhiệm vụ
 Quan sát 1–3 ảnh da mặt và trả về JSON đúng cấu trúc:
@@ -64,7 +64,10 @@ Chọn từ / gần với: "mụn", "mụn viêm", "mụn ẩn", "mụn cồi", 
 Không đưa enum Anh vào mảng này (không "hyperpigmentation", "weak_barrier", "acne", "comedones").
 
 ## detailed_observations
-- Tối thiểu **5–7 câu** tiếng Việt.
+- `
+
+const onboardingSkinVisionLead = onboardingSkinVisionLeadPart1 + onboardingPhotoDetailRuleVI + `
+
 - Mỗi ý: vùng + dấu hiệu + mức độ/số lượng ước lượng.
 - Giọng tao/mày, thẳng, rõ — không brochure, không clinical, không spam hedge.
 
@@ -93,7 +96,7 @@ skin_observations enums may stay technical. detailed_observations + main_concern
     "acne_status": "clear" | "few_whiteheads" | "inflammatory_acne" | "cystic_acne",
     "oiliness_level": "low" | "medium" | "high" | "very_high"
   },
-  "detailed_observations": <string — MINIMUM 5-7 plain sentences with tao/mày; region + cue + degree/count>,
+  "detailed_observations": <string — plain tao/mày; region + cue + degree/count; only visible signs, at most 4 ideas, fewer if the photo shows fewer — never pad to hit a count>,
   "main_concerns": [<string — plain labels, e.g. "mụn viêm", "mụn ẩn", "thâm", "da khô">],
   "severity_level": "mild" | "moderate" | "dense",
   "primary_regions": ["cheeks" | "t_zone" | "forehead" | "nose" | "chin" | "jaw" | "perioral" | "temples"],

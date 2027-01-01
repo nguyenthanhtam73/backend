@@ -68,7 +68,7 @@ func TestGetCoachPromptForClient_AndroidPolite(t *testing.T) {
 			}
 			for _, frag := range []string{
 				"mình / bạn",
-				"≥3–4 chi tiết cụ thể",
+				"tối đa 4 ý",
 				"Quy tắc ngôn ngữ",
 				"jawline",
 				"vùng hàm",

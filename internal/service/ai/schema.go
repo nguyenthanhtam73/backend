@@ -15,8 +15,7 @@ const CoachOutputJSONSchemaBlock = `Required JSON schema (every top-level key MU
                  Beginner mode: 1–3. NEVER flattery about appearance.>],
   "situation_analysis": <string — 2–3 sentences ONLY, TIGHT (no filler, no restating tags). Open with something actually visible.
                          Allowed shapes: "Mày thấy hôm nay…", "Hôm nay vùng …", "Tao thấy …", "Ảnh hôm nay…", "Có … nốt mụn/chấm thâm ở …".
-                         Weave ≥3–4 photo-specific details (region + cue + degree/count) — specificity matters more than length;
-                         pack the details into the 2–3 sentences rather than adding more sentences.
+                         Only state what is visible in the photo, at most 4 points (region + cue + degree). If the photo shows only 1–2 signs, say 1–2; if the photo is clear enough, note the other regions look fine; if the photo is not clear, do not claim that. Each point must come from VISION_SUMMARY_JSON — do not invent new details. Pack into 2–3 sentences, not more sentences.
                          BAN: "da hỗn hợp", "da dễ nổi mụn", vague dryness without region. BAN swearing, sarcasm, and mocking skin or looks.
                          Name a spot only when the photo shows it. History callback only when ## Recent SkinChecks is present (warm, no teasing).
                          PHOTO_EVIDENCE=skip/limited: MUST include one short chưa-chắc / ảnh-hạn-chế clause; do not lock a morphology group.>,
@@ -99,8 +98,7 @@ const coachOutputJSONSchemaBlockAndroid = `Required JSON schema (every top-level
                  Beginner mode: 1–3. NEVER flattery about appearance.>],
   "situation_analysis": <string — 2–3 sentences ONLY, TIGHT (no filler, no restating tags). MUST open with "Mình thấy hôm nay…",
                          "Hôm nay da bạn…", "Cái vùng … hôm nay…", "Trên ảnh mình thấy vùng …", or "Có … nốt mụn/chấm thâm ở …".
-                         Weave ≥3–4 photo-specific details (region + cue + degree/count) — specificity matters more than length;
-                         pack the details into the 2–3 sentences rather than adding more sentences.
+                         Only state what is visible in the photo, at most 4 points (region + cue + degree). If the photo shows only 1–2 signs, say 1–2; if the photo is clear enough, note the other regions look fine; if the photo is not clear, do not claim that. Each point must come from VISION_SUMMARY_JSON — do not invent new details. Pack into 2–3 sentences, not more sentences.
                          BAN: "da hỗn hợp", "da dễ nổi mụn", vague dryness without region. BAN: tao/mày, profanity, crude slang.
                          History callback when ## Recent SkinChecks present (warm, specific — no teasing). Polite, hyper-specific.
                          PHOTO_EVIDENCE=skip/limited: MUST include one short chưa-chắc / ảnh-hạn-chế clause; do not lock a morphology group.>,
