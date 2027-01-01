@@ -85,10 +85,8 @@ func TestCheckInConfidence_LimitedMakeupFilterRetake(t *testing.T) {
 func TestMapOnboardingVision_MakeupFilterClear(t *testing.T) {
 	t.Parallel()
 	raw := onboardingVisionRaw{
-		PhotoQuality: "good",
-		PhotoAssessment: struct {
-			MakeupFilter json.RawMessage `json:"makeup_filter"`
-		}{MakeupFilter: json.RawMessage(`"clear"`)},
+		PhotoQuality:         "good",
+		PhotoAssessment:      json.RawMessage(`{"makeup_filter":"clear"}`),
 		SkinObservations:     dto.OnboardingSkinObservations{OverallSkinType: "normal"},
 		DetailedObservations: "Da trông đều trên ảnh.",
 	}
@@ -185,10 +183,8 @@ func TestMakeupFilterJSONValueTypes(t *testing.T) {
 		}
 	}
 	raw := onboardingVisionRaw{
-		PhotoQuality: "good",
-		PhotoAssessment: struct {
-			MakeupFilter json.RawMessage `json:"makeup_filter"`
-		}{MakeupFilter: json.RawMessage(`true`)},
+		PhotoQuality:         "good",
+		PhotoAssessment:      json.RawMessage(`{"makeup_filter":true}`),
 		SkinObservations:     dto.OnboardingSkinObservations{OverallSkinType: "normal"},
 		DetailedObservations: "Da ổn.",
 	}
