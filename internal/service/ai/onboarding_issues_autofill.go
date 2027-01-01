@@ -12,6 +12,11 @@ var onboardingAutoIssuePriority = map[string]int{
 	"dryness": 5, "uneven_tone": 6, "fine_lines": 7, "texture": 8,
 }
 
+// onboardingAutoIssuePriorityOrder is the deterministic insert order for autofill (also defines skip precedence).
+var onboardingAutoIssuePriorityOrder = []string{
+	"acne", "oily", "dark_spots", "redness", "large_pores", "dryness", "uneven_tone", "fine_lines", "texture",
+}
+
 type autofillOnboardingIssuesParams struct {
 	Issues         []dto.OnboardingSkinIssue
 	ConcernTypes   []string
@@ -34,7 +39,10 @@ func autofillOnboardingIssues(p autofillOnboardingIssuesParams) ([]dto.Onboardin
 
 	signals := collectVisionAutofillIssueSignals(p.ConcernTypes, p.Concerns)
 
-	for id := range signals {
+	for _, id := range onboardingAutoIssuePriorityOrder {
+		if _, ok := signals[id]; !ok {
+			continue
+		}
 		if _, ok := have[id]; ok {
 			continue
 		}
