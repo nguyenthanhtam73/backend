@@ -32,6 +32,7 @@ var friendlyConcernVI = map[string]string{
 	"dullness":          "da xỉn màu",
 	"dehydration":       "da thiếu ẩm",
 	"uneven_texture":    "da hơi sần / không đều màu",
+	"oily":              "da dầu / bóng dầu",
 }
 
 var friendlyConcernEN = map[string]string{
@@ -44,6 +45,7 @@ var friendlyConcernEN = map[string]string{
 	"dullness":          "dullness",
 	"dehydration":       "dehydrated-feeling skin",
 	"uneven_texture":    "uneven / bumpy-looking skin",
+	"oily":              "oily / shiny skin",
 }
 
 func friendlySkinType(raw, locale string) string {

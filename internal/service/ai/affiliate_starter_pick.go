@@ -113,6 +113,7 @@ func StripAffiliateFromOnboardingSnapshot(snapshot []byte, locale string) []byte
 			if json.Unmarshal(saBytes, &sa) == nil {
 				sa.ProductSuggestions = nil
 				sa.ProductGuidance = StripAffiliateFromProductGuidance(sa.ProductGuidance, locale)
+				EnsureOnboardingSkinAnalyzeSlices(&sa)
 				snap["skin_analysis"] = sa
 				changed = true
 			}
@@ -210,6 +211,8 @@ func onboardingConcernNeedles(goal string, bodyConcerns []string) []string {
 		needles = append(needles, "dull", "dehydrated")
 	case "anti_aging":
 		needles = append(needles, "hyperpigmentation", "dull")
+	case "even_tone":
+		needles = append(needles, "hyperpigmentation", "pih", "uneven_tone", "thâm", "đều màu")
 	}
 	for _, c := range bodyConcerns {
 		c = strings.ToLower(strings.TrimSpace(c))

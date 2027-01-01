@@ -1,0 +1,667 @@
+package ai
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/dadiary/backend/internal/dto"
+)
+
+func TestMapConcernTypeToOnboardingIssueID(t *testing.T) {
+	t.Parallel()
+	cases := map[string]string{
+		"inflammatory_acne": "acne",
+		"comedones":         "acne",
+		"pih":               "dark_spots",
+		"oiliness":          "oily",
+		"uneven_tone":       "uneven_tone",
+		"wrinkles":          "fine_lines",
+		"dry_lips":          "",
+	}
+	for in, want := range cases {
+		if got := MapConcernTypeToOnboardingIssueID(in); got != want {
+			t.Fatalf("%s -> %q want %q", in, got, want)
+		}
+	}
+}
+
+func TestNormalizeOnboardingIssueID_FallsBackToConcernType(t *testing.T) {
+	t.Parallel()
+	raw := []onboardingIssueRaw{{
+		ID: "pih", Level: "mild", Why: "Vài đốm thâm nhẹ.",
+	}}
+	got := normalizeOnboardingIssuesFromModel(raw, "vi")
+	if len(got) != 1 || got[0].ID != "dark_spots" {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestNormalizeOnboardingIssues_NoInferredZones(t *testing.T) {
+	t.Parallel()
+	raw := []onboardingIssueRaw{{
+		ID: "acne", Level: "moderate", Zones: nil,
+		Why:   "Vài nốt đỏ nhẹ trên cằm.",
+		Use:   []string{"gel rửa mặt dịu nhẹ"},
+		Avoid: []string{"nặn mụn"},
+	}}
+	got := normalizeOnboardingIssuesFromModel(raw, "vi")
+	if len(got) != 1 || len(got[0].Zones) != 0 {
+		t.Fatalf("zones must stay empty slice: %+v", got)
+	}
+}
+
+func TestNormalizeOnboardingIssueZones_ExactOnly(t *testing.T) {
+	t.Parallel()
+	for _, junk := range []string{"normal", "mascara", "chamomile"} {
+		got := normalizeOnboardingIssueZones([]string{junk})
+		if len(got) != 0 {
+			t.Fatalf("%q -> %+v", junk, got)
+		}
+	}
+	got := normalizeOnboardingIssueZones([]string{"trán và má"})
+	want := []string{"forehead", "cheeks"}
+	if len(got) != len(want) {
+		t.Fatalf("got %v", got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("got %v want %v", got, want)
+		}
+	}
+}
+
+func TestFinalizeOnboardingIssues_NoSynthesizeFromConcernTypes(t *testing.T) {
+	t.Parallel()
+	got := finalizeOnboardingIssues(nil, true, "vi")
+	if got == nil || len(got) != 0 {
+		t.Fatalf("want empty slice, got %+v", got)
+	}
+}
+
+func TestFinalizeOnboardingIssues_InsufficientPhoto(t *testing.T) {
+	t.Parallel()
+	raw := []onboardingIssueRaw{{ID: "acne", Level: "mild", Why: "Nốt đỏ."}}
+	got := finalizeOnboardingIssues(raw, false, "vi")
+	if len(got) != 0 {
+		t.Fatalf("want [], got %+v", got)
+	}
+}
+
+func TestNormalizeOnboardingIssues_DenseLevelMarked(t *testing.T) {
+	t.Parallel()
+	raw := []onboardingIssueRaw{{ID: "acne", Level: "dense", Why: "Nhiều nốt đỏ."}}
+	got := normalizeOnboardingIssuesFromModel(raw, "vi")
+	if len(got) != 1 || got[0].Level != "marked" {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestAlignSummary_KeepsModelSummaryFixtures(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		id      string
+		summary string
+	}{
+		{"acne", "Trên ảnh thấy vài nốt đỏ nhỏ ở cằm."},
+		{"acne", "Má bạn đang có mụn ẩn, bề mặt hơi gồ ghề."},
+		{"dark_spots", "Có vài đốm thâm sau mụn ở má."},
+	}
+	for _, tc := range cases {
+		issues := []dto.OnboardingSkinIssue{{ID: tc.id, Level: "mild", Why: "x"}}
+		got := alignOnboardingSummaryWithIssues(tc.summary, issues, "vi", true)
+		if got != tc.summary {
+			t.Fatalf("id=%s keep %q got %q", tc.id, tc.summary, got)
+		}
+	}
+}
+
+func TestAlignSummary_KhoDoesNotMatchKhong(t *testing.T) {
+	t.Parallel()
+	issues := []dto.OnboardingSkinIssue{{ID: "dryness", Level: "mild", Why: "x"}}
+	// «không» triggers hard negation rule — must replace even when uneven-tone words appear.
+	summary := "Da không đều màu ở hai má."
+	got := alignOnboardingSummaryWithIssues(summary, issues, "vi", true)
+	if got == summary {
+		t.Fatal("negation summary must be replaced")
+	}
+	// dryness keyword "khô" alone must not stick if only uneven_tone in list
+	unevenOnly := []dto.OnboardingSkinIssue{{ID: "uneven_tone", Level: "mild", Why: "x"}}
+	badDry := "Da bạn hơi khô."
+	got2 := alignOnboardingSummaryWithIssues(badDry, unevenOnly, "vi", true)
+	if strings.Contains(strings.ToLower(got2), "khô") && !strings.Contains(strings.ToLower(got2), "đều màu") {
+		t.Fatalf("fallback should follow uneven_tone: %q", got2)
+	}
+}
+
+func TestAlignSummary_RequiresTopIssueNotSecondOnly(t *testing.T) {
+	t.Parallel()
+	issues := []dto.OnboardingSkinIssue{
+		{ID: "acne", Level: "mild", Why: "x"},
+		{ID: "dark_spots", Level: "mild", Why: "y"},
+	}
+	onlySecond := "Có vài vùng thâm sẫm ở má."
+	got := alignOnboardingSummaryWithIssues(onlySecond, issues, "vi", true)
+	if got == onlySecond {
+		t.Fatal("summary must mention top issue acne")
+	}
+	if !strings.Contains(strings.ToLower(got), "mụn") {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestAlignSummary_FallbackWhenPhantomIssue(t *testing.T) {
+	t.Parallel()
+	issues := []dto.OnboardingSkinIssue{
+		{ID: "acne", Level: "mild", Why: "Nốt đỏ trên cằm."},
+	}
+	bad := "Da bạn đang khô và bong tróc nhiều."
+	got := alignOnboardingSummaryWithIssues(bad, issues, "vi", true)
+	if strings.Contains(strings.ToLower(got), "khô") {
+		t.Fatalf("fallback should track issues only: %q", got)
+	}
+	if !strings.Contains(got, "mụn") {
+		t.Fatalf("must mention top issue: %q", got)
+	}
+}
+
+func TestSummaryPhrases_LineNotOutlineEN(t *testing.T) {
+	t.Parallel()
+	issues := []dto.OnboardingSkinIssue{{ID: "acne", Level: "mild", Why: "x"}}
+	got := alignOnboardingSummaryWithIssues("The outline looks smooth overall.", issues, "en", true)
+	if got == "The outline looks smooth overall." {
+		t.Fatal("bare word line inside outline must not count as fine_lines")
+	}
+}
+
+func TestReplaceOnboardingPronouns(t *testing.T) {
+	t.Parallel()
+	cases := []struct{ in, want string }{
+		{"Tao thấy vài nốt mụn.", "Mình thấy vài nốt mụn."},
+		{"MÀY có mụn ở má.", "BẠN có mụn ở má."},
+		{"Da của mày hơi khô, tao nghĩ nên dưỡng ẩm.", "Da của bạn hơi khô, mình nghĩ nên dưỡng ẩm."},
+		{"Sữa rửa mặt tạo bọt dịu nhẹ", "Sữa rửa mặt tạo bọt dịu nhẹ"},
+		{"Mua trên taobao", "Mua trên taobao"},
+	}
+	for _, tc := range cases {
+		got := replaceOnboardingPronouns(tc.in)
+		if got != tc.want {
+			t.Fatalf("in %q\ngot %q\nwant %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestScrubBrandMentionsFromOnboardingLine(t *testing.T) {
+	t.Parallel()
+	keep := []string{
+		"Sữa rửa mặt tạo bọt dịu nhẹ",
+		"Sữa rửa mặt dưỡng ẩm",
+	}
+	for _, line := range keep {
+		if got := scrubBrandMentionsFromOnboardingLine(line, "en", false); got != line {
+			t.Fatalf("%q -> %q", line, got)
+		}
+	}
+	if got := scrubBrandMentionsFromOnboardingLine("Serum The Ordinary niacinamide", "en", false); got != "" {
+		t.Fatalf("brand sentence dropped entirely, got %q", got)
+	}
+	if scrubBrandMentionsFromOnboardingLine("An ordinary gentle cleanser", "en", false) != "An ordinary gentle cleanser" {
+		t.Fatal("lowercase ordinary must stay")
+	}
+}
+
+func TestScrubBrandListItems_DropWholeItem(t *testing.T) {
+	t.Parallel()
+	for _, line := range []string{
+		"Dùng Paula's Choice hoặc innisfree",
+		"Dùng toner của Klairs vào buổi tối",
+	} {
+		if got := scrubOnboardingListItemText(line, "vi"); got != "" {
+			t.Fatalf("%q -> %q", line, got)
+		}
+	}
+}
+
+func TestNormalizeOnboardingConcernID_OilinessAlias(t *testing.T) {
+	t.Parallel()
+	got := NormalizeOnboardingCoachUserAnswers("", "oiliness,large_pores", "")
+	if len(got.Concerns) != 2 || got.Concerns[0] != "oily" {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestNormalizeOnboardingIssueZones_WholeLabelFirst(t *testing.T) {
+	t.Parallel()
+	got := normalizeOnboardingIssueZones([]string{"T-zone"})
+	if len(got) != 1 || got[0] != "t_zone" {
+		t.Fatalf("%v", got)
+	}
+	got = normalizeOnboardingIssueZones([]string{"vùng chữ T"})
+	if len(got) != 1 || got[0] != "t_zone" {
+		t.Fatalf("%v", got)
+	}
+	got = normalizeOnboardingIssueZones([]string{"trán–mũi–cằm"})
+	if len(got) != 1 || got[0] != "t_zone" {
+		t.Fatalf("%v", got)
+	}
+}
+
+func TestNormalizeOnboardingIssueZones_CombinedPrimaryParts(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		in   string
+		want []string
+	}{
+		{"má và t-zone", []string{"cheeks", "t_zone"}},
+		{"má, T-zone", []string{"cheeks", "t_zone"}},
+		{"trán / vùng chữ T", []string{"forehead", "t_zone"}},
+	}
+	for _, tc := range cases {
+		got := normalizeOnboardingIssueZones([]string{tc.in})
+		if len(got) != len(tc.want) {
+			t.Fatalf("%q -> %v want %v", tc.in, got, tc.want)
+		}
+		for i := range tc.want {
+			if got[i] != tc.want[i] {
+				t.Fatalf("%q -> %v want %v", tc.in, got, tc.want)
+			}
+		}
+	}
+}
+
+func TestDropBrandSentencesFromProse(t *testing.T) {
+	t.Parallel()
+	issues := []dto.OnboardingSkinIssue{{ID: "dryness", Level: "mild", Why: "x"}}
+	one := scrubOnboardingUserText("Vùng má có CeraVe.", "vi")
+	if one != "" {
+		t.Fatalf("got %q", one)
+	}
+	got := alignOnboardingSummaryWithIssues(one, issues, "vi", true)
+	if got == "" || got == one {
+		t.Fatalf("expected deterministic summary, got %q", got)
+	}
+	two := scrubOnboardingUserText("Da hơi khô ở má. Nên dùng kem CeraVe.", "vi")
+	if two != "Da hơi khô ở má." {
+		t.Fatalf("got %q", two)
+	}
+	out := &dto.OnboardingSkinAnalyzeResponse{
+		Issues: []dto.OnboardingSkinIssue{{ID: "dryness", Level: "mild", Why: "Vùng má có CeraVe."}},
+	}
+	scrubOnboardingResponseVoice(out, "vi")
+	if len(out.Issues) != 0 {
+		t.Fatalf("issue dropped when why empty: %+v", out.Issues)
+	}
+}
+
+func TestSplitBrandSentences_DecimalEllipsisVVSemicolon(t *testing.T) {
+	t.Parallel()
+	brands := onboardingBrandNamesForLocale("vi")
+	cases := []struct{ in, want string }{
+		{"Da khô khoảng 2.5 vùng. Dùng CeraVe nhé.", "Da khô khoảng 2.5 vùng."},
+		{"Da khô ở má, dùng kem 2.5% của CeraVe. Trán ổn.", "Trán ổn."},
+		{"Da khô ở má v.v. Dùng kem CeraVe.", "Da khô ở má v.v."},
+		{"Da khô ở má... trán ổn. Dùng CeraVe.", "Da khô ở má... trán ổn."},
+		{"Da khô; dùng CeraVe; má ổn.", "Da khô; má ổn."},
+	}
+	for i, tc := range cases {
+		got := strings.TrimSpace(dropBrandSentencesFromProse(tc.in, brands))
+		if got != tc.want {
+			t.Fatalf("%d: got %q want %q", i, got, tc.want)
+		}
+	}
+}
+
+func TestAlignSummary_NegationHardRuleMustReplace(t *testing.T) {
+	t.Parallel()
+	replace := []struct {
+		locale string
+		ids    []string
+		s      string
+	}{
+		{"vi", []string{"acne"}, "Da không hề có mụn."},
+		{"vi", []string{"acne"}, "Da chẳng có mụn nào."},
+		{"vi", []string{"acne"}, "Không thấy mụn viêm hay mụn ẩn."},
+		{"vi", []string{"redness"}, "Da không đỏ."},
+		{"en", []string{"oily"}, "Skin isn't oily."},
+		{"vi", []string{"redness", "acne"}, "Má hơi đỏ nhưng không có mụn."},
+		{"vi", []string{"uneven_tone"}, "Da không đều màu ở hai má."},
+		{"en", []string{"acne", "dryness"}, "No breakouts, slightly dry cheeks."},
+	}
+	for _, tc := range replace {
+		issues := make([]dto.OnboardingSkinIssue, len(tc.ids))
+		for i, id := range tc.ids {
+			issues[i] = dto.OnboardingSkinIssue{ID: id, Level: "mild", Why: "x"}
+		}
+		got := alignOnboardingSummaryWithIssues(tc.s, issues, tc.locale, true)
+		if got == tc.s {
+			t.Fatalf("must replace %q", tc.s)
+		}
+	}
+}
+
+func TestAlignSummary_EmptySummaryEmptyIssues_Neutral(t *testing.T) {
+	t.Parallel()
+	got := alignOnboardingSummaryWithIssues("", nil, "vi", true)
+	if got != neutralEmptyOnboardingSummary("vi") {
+		t.Fatalf("vi: %q", got)
+	}
+	got = alignOnboardingSummaryWithIssues("", nil, "en", true)
+	if got != neutralEmptyOnboardingSummary("en") {
+		t.Fatalf("en: %q", got)
+	}
+	got = alignOnboardingSummaryWithIssues("", nil, "vi", false)
+	if got != insufficientPhotoOnboardingSummary("vi") {
+		t.Fatalf("insufficient vi: %q", got)
+	}
+}
+
+func TestScrubOnboardingUserText_ReplacesRoutineVI(t *testing.T) {
+	t.Parallel()
+	got := scrubOnboardingUserText("Bắt đầu routine sáng đơn giản.", "vi")
+	if strings.Contains(strings.ToLower(got), "routine") {
+		t.Fatalf("%q", got)
+	}
+	if !strings.Contains(got, "các bước chăm da") {
+		t.Fatal(got)
+	}
+}
+
+func TestAlignSummary_ENKeepsNaturalWording(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		id, summary string
+	}{
+		{"acne", "A few small breakouts on the chin."},
+		{"redness", "Mild redness on both cheeks."},
+		{"large_pores", "Visible pores on the nose."},
+		{"uneven_tone", "Uneven skin tone on the cheeks."},
+		{"texture", "Skin texture looks uneven."},
+		{"fine_lines", "Fine lines near the eyes."},
+		{"oily", "Forehead looks shiny and a bit greasy."},
+		{"dryness", "Cheeks feel dry with flaky bits."},
+		{"dark_spots", "A few dark marks on the cheeks."},
+	}
+	for _, tc := range cases {
+		issues := []dto.OnboardingSkinIssue{{ID: tc.id, Level: "mild", Why: "x"}}
+		got := alignOnboardingSummaryWithIssues(tc.summary, issues, "en", true)
+		if got != tc.summary {
+			t.Fatalf("%s: keep %q got %q", tc.id, tc.summary, got)
+		}
+	}
+}
+
+func TestAlignSummary_VIKeepsRound2Fixtures(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		id, summary string
+	}{
+		{"dryness", "Má hơi khô và bong nhẹ."},
+		{"redness", "Hai má đỏ nhẹ ở hai bên."},
+		{"oily", "Da dầu ở trán và mũi."},
+		{"oily", "Trán hơi nhờn."},
+		{"texture", "Bề mặt má gồ ghề."},
+	}
+	for _, tc := range cases {
+		issues := []dto.OnboardingSkinIssue{{ID: tc.id, Level: "mild", Why: "x"}}
+		got := alignOnboardingSummaryWithIssues(tc.summary, issues, "vi", true)
+		if got != tc.summary {
+			t.Fatalf("%s: keep %q got %q", tc.id, tc.summary, got)
+		}
+	}
+}
+
+func TestAlignSummary_TableKeepAndReplace(t *testing.T) {
+	t.Parallel()
+	keep := []struct {
+		locale string
+		id     string
+		s      string
+	}{
+		{"vi", "acne", "Trên ảnh cằm có vài nốt đỏ nhỏ."},
+		{"vi", "acne", "Da có mụn viêm rải rác ở trán."},
+		{"vi", "dark_spots", "Thấy đốm thâm nhẹ hai bên má."},
+		{"vi", "large_pores", "Lỗ chân lông to rõ ở mũi."},
+		{"en", "acne", "Several small pimples on the chin."},
+		{"en", "uneven_tone", "Uneven tone on the cheeks."},
+		{"en", "redness", "Both cheeks look a bit red and smooth."},
+		{"en", "texture", "Cheek texture looks rough."},
+		{"en", "dark_spots", "Hyperpigmentation on the upper cheek."},
+		{"en", "large_pores", "Enlarged pores on the nose."},
+		{"en", "oily", "T-zone looks oily in the photo."},
+	}
+	for _, tc := range keep {
+		issues := []dto.OnboardingSkinIssue{{ID: tc.id, Level: "mild", Why: "x"}}
+		got := alignOnboardingSummaryWithIssues(tc.s, issues, tc.locale, true)
+		if got != tc.s {
+			t.Fatalf("keep [%s] %q -> %q", tc.id, tc.s, got)
+		}
+	}
+	replace := []struct {
+		locale string
+		id     string
+		s      string
+	}{
+		{"vi", "acne", "Hai má đỏ nhẹ và có mụn."},
+		{"vi", "acne", "Da bạn đang khô và bong tróc nhiều."},
+		{"vi", "redness", "Trán có mụn viêm và bóng dầu."},
+		{"en", "acne", "Cheeks look quite red with a few pimples."},
+		{"en", "dark_spots", "A few breakouts and dry flaky skin."},
+	}
+	for _, tc := range replace {
+		issues := []dto.OnboardingSkinIssue{{ID: tc.id, Level: "mild", Why: "x"}}
+		got := alignOnboardingSummaryWithIssues(tc.s, issues, tc.locale, true)
+		if got == tc.s {
+			t.Fatalf("must replace [%s] %q", tc.id, tc.s)
+		}
+	}
+}
+
+func TestAlignSummaryAfterScrub_PronounThenAgreement(t *testing.T) {
+	t.Parallel()
+	issues := []dto.OnboardingSkinIssue{{ID: "acne", Level: "mild", Why: "Nốt đỏ."}}
+	out := &dto.OnboardingSkinAnalyzeResponse{
+		Issues:  issues,
+		Summary: "Má mày có vài nốt đỏ nhỏ.",
+	}
+	applyOnboardingPostVisionScrubAndAlign(out, "vi")
+	if strings.Contains(strings.ToLower(out.Summary), "mày") {
+		t.Fatalf("scrubbed %q", out.Summary)
+	}
+	if !strings.Contains(strings.ToLower(out.Summary), "nốt đỏ") && !strings.Contains(strings.ToLower(out.Summary), "mụn") {
+		t.Fatalf("aligned %q", out.Summary)
+	}
+}
+
+func TestInferOnboardingSuggestedGoal_PIHReturnsGlow(t *testing.T) {
+	t.Parallel()
+	got := inferOnboardingSuggestedGoal([]string{"hyperpigmentation"})
+	if got != "glow" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestMapOnboardingConcerns_OmitsOilyFromLegacyList(t *testing.T) {
+	t.Parallel()
+	obs := dto.OnboardingSkinObservations{
+		OverallSkinType: "combination",
+		OilinessLevel:   "very_high",
+		TZone:           "very_oily",
+		AcneStatus:      "clear",
+	}
+	concerns := mapOnboardingConcerns([]string{"da dầu"}, obs)
+	for _, c := range concerns {
+		if c == "oily" {
+			t.Fatalf("legacy concerns must omit oily: %v", concerns)
+		}
+	}
+}
+
+func TestOnboardingIssues_JSONEmptyArraysNotNull(t *testing.T) {
+	t.Parallel()
+	out := dto.OnboardingSkinAnalyzeResponse{Issues: []dto.OnboardingSkinIssue{}}
+	b, err := json.Marshal(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"issues":[]`) {
+		t.Fatalf("%s", b)
+	}
+}
+
+func TestDeterministicSummaryEnglish_EmptyIssuesAndWording(t *testing.T) {
+	t.Parallel()
+	if got := deterministicOnboardingSummaryFromIssues(nil, "en"); got != "" {
+		t.Fatal(got)
+	}
+	issues := []dto.OnboardingSkinIssue{
+		{ID: "acne", Level: "mild"},
+		{ID: "oily", Level: "mild"},
+	}
+	got := deterministicOnboardingSummaryFromIssues(issues, "en")
+	if strings.Contains(got, "main focuses") {
+		t.Fatalf("wording: %q", got)
+	}
+	if !strings.Contains(got, "main concerns are") {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestNormalizeOnboardingCoachUserAnswers_EvenToneAndOily(t *testing.T) {
+	t.Parallel()
+	got := NormalizeOnboardingCoachUserAnswers("even_tone", "oily,large_pores", "combo")
+	if got.Goal != "even_tone" || len(got.Concerns) != 2 || got.Concerns[0] != "oily" {
+		t.Fatalf("%+v", got)
+	}
+	if friendlyOnboardingGoal("even_tone", "vi") != "đều màu da" {
+		t.Fatal("goal label")
+	}
+}
+
+func TestWardrobeGoalLabel_EvenTone(t *testing.T) {
+	t.Parallel()
+	if got := wardrobeGoalLabel("even_tone"); got != "Đều màu da" {
+		t.Fatalf("%q", got)
+	}
+}
+
+func TestOnboardingConcernNeedles_EvenTone(t *testing.T) {
+	t.Parallel()
+	needles := onboardingConcernNeedles("even_tone", nil)
+	if len(needles) < 2 {
+		t.Fatalf("%v", needles)
+	}
+}
+
+func TestNormalizeOnboardingIssueLevel_UnknownDropped(t *testing.T) {
+	t.Parallel()
+	for _, lvl := range []string{"severe", "high"} {
+		raw := []onboardingIssueRaw{{ID: "acne", Level: lvl, Why: "Nhiều nốt đỏ."}}
+		got := normalizeOnboardingIssuesFromModel(raw, "vi")
+		if len(got) != 0 {
+			t.Fatalf("level %q should drop issue: %+v", lvl, got)
+		}
+	}
+}
+
+func TestNormalizeOnboardingSummary_AllowsEmpty(t *testing.T) {
+	t.Parallel()
+	if got := normalizeOnboardingSummary("", "", SeverityMild, "vi"); got != "" {
+		t.Fatalf("got %q", got)
+	}
+	if got := normalizeSummary("", "Má đỏ.", SeverityMild, "vi", false); got == "" {
+		t.Fatal("non-onboarding path should still default empty summary")
+	}
+}
+
+func TestSplitOnboardingSentenceSpans_HonorificDrJart(t *testing.T) {
+	t.Parallel()
+	s := "Thử Dr. Jart cream; má hơi đỏ."
+	spans := splitOnboardingSentenceSpans(s)
+	if len(spans) != 2 {
+		t.Fatalf("got %d spans", len(spans))
+	}
+	first := s[spans[0][0]:spans[0][1]]
+	if !strings.Contains(first, "Dr. Jart") {
+		t.Fatalf("first span %q", first)
+	}
+}
+
+func TestScrubOnboardingText_BetaWholeWordOnly(t *testing.T) {
+	t.Parallel()
+	if got := scrubOnboardingUserText("Có betaine dịu da.", "vi"); got == "" {
+		t.Fatal("betaine must stay")
+	}
+	if got := scrubOnboardingUserText("Dùng Beta acid.", "vi"); got != "" {
+		t.Fatalf("whole-word Beta banned, got %q", got)
+	}
+}
+
+func TestEnsureOnboardingSkinAnalyzeSlices_MissingIssuesJSON(t *testing.T) {
+	t.Parallel()
+	var sa dto.OnboardingSkinAnalyzeResponse
+	if err := json.Unmarshal([]byte(`{"summary":"ok"}`), &sa); err != nil {
+		t.Fatal(err)
+	}
+	EnsureOnboardingSkinAnalyzeSlices(&sa)
+	if sa.Issues == nil {
+		t.Fatal("nil issues")
+	}
+	b, err := json.Marshal(sa)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"issues":[]`) {
+		t.Fatalf("%s", b)
+	}
+}
+
+func TestStripAffiliateFromOnboardingSnapshot_SkinAnalysisIssuesEmptyArray(t *testing.T) {
+	t.Parallel()
+	snap, _ := json.Marshal(map[string]any{
+		"skin_analysis": map[string]any{"summary": "ok"},
+	})
+	out := StripAffiliateFromOnboardingSnapshot(snap, "vi")
+	var parsed struct {
+		SkinAnalysis struct {
+			Issues []any `json:"issues"`
+		} `json:"skin_analysis"`
+	}
+	if err := json.Unmarshal(out, &parsed); err != nil {
+		t.Fatal(err)
+	}
+	if parsed.SkinAnalysis.Issues == nil {
+		t.Fatal("issues must not be null")
+	}
+}
+
+func TestOnboardingAnalyzeFlow_EmptySummaryInsufficientPhoto(t *testing.T) {
+	t.Parallel()
+	raw := onboardingVisionRaw{
+		PhotoQuality:     "poor",
+		Summary:          "",
+		SkinObservations: dto.OnboardingSkinObservations{OverallSkinType: "normal"},
+		SeverityLevel:    "mild",
+	}
+	out := mapOnboardingVisionRaw(raw, "vi")
+	applyOnboardingPostVisionScrubAndAlign(&out, "vi")
+	want := insufficientPhotoOnboardingSummary("vi")
+	if out.Summary != want {
+		t.Fatalf("got %q want %q", out.Summary, want)
+	}
+}
+
+func TestOnboardingAnalyzeFlow_EmptySummaryNeutralClearPhoto(t *testing.T) {
+	t.Parallel()
+	raw := onboardingVisionRaw{
+		PhotoQuality:     "good",
+		Summary:          "",
+		SkinObservations: dto.OnboardingSkinObservations{OverallSkinType: "normal"},
+		SeverityLevel:    "mild",
+	}
+	out := mapOnboardingVisionRaw(raw, "vi")
+	applyOnboardingPostVisionScrubAndAlign(&out, "vi")
+	want := neutralEmptyOnboardingSummary("vi")
+	if out.Summary != want {
+		t.Fatalf("got %q want %q", out.Summary, want)
+	}
+}

@@ -183,6 +183,8 @@ func wardrobeGoalLabel(raw string) string {
 		return "Da bớt kích ứng"
 	case "anti_aging":
 		return "Da săn hơn theo thời gian"
+	case "even_tone":
+		return "Đều màu da"
 	default:
 		return strings.TrimSpace(raw)
 	}
@@ -240,7 +242,7 @@ func wardrobeConcernIsNoise(raw, skinRaw, goalRaw, skinLabel, goalLabel string) 
 		return true
 	}
 	switch key {
-	case "clear_acne", "glow", "barrier", "anti_aging", "unsure",
+	case "clear_acne", "glow", "barrier", "anti_aging", "even_tone", "unsure",
 		"dry", "oily", "combo", "combination", "normal", "sensitive", "prefer_not",
 		"beginner", "intermediate", "advanced", "unspecified":
 		return true

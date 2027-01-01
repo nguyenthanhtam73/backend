@@ -414,6 +414,11 @@ func mapQuickGoalLabel(goal, locale string) string {
 			return "plump / gentle anti-aging"
 		}
 		return "căng ẩm / chống lão hoá nhẹ"
+	case "even_tone":
+		if en {
+			return "even skin tone"
+		}
+		return "đều màu da"
 	default:
 		return goal
 	}

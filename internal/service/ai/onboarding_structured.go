@@ -30,8 +30,10 @@ var allowedConcernTypes = map[string]struct{}{
 // regionAliases maps Vietnamese / casual labels → stable region ids.
 var regionAliases = map[string]string{
 	"ma": "cheeks", "má": "cheeks", "hai ma": "cheeks", "hai má": "cheeks", "cheeks": "cheeks",
-	"t-zone": "t_zone", "t zone": "t_zone", "t_zone": "t_zone",
+	"t-zone": "t_zone", "t zone": "t_zone", "t_zone": "t_zone", "tzone": "t_zone",
 	"tran-mui-cam": "t_zone", "trán–mũi–cằm": "t_zone", "trán-mũi-cằm": "t_zone",
+	"trán mũi cằm": "t_zone", "tran mui cam": "t_zone",
+	"vung chu t": "t_zone", "vùng chữ t": "t_zone", "vùng chữ T": "t_zone",
 	"tran": "forehead", "trán": "forehead", "forehead": "forehead",
 	"mui": "nose", "mũi": "nose", "nose": "nose",
 	"cam": "chin", "cằm": "chin", "chin": "chin",
@@ -351,13 +353,23 @@ func inferConcernTypesFromObservations(add func(string), obs dto.OnboardingSkinO
 	}
 }
 
-func normalizeSummary(raw, detailed string, severity string, locale string) string {
+func normalizeOnboardingSummary(raw, detailed string, severity string, locale string) string {
+	return normalizeSummary(raw, detailed, severity, locale, true)
+}
+
+func normalizeSummary(raw, detailed string, severity string, locale string, allowEmptyDefault bool) string {
 	s := strings.TrimSpace(raw)
 	if s == "" {
+		if allowEmptyDefault {
+			return ""
+		}
 		s = firstSentences(detailed, 2)
 	}
 	s = scrubForbiddenSummaryClaims(s, severity)
 	if s == "" {
+		if allowEmptyDefault {
+			return ""
+		}
 		if strings.EqualFold(locale, "en") {
 			switch severity {
 			case SeverityDense:
@@ -434,5 +446,5 @@ func applyStructuredOnboardingFields(out *dto.OnboardingSkinAnalyzeResponse, raw
 	out.PrimaryRegions = normalizePrimaryRegions(rawRegions, obs, out.DetailedObservations)
 	out.ConcernTypes = normalizeConcernTypes(rawConcernTypes, out.MainConcerns, obs)
 	out.Phase = normalizePhase(rawPhase, out.SeverityLevel, obs)
-	out.Summary = normalizeSummary(rawSummary, out.DetailedObservations, out.SeverityLevel, locale)
+	out.Summary = normalizeOnboardingSummary(rawSummary, out.DetailedObservations, out.SeverityLevel, locale)
 }
