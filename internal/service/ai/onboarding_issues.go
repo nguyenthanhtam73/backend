@@ -1416,6 +1416,8 @@ func applyOnboardingPostVisionScrubAndAlign(out *dto.OnboardingSkinAnalyzeRespon
 	scrubOnboardingResponseVoice(out, locale)
 	if !out.PhotoQuality.Sufficient {
 		scrubInsufficientOnboardingAnalyzeResponse(out, locale)
+	} else {
+		applyAveragePhotoQualityCautiousCopy(out, locale)
 	}
 	out.Summary = alignOnboardingSummaryWithIssues(out.Summary, out.Issues, locale, out.PhotoQuality.Sufficient, out.PhotoQuality.Tips)
 	EnsureOnboardingSkinAnalyzeSlices(out)

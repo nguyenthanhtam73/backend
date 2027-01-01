@@ -123,10 +123,25 @@ skin_observations enums may stay technical. detailed_observations + main_concern
   "undertone": "warm" | "cool" | "neutral" | "unknown",
   "photo_quality": "good" | "average" | "poor",
   "photo_assessment": {
+    "face_count": <integer — count human faces visible>,
+    "face_frontal_full": "yes" | "partial" | "no",
+    "occlusion": "none" | "minor" | "major",
+    "lighting": "ok" | "dim" | "backlit" | "overexposed" | "harsh",
+    "sharpness": "ok" | "soft" | "blurry",
+    "compression": "ok" | "heavy",
+    "filter": "none" | "light" | "heavy",
     "makeup_filter": "none" | "light_or_unsure" | "clear"
   }
 }
-makeup_filter: same rules as check-in vision — "clear" ONLY when heavy foundation/concealer, beauty filter, or skin smoothing visibly hides texture; never "clear" on dark/deep skin only because tone looks even. When "clear", treat photo_quality as poor for reading skin (server sets sufficient=false).`
+photo_assessment — fill honestly from the image only:
+- face_count: human faces visible (0 if none).
+- face_frontal_full: "yes" only when the whole face is roughly frontal (forehead to chin, both cheeks in frame); "partial" for side angle or heavy crop; "no" when most of the face is missing.
+- occlusion: "major" for mask, hand, hair or heavy glasses/glare hiding cheek/forehead skin; "minor" for small stray hair/shadow.
+- lighting: backlit / overexposed / dim / harsh when clearly true; do not mark harsh alone as a reject on the server.
+- sharpness: "blurry" for motion blur or strong out-of-focus; "soft" for mild softness.
+- compression: "heavy" for obvious blockiness or very low resolution.
+- filter: "heavy" for obvious beauty/smoothing filters; "light" for mild smoothing.
+makeup_filter: same rules as check-in vision — "clear" ONLY when heavy foundation/concealer, beauty filter, or skin smoothing visibly hides texture; never "clear" on dark/deep skin only because tone looks even. Server may set sufficient=false for failed checks (face count, occlusion, framing, filter/makeup, lighting, blur, compression).`
 
 // OnboardingCoachSystemPrompt is the system prompt for onboarding coach text (Claude / text fallback).
 func OnboardingCoachSystemPrompt() string {
