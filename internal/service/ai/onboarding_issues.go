@@ -873,9 +873,34 @@ func scrubInsufficientOnboardingAnalyzeResponse(out *dto.OnboardingSkinAnalyzeRe
 	if out == nil {
 		return
 	}
-	out.Issues = []dto.OnboardingSkinIssue{}
+	out.Concerns = []string{}
+	out.ConcernTypes = []string{}
+	out.PrimaryRegions = []string{}
+	out.MainConcerns = []string{}
 	out.VisualObservations = []string{}
+	out.Issues = []dto.OnboardingSkinIssue{}
+	out.ClarifyQuestions = []string{}
+	out.ProductGuidance = []dto.ProductGuidanceItem{}
+	out.ProductSuggestions = []dto.ProductSuggestion{}
+
+	out.SeverityLevel = ""
+	out.Phase = ""
 	out.DetailedObservations = ""
+	out.SkinTone = ""
+	out.MorphologyGroup = ""
+	out.GroupConfidence = ""
+
+	out.SkinObservations = nil
+	out.NeedsMoreInfo = false
+
+	out.SkinTypeGuess = "prefer_not"
+	out.UndertoneGuess = "prefer_not"
+	out.SuggestedGoal = "unsure"
+	out.BarrierSignal = "unclear"
+	if out.Confidence > 0.4 {
+		out.Confidence = 0.4
+	}
+
 	out.CoachingNotes = insufficientPhotoOnboardingCoachingNotes(locale, out.PhotoQuality.Tips)
 }
 

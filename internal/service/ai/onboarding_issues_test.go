@@ -768,6 +768,146 @@ func TestApplyPostVisionScrub_InsufficientPhotoEnglish(t *testing.T) {
 	}
 }
 
+func TestApplyPostVisionScrub_InsufficientClearsAllSkinReadFields(t *testing.T) {
+	t.Parallel()
+	obs := dto.OnboardingSkinObservations{
+		OverallSkinType: "oily",
+		AcneStatus:      "inflammatory_acne",
+	}
+	out := &dto.OnboardingSkinAnalyzeResponse{
+		SkinTypeGuess:        "oily",
+		UndertoneGuess:       "warm",
+		Concerns:             []string{"acne", "oily"},
+		SuggestedGoal:        "clear_acne",
+		BarrierSignal:        "likely_ok",
+		Confidence:           0.85,
+		VisualObservations:   []string{"Da bóng dầu"},
+		CoachingNotes:        "Da bạn rất tốt và sẵn sàng",
+		NonDiagnostic:        "Đây chỉ là gợi ý từ ảnh.",
+		DetailedObservations: "Trán bóng.",
+		MainConcerns:         []string{"mụn viêm"},
+		SkinTone:             "medium",
+		SeverityLevel:        "moderate",
+		PrimaryRegions:       []string{"forehead", "cheeks"},
+		ConcernTypes:         []string{"inflammatory_acne"},
+		Phase:                "calm_first",
+		Summary:              "Da bạn hiện tại rất mịn màng.",
+		MorphologyGroup:      "inflammatory_acne",
+		GroupConfidence:      "high",
+		NeedsMoreInfo:        true,
+		ClarifyQuestions:     []string{"Retake?"},
+		ModelUsed:            "vision=test",
+		SkinObservations:     &obs,
+		Issues: []dto.OnboardingSkinIssue{
+			{ID: "acne", Level: "marked", Why: "Nhiều nốt."},
+		},
+		ProductGuidance: []dto.ProductGuidanceItem{
+			{Step: "cleanse", NameOrCategory: "gel"},
+		},
+		ProductSuggestions: []dto.ProductSuggestion{
+			{Step: "cleanse", ProductName: "X"},
+		},
+	}
+	out.PhotoQuality.Sufficient = false
+	out.PhotoQuality.LimitedReason = PhotoLimitedReasonMakeupFilter
+	out.PhotoQuality.Tips = onboardingPhotoQualityTips("vi", true)
+	preservedTips := append([]string(nil), out.PhotoQuality.Tips...)
+	preservedNonDiag := out.NonDiagnostic
+	preservedModel := out.ModelUsed
+
+	applyOnboardingPostVisionScrubAndAlign(out, "vi")
+	assertInsufficientOnboardingReadFieldsScrubbed(t, out)
+	if out.Summary != insufficientPhotoOnboardingSummary("vi") {
+		t.Fatalf("summary %q", out.Summary)
+	}
+	if out.NonDiagnostic != preservedNonDiag {
+		t.Fatalf("non_diagnostic changed")
+	}
+	if out.ModelUsed != preservedModel {
+		t.Fatalf("model_used changed")
+	}
+	if len(out.PhotoQuality.Tips) != len(preservedTips) || out.PhotoQuality.Tips[0] != preservedTips[0] {
+		t.Fatalf("photo_quality tips changed %#v", out.PhotoQuality.Tips)
+	}
+	if !out.PhotoQuality.Sufficient {
+		// still false
+	} else {
+		t.Fatal("sufficient must stay false")
+	}
+}
+
+func TestOnboardingVisionMap_PoorPhotoScrubsAfterPostVision(t *testing.T) {
+	t.Parallel()
+	raw := onboardingVisionRaw{
+		PhotoQuality:         "poor",
+		Summary:              "Da bạn mịn màng, không có vấn đề.",
+		SeverityLevel:        "dense",
+		Phase:                "can_add_active",
+		ConcernTypes:         []string{"inflammatory_acne", "pih"},
+		PrimaryRegions:       []string{"cheeks", "chin"},
+		MainConcerns:         []string{"mụn viêm", "thâm"},
+		DetailedObservations: "Da khỏe.",
+		Issues: []onboardingIssueRaw{
+			{ID: "acne", Level: "marked", Why: "Nhiều nốt đỏ."},
+		},
+		SkinObservations: dto.OnboardingSkinObservations{
+			OverallSkinType: "oily",
+			AcneStatus:      "inflammatory_acne",
+		},
+	}
+	out := mapOnboardingVisionRaw(raw, "vi", OnboardingCoachUserAnswers{})
+	applyOnboardingPostVisionScrubAndAlign(&out, "vi")
+	assertInsufficientOnboardingReadFieldsScrubbed(t, &out)
+	if len(out.ProductGuidance) != 0 || len(out.ProductSuggestions) != 0 {
+		t.Fatalf("product fields %#v %#v", out.ProductGuidance, out.ProductSuggestions)
+	}
+}
+
+func assertInsufficientOnboardingReadFieldsScrubbed(t *testing.T, out *dto.OnboardingSkinAnalyzeResponse) {
+	t.Helper()
+	if out.SkinObservations != nil {
+		t.Fatalf("skin_observations %#v", out.SkinObservations)
+	}
+	if out.NeedsMoreInfo {
+		t.Fatal("needs_more_info must be false")
+	}
+	for name, sl := range map[string][]string{
+		"concerns": out.Concerns, "concern_types": out.ConcernTypes, "primary_regions": out.PrimaryRegions,
+		"main_concerns": out.MainConcerns, "visual_observations": out.VisualObservations,
+		"clarify_questions": out.ClarifyQuestions,
+	} {
+		if sl == nil {
+			t.Fatalf("%s must be non-nil empty slice", name)
+		}
+		if len(sl) != 0 {
+			t.Fatalf("%s %#v", name, sl)
+		}
+	}
+	if out.Issues == nil || len(out.Issues) != 0 {
+		t.Fatalf("issues %#v", out.Issues)
+	}
+	if out.ProductGuidance == nil || len(out.ProductGuidance) != 0 {
+		t.Fatalf("product_guidance %#v", out.ProductGuidance)
+	}
+	if out.ProductSuggestions == nil || len(out.ProductSuggestions) != 0 {
+		t.Fatalf("product_suggestions %#v", out.ProductSuggestions)
+	}
+	for name, s := range map[string]string{
+		"severity_level": out.SeverityLevel, "phase": out.Phase, "detailed_observations": out.DetailedObservations,
+		"skin_tone": out.SkinTone, "morphology_group": out.MorphologyGroup, "group_confidence": out.GroupConfidence,
+	} {
+		if s != "" {
+			t.Fatalf("%s %q", name, s)
+		}
+	}
+	if out.SkinTypeGuess != "prefer_not" || out.UndertoneGuess != "prefer_not" || out.SuggestedGoal != "unsure" || out.BarrierSignal != "unclear" {
+		t.Fatalf("guesses type=%q undertone=%q goal=%q barrier=%q", out.SkinTypeGuess, out.UndertoneGuess, out.SuggestedGoal, out.BarrierSignal)
+	}
+	if out.Confidence > 0.4 {
+		t.Fatalf("confidence %v", out.Confidence)
+	}
+}
+
 func TestApplyPostVisionScrub_SufficientEmptyIssuesKeepsAISummary(t *testing.T) {
 	t.Parallel()
 	aiSummary := "Da bạn hiện tại rất mịn màng và không có dấu hiệu mụn hay kích ứng."
