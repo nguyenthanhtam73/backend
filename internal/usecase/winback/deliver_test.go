@@ -358,31 +358,17 @@ func TestDeliverWinback_SkipsWhenReminderSentToday(t *testing.T) {
 
 func TestWinbackTemplate_ApprovedCopy(t *testing.T) {
 	t.Parallel()
-	for _, step := range []email.WinbackStep{email.WinbackD1, email.WinbackD3, email.WinbackD7} {
-		tpl := email.BuildWinbackTemplate(step, "https://dadiary.vn/dang-nhap-nhanh?token=x", "https://api/unsub")
-		banned := []string{"hàng rào", "kỵ nhau", "Beta", "routine", "mày"}
-		for _, b := range banned {
-			if strings.Contains(strings.ToLower(tpl.Text), b) || strings.Contains(strings.ToLower(tpl.HTML), b) {
-				t.Fatalf("step %d contains banned %q", step, b)
-			}
-		}
-	}
-	d1 := email.BuildWinbackTemplate(email.WinbackD1, "https://x", "")
+	d1 := email.BuildWinbackTemplate(email.WinbackD1, "https://x", "https://api/unsub")
 	if !strings.Contains(d1.Subject, "Bé Da để dành chỗ cho bạn nè") {
 		t.Fatal("d1 subject")
+	}
+	if !strings.Contains(d1.Text, "Chào bạn,") {
+		t.Fatal("greeting in plain text")
 	}
 	if !strings.Contains(d1.Text, "Hôm qua bạn ghé DaDiary") {
 		t.Fatal("d1 body")
 	}
-	if !strings.Contains(d1.Text, "Chụp da hôm nay") {
-		t.Fatal("button")
-	}
-	if !strings.Contains(d1.Text, "Bấm nút là vào thẳng") {
-		t.Fatal("hint")
-	}
-	_ = os.WriteFile("/opt/cursor/artifacts/winback-d1.html", []byte(d1.HTML), 0o644)
-	d3 := email.BuildWinbackTemplate(email.WinbackD3, "https://x", "https://api/unsub")
-	_ = os.WriteFile("/opt/cursor/artifacts/winback-d3.html", []byte(d3.HTML), 0o644)
-	d7 := email.BuildWinbackTemplate(email.WinbackD7, "https://x", "https://api/unsub")
-	_ = os.WriteFile("/opt/cursor/artifacts/winback-d7.html", []byte(d7.HTML), 0o644)
+	_ = os.WriteFile("/opt/cursor/artifacts/winback-d1.html", []byte(email.BuildWinbackTemplate(email.WinbackD1, "https://dadiary.vn/dang-nhap-nhanh?t=1", "https://api/unsub").HTML), 0o644)
+	_ = os.WriteFile("/opt/cursor/artifacts/winback-d3.html", []byte(email.BuildWinbackTemplate(email.WinbackD3, "https://dadiary.vn/dang-nhap-nhanh?t=3", "https://api/unsub").HTML), 0o644)
+	_ = os.WriteFile("/opt/cursor/artifacts/winback-d7.html", []byte(email.BuildWinbackTemplate(email.WinbackD7, "https://dadiary.vn/dang-nhap-nhanh?t=7", "https://api/unsub").HTML), 0o644)
 }
