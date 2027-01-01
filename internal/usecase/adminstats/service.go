@@ -11,6 +11,7 @@ import (
 	// Zone data for time.LoadLocation. The server image has no zoneinfo.
 	_ "time/tzdata"
 
+	"github.com/dadiary/backend/internal/config"
 	"github.com/dadiary/backend/internal/dto"
 	"github.com/dadiary/backend/internal/repository"
 )
@@ -33,11 +34,13 @@ var (
 // Service aggregates first-touch signup columns already stored on users.
 type Service struct {
 	users *repository.GormUserRepository
+	cfg   *config.Config
+	now   func() time.Time
 }
 
 // NewService wires the user repository. A nil repo returns ErrUnavailable.
-func NewService(users *repository.GormUserRepository) *Service {
-	return &Service{users: users}
+func NewService(users *repository.GormUserRepository, cfg *config.Config) *Service {
+	return &Service{users: users, cfg: cfg, now: time.Now}
 }
 
 // RegistrationsBySource counts non-deleted signups per civil day and source
