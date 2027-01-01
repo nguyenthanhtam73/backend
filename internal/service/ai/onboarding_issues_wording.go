@@ -2,6 +2,7 @@ package ai
 
 import (
 	"strings"
+	"unicode/utf8"
 
 	"github.com/dadiary/backend/internal/dto"
 )
@@ -90,6 +91,110 @@ func inferDarkSpotsKindFromOneMainConcern(label string) string {
 	return ""
 }
 
+var onboardingThamProtectedSubstrings = []string{
+	"quầng thâm", "thâm sau mụn", "thâm mụn", "vết thâm mụn",
+}
+
+var onboardingThamReplacePhraseOrder = []string{"vết thâm", "đốm thâm"}
+
+// replaceStandaloneOnboardingThamPhrasesOnce swaps one replaceable thâm phrase for label (at most once); idempotent if no eligible phrase remains.
+func replaceStandaloneOnboardingThamPhrasesOnce(s, label string) string {
+	s = strings.TrimSpace(s)
+	if s == "" || label == "" {
+		return s
+	}
+	protected := mergedSubstringRangesInsensitive(s, onboardingThamProtectedSubstrings...)
+	for _, phrase := range onboardingThamReplacePhraseOrder {
+		if idx, end, ok := firstSubstringOutsideRanges(s, phrase, protected); ok {
+			return s[:idx] + label + s[end:]
+		}
+	}
+	for i := 0; i < len(s); {
+		if end, ok := atWholeWordFold(s, i, "thâm"); ok {
+			if !byteRangeOverlapsAny(i, end, protected) {
+				return s[:i] + label + s[end:]
+			}
+			i = end
+			continue
+		}
+		_, sz := utf8.DecodeRuneInString(s[i:])
+		i += sz
+	}
+	return s
+}
+
+func mergedSubstringRangesInsensitive(s string, subs ...string) [][2]int {
+	var ranges [][2]int
+	for _, sub := range subs {
+		ranges = append(ranges, allSubstringRangesInsensitive(s, sub)...)
+	}
+	return mergeByteRanges(ranges)
+}
+
+func allSubstringRangesInsensitive(s, sub string) [][2]int {
+	if sub == "" {
+		return nil
+	}
+	low := strings.ToLower(s)
+	subLow := strings.ToLower(sub)
+	var out [][2]int
+	start := 0
+	for {
+		idx := strings.Index(low[start:], subLow)
+		if idx < 0 {
+			break
+		}
+		begin := start + idx
+		out = append(out, [2]int{begin, begin + len(subLow)})
+		start = begin + len(subLow)
+	}
+	return out
+}
+
+func mergeByteRanges(ranges [][2]int) [][2]int {
+	if len(ranges) == 0 {
+		return nil
+	}
+	// sort by start
+	for i := 0; i < len(ranges); i++ {
+		for j := i + 1; j < len(ranges); j++ {
+			if ranges[j][0] < ranges[i][0] {
+				ranges[i], ranges[j] = ranges[j], ranges[i]
+			}
+		}
+	}
+	out := [][2]int{ranges[0]}
+	for _, r := range ranges[1:] {
+		last := &out[len(out)-1]
+		if r[0] <= last[1] {
+			if r[1] > last[1] {
+				last[1] = r[1]
+			}
+			continue
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+func byteRangeOverlapsAny(start, end int, protected [][2]int) bool {
+	for _, p := range protected {
+		if start < p[1] && end > p[0] {
+			return true
+		}
+	}
+	return false
+}
+
+func firstSubstringOutsideRanges(s, sub string, protected [][2]int) (start, end int, ok bool) {
+	for _, r := range allSubstringRangesInsensitive(s, sub) {
+		if !byteRangeOverlapsAny(r[0], r[1], protected) {
+			return r[0], r[1], true
+		}
+	}
+	return 0, 0, false
+}
+
 func alignDarkSpotsWhyWithKind(why, kind, label, locale string) string {
 	why = strings.TrimSpace(why)
 	if kind == "" || label == "" || why == "" {
@@ -101,10 +206,7 @@ func alignDarkSpotsWhyWithKind(why, kind, label, locale string) string {
 	if !strings.EqualFold(locale, "vi") {
 		return why
 	}
-	if !containsWholeWordFold(why, "thâm") {
-		return why
-	}
-	return replaceWholeWordFold(why, "thâm", label)
+	return replaceStandaloneOnboardingThamPhrasesOnce(why, label)
 }
 
 func applyAutofillDarkSpotsKindFromMainConcerns(issues *[]dto.OnboardingSkinIssue, rawMain []string, locale string) {
@@ -173,9 +275,7 @@ func alignOnboardingSummaryDarkSpotsLabels(summary string, issues []dto.Onboardi
 		if iss.Kind == onboardingDarkSpotsKindPostAcne {
 			continue
 		}
-		if containsWholeWordFold(summary, "thâm") {
-			summary = replaceWholeWordFold(summary, "thâm", iss.Label)
-		}
+		return replaceStandaloneOnboardingThamPhrasesOnce(summary, iss.Label)
 	}
 	return summary
 }
@@ -188,16 +288,66 @@ func onboardingIssueIsDarkCircleOnly(iss dto.OnboardingSkinIssue) bool {
 	return onboardingTextIsDarkCircleOnly(text)
 }
 
-func onboardingTextIsDarkCircleOnly(text string) bool {
-	tokens := tokenizeAutofillMainConcernLabel(text)
-	if onboardingClauseIsDarkCirclesOnly(tokens, text) {
+var onboardingPigmentCuePhrases = []string{
+	"thâm sau mụn", "vết thâm mụn", "thâm mụn", "tàn nhang", "mảng sạm", "đốm nắng", "đốm nâu", "nám",
+}
+
+func onboardingTextMentionsDarkCircles(text string) bool {
+	low := strings.ToLower(text)
+	return strings.Contains(low, "quầng thâm") || strings.Contains(low, "quầng mắt") ||
+		containsWholeWordFold(low, "dark circles") ||
+		containsWholeWordFold(low, "under-eye") || containsWholeWordFold(low, "under eye")
+}
+
+func onboardingTextMentionsOtherPigmentCue(text string) bool {
+	low := strings.ToLower(text)
+	for _, p := range onboardingPigmentCuePhrases {
+		if strings.Contains(low, p) {
+			return true
+		}
+	}
+	return containsWholeWordFold(text, "đốm")
+}
+
+func onboardingTextMentionsFaceZone(text string) bool {
+	if zoneMentionedInOnboardingWhy(text, onboardingWhyZoneRule{zone: "forehead", viWords: []string{"trán"}, enWords: []string{"forehead"}}, false) {
 		return true
 	}
-	low := strings.ToLower(text)
-	if containsWholeWordFold(low, "dark circles") || containsWholeWordFold(low, "under-eye") || containsWholeWordFold(low, "under eye") {
+	if zoneMentionedInOnboardingWhy(text, onboardingWhyZoneRule{zone: "nose", viWords: []string{"mũi"}, enWords: []string{"nose"}}, false) {
+		return true
+	}
+	if zoneMentionedInOnboardingWhy(text, onboardingWhyZoneRule{zone: "cheeks", viWords: []string{"má"}, viPhrases: []string{"hai má"}, enWords: []string{"cheeks"}}, false) {
+		return true
+	}
+	if zoneMentionedInOnboardingWhy(text, onboardingWhyZoneRule{zone: "chin", viWords: []string{"cằm"}, enWords: []string{"chin"}}, false) {
+		return true
+	}
+	if zoneMentionedInOnboardingWhy(text, onboardingWhyZoneRule{zone: "jaw", viWords: []string{"quai hàm"}, enWords: []string{"jaw", "jawline"}}, false) {
+		return true
+	}
+	if zoneMentionedInOnboardingWhy(text, onboardingWhyZoneRule{zone: "perioral", viWords: []string{"quanh miệng"}, enWords: []string{"around the mouth", "perioral"}}, false) {
+		return true
+	}
+	if zoneMentionedInOnboardingWhy(text, onboardingWhyZoneRule{zone: "temples", viWords: []string{"thái dương"}, enWords: []string{"temples"}}, false) {
+		return true
+	}
+	if zoneMentionedInOnboardingWhy(text, onboardingWhyZoneRule{zone: "t_zone", viWords: []string{"vùng chữ t"}, viPhrases: []string{"trán–mũi–cằm", "trán-mũi-cằm"}, enWords: []string{"t-zone", "t zone"}}, false) {
 		return true
 	}
 	return false
+}
+
+func onboardingTextIsDarkCircleOnly(text string) bool {
+	if !onboardingTextMentionsDarkCircles(text) {
+		return false
+	}
+	if onboardingTextMentionsFaceZone(text) {
+		return false
+	}
+	if onboardingTextMentionsOtherPigmentCue(text) {
+		return false
+	}
+	return true
 }
 
 func dropOnboardingDarkCircleOnlyIssues(issues []dto.OnboardingSkinIssue) []dto.OnboardingSkinIssue {
@@ -226,7 +376,7 @@ var onboardingWhyZoneRules = []onboardingWhyZoneRule{
 	{zone: "nose", viWords: []string{"mũi"}, enWords: []string{"nose"}},
 	{zone: "cheeks", viWords: []string{"má"}, viPhrases: []string{"hai má"}, enWords: []string{"cheeks"}},
 	{zone: "chin", viWords: []string{"cằm"}, enWords: []string{"chin"}},
-	{zone: "jaw", viWords: []string{"quai hàm", "hàm"}, enWords: []string{"jaw", "jawline"}},
+	{zone: "jaw", viWords: []string{"quai hàm"}, enWords: []string{"jaw", "jawline"}},
 	{zone: "perioral", viWords: []string{"quanh miệng"}, enWords: []string{"around the mouth", "perioral"}},
 	{zone: "temples", viWords: []string{"thái dương"}, enWords: []string{"temples"}},
 	{zone: "t_zone", viWords: []string{"vùng chữ t"}, viPhrases: []string{"trán–mũi–cằm", "trán-mũi-cằm"}, enWords: []string{"t-zone", "t zone"}},
