@@ -63,7 +63,7 @@ func TestDenseInflammatoryAcneMapsCalmFirst(t *testing.T) {
 }
 
 func TestScrubForbiddenSummary(t *testing.T) {
-	got := normalizeSummary("Da không quá nặng, 2–3 tuần cải thiện rõ", "Má đỏ.", SeverityDense, "vi")
+	got := normalizeSummary("Da không quá nặng, 2–3 tuần cải thiện rõ", "Má đỏ.", SeverityDense, "vi", false)
 	if strings.Contains(strings.ToLower(got), "không quá nặng") || strings.Contains(got, "2–3 tuần") {
 		t.Fatalf("forbidden claims leaked: %q", got)
 	}

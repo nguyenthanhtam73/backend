@@ -95,7 +95,7 @@ func normalizeOnboardingIssuesFromModel(raw []onboardingIssueRaw, locale string)
 			level = "marked"
 		}
 		if _, ok := allowedOnboardingIssueLevels[level]; !ok {
-			level = SeverityMild
+			continue
 		}
 		zones := normalizeOnboardingIssueZones(r.Zones)
 		why := scrubOnboardingUserText(strings.TrimSpace(r.Why), locale)
@@ -255,11 +255,14 @@ func scrubOnboardingText(s, locale string, listItem bool) string {
 		return ""
 	}
 	low := strings.ToLower(s)
-	banned := []string{"hàng rào", "hang rao", "kỵ nhau", "ky nhau", "beta"}
+	banned := []string{"hàng rào", "hang rao", "kỵ nhau", "ky nhau"}
 	for _, b := range banned {
 		if strings.Contains(low, b) {
 			return ""
 		}
+	}
+	if containsWholeWordFold(s, "beta") {
+		return ""
 	}
 	s = replaceOnboardingPronouns(s)
 	if strings.EqualFold(locale, "vi") {
@@ -361,7 +364,7 @@ func splitOnboardingSentenceSpans(s string) [][2]int {
 			start = i
 			continue
 		case '.':
-			if isDecimalPointAt(s, i) || inEllipsisRun(s, i) || isDotInVVAbbrevAt(s, i) {
+			if isDecimalPointAt(s, i) || inEllipsisRun(s, i) || isDotInVVAbbrevAt(s, i) || isHonorificAbbrevDotAt(s, i) {
 				i++
 				continue
 			}
@@ -407,6 +410,35 @@ func inEllipsisRun(s string, dotIdx int) bool {
 		end++
 	}
 	return end-start+1 >= 3
+}
+
+func isHonorificAbbrevDotAt(s string, dotIdx int) bool {
+	if dotIdx <= 0 || dotIdx >= len(s) || s[dotIdx] != '.' {
+		return false
+	}
+	word := wordBeforeByteIndex(s, dotIdx)
+	switch strings.ToLower(word) {
+	case "dr", "ts", "bs", "mr", "ms":
+		return true
+	default:
+		return false
+	}
+}
+
+func wordBeforeByteIndex(s string, idx int) string {
+	if idx <= 0 {
+		return ""
+	}
+	end := idx
+	start := end
+	for start > 0 {
+		r, sz := utf8.DecodeLastRuneInString(s[:start])
+		if !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+			break
+		}
+		start -= sz
+	}
+	return s[start:end]
 }
 
 func isDotInVVAbbrevAt(s string, dotIdx int) bool {
@@ -604,10 +636,44 @@ func alignOnboardingSummaryWithIssues(summary string, issues []dto.OnboardingSki
 	if summary == "" {
 		return deterministicOnboardingSummaryFromIssues(issues, locale)
 	}
+	if onboardingAISummaryContainsNegation(summary, locale) {
+		return deterministicOnboardingSummaryFromIssues(issues, locale)
+	}
 	if onboardingSummaryMatchesIssues(summary, issues, locale) {
 		return summary
 	}
 	return deterministicOnboardingSummaryFromIssues(issues, locale)
+}
+
+func onboardingAISummaryContainsNegation(summary, locale string) bool {
+	tokens := tokenizeForSummaryMatch(summary)
+	if len(tokens) == 0 {
+		return false
+	}
+	if strings.EqualFold(locale, "en") {
+		for i, tok := range tokens {
+			switch tok {
+			case "no", "not", "none", "never", "without":
+				return true
+			}
+			if strings.HasSuffix(tok, "n't") {
+				return true
+			}
+			if tok == "free" && i+1 < len(tokens) && tokens[i+1] == "of" {
+				return true
+			}
+		}
+		return false
+	}
+	viNeg := map[string]struct{}{
+		"không": {}, "chẳng": {}, "chưa": {}, "chả": {}, "hề": {},
+	}
+	for _, tok := range tokens {
+		if _, ok := viNeg[tok]; ok {
+			return true
+		}
+	}
+	return false
 }
 
 func neutralEmptyOnboardingSummary(locale string) string {
@@ -690,7 +756,7 @@ type phraseTokenSpan struct {
 }
 
 func issueIDsMentionedInSummary(summary, locale string) map[string]struct{} {
-	tokens, offsets := tokenizeForSummaryMatchWithOffsets(summary)
+	tokens := tokenizeForSummaryMatch(summary)
 	if len(tokens) == 0 {
 		return map[string]struct{}{}
 	}
@@ -712,9 +778,6 @@ func issueIDsMentionedInSummary(summary, locale string) map[string]struct{} {
 		if spanOverlapsUsed(used, sp.start, sp.width) {
 			continue
 		}
-		if summaryMatchNegated(tokens, offsets, sp.start, locale, summary) {
-			continue
-		}
 		for k := sp.start; k < sp.start+sp.width; k++ {
 			used[k] = true
 		}
@@ -734,97 +797,10 @@ func issueIDsMentionedInSummary(summary, locale string) map[string]struct{} {
 			if id == "fine_lines" && tok == "outline" {
 				continue
 			}
-			if summaryMatchNegated(tokens, offsets, i, locale, summary) {
-				continue
-			}
 			out[id] = struct{}{}
 		}
 	}
 	return out
-}
-
-func negationPhraseLists(locale string) [][]string {
-	if strings.EqualFold(locale, "en") {
-		return [][]string{
-			{"no"}, {"not"}, {"without"}, {"free", "of"},
-		}
-	}
-	return [][]string{
-		{"không", "có"}, {"không", "thấy"}, {"không", "bị"},
-		{"chưa", "thấy"}, {"chưa", "có"}, {"không", "còn"},
-	}
-}
-
-// summaryMatchNegated reports whether a keyword at matchStart is denied by a negation phrase up to ~3 tokens earlier in the same clause.
-func summaryMatchNegated(tokens []string, tokenOffsets []int, matchStart int, locale, summary string) bool {
-	if matchStart <= 0 {
-		return false
-	}
-	clauseTok := clauseTokenIndex(tokens, tokenOffsets, summary, matchStart)
-	windowStart := matchStart - 3
-	if windowStart < clauseTok {
-		windowStart = clauseTok
-	}
-	for _, phrase := range negationPhraseLists(locale) {
-		if len(phrase) == 0 || len(phrase) > matchStart-windowStart {
-			continue
-		}
-		for end := matchStart; end > windowStart; end-- {
-			start := end - len(phrase)
-			if start < clauseTok {
-				continue
-			}
-			if phraseTokensEqual(tokens[start:end], phrase, locale) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func clauseTokenIndex(tokens []string, tokenOffsets []int, summary string, matchStart int) int {
-	if matchStart >= len(tokenOffsets) {
-		return 0
-	}
-	clauseByte := findClauseByteStart(summary, tokenOffsets[matchStart])
-	for i := 0; i < matchStart; i++ {
-		if tokenOffsets[i] >= clauseByte {
-			return i
-		}
-	}
-	return 0
-}
-
-func findClauseByteStart(summary string, bytePos int) int {
-	if bytePos <= 0 {
-		return 0
-	}
-	for i := bytePos - 1; i >= 0; i-- {
-		switch summary[i] {
-		case ',', ';', ':':
-			return i + 1
-		case '!', '?', '\n':
-			return i + 1
-		case '.':
-			if isDecimalPointAt(summary, i) || inEllipsisRun(summary, i) || isDotInVVAbbrevAt(summary, i) {
-				continue
-			}
-			return i + 1
-		}
-	}
-	return 0
-}
-
-func phraseTokensEqual(tokens, phrase []string, locale string) bool {
-	if len(tokens) != len(phrase) {
-		return false
-	}
-	for i := range phrase {
-		if !summaryTokensEqual(tokens[i], phrase[i], locale) {
-			return false
-		}
-	}
-	return true
 }
 
 func summaryTokenIsDarkSpotMarker(tokens []string, i int) bool {
@@ -1017,6 +993,11 @@ func tokenizeForSummaryMatchWithOffsets(s string) ([]string, []int) {
 				tokenStart = byteIdx
 			}
 			b.WriteRune(r)
+		} else if (r == '\'' || r == '\u2019') && b.Len() > 0 {
+			if tokenStart < 0 {
+				tokenStart = byteIdx
+			}
+			b.WriteRune('\'')
 		} else {
 			flush()
 		}
@@ -1088,6 +1069,36 @@ func stripOilyFromLegacyOnboardingConcerns(ids []string) []string {
 		out = append(out, id)
 	}
 	return out
+}
+
+// EnsureOnboardingSkinAnalyzeSlices makes nil issue slices JSON-marshal as [] for older stored payloads.
+func EnsureOnboardingSkinAnalyzeSlices(a *dto.OnboardingSkinAnalyzeResponse) {
+	if a == nil {
+		return
+	}
+	if a.Issues == nil {
+		a.Issues = []dto.OnboardingSkinIssue{}
+	}
+	for i := range a.Issues {
+		if a.Issues[i].Zones == nil {
+			a.Issues[i].Zones = []string{}
+		}
+		if a.Issues[i].Use == nil {
+			a.Issues[i].Use = []string{}
+		}
+		if a.Issues[i].Avoid == nil {
+			a.Issues[i].Avoid = []string{}
+		}
+	}
+}
+
+func applyOnboardingPostVisionScrubAndAlign(out *dto.OnboardingSkinAnalyzeResponse, locale string) {
+	if out == nil {
+		return
+	}
+	scrubOnboardingResponseVoice(out, locale)
+	out.Summary = alignOnboardingSummaryWithIssues(out.Summary, out.Issues, locale, out.PhotoQuality.Sufficient)
+	EnsureOnboardingSkinAnalyzeSlices(out)
 }
 
 func scrubOnboardingResponseVoice(out *dto.OnboardingSkinAnalyzeResponse, locale string) {

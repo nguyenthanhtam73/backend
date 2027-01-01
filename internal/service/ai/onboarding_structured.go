@@ -353,13 +353,23 @@ func inferConcernTypesFromObservations(add func(string), obs dto.OnboardingSkinO
 	}
 }
 
-func normalizeSummary(raw, detailed string, severity string, locale string) string {
+func normalizeOnboardingSummary(raw, detailed string, severity string, locale string) string {
+	return normalizeSummary(raw, detailed, severity, locale, true)
+}
+
+func normalizeSummary(raw, detailed string, severity string, locale string, allowEmptyDefault bool) string {
 	s := strings.TrimSpace(raw)
 	if s == "" {
+		if allowEmptyDefault {
+			return ""
+		}
 		s = firstSentences(detailed, 2)
 	}
 	s = scrubForbiddenSummaryClaims(s, severity)
 	if s == "" {
+		if allowEmptyDefault {
+			return ""
+		}
 		if strings.EqualFold(locale, "en") {
 			switch severity {
 			case SeverityDense:
@@ -436,5 +446,5 @@ func applyStructuredOnboardingFields(out *dto.OnboardingSkinAnalyzeResponse, raw
 	out.PrimaryRegions = normalizePrimaryRegions(rawRegions, obs, out.DetailedObservations)
 	out.ConcernTypes = normalizeConcernTypes(rawConcernTypes, out.MainConcerns, obs)
 	out.Phase = normalizePhase(rawPhase, out.SeverityLevel, obs)
-	out.Summary = normalizeSummary(rawSummary, out.DetailedObservations, out.SeverityLevel, locale)
+	out.Summary = normalizeOnboardingSummary(rawSummary, out.DetailedObservations, out.SeverityLevel, locale)
 }

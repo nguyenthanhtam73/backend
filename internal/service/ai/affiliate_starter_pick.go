@@ -113,6 +113,7 @@ func StripAffiliateFromOnboardingSnapshot(snapshot []byte, locale string) []byte
 			if json.Unmarshal(saBytes, &sa) == nil {
 				sa.ProductSuggestions = nil
 				sa.ProductGuidance = StripAffiliateFromProductGuidance(sa.ProductGuidance, locale)
+				EnsureOnboardingSkinAnalyzeSlices(&sa)
 				snap["skin_analysis"] = sa
 				changed = true
 			}

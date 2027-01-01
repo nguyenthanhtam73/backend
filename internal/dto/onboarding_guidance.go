@@ -5,7 +5,7 @@ package dto
 type OnboardingProductGuidanceRequest struct {
 	Locale   string   `json:"locale"`
 	SkinType string   `json:"skin_type"` // dry|oily|combo|normal|sensitive|prefer_not
-	Goal     string   `json:"goal"`      // glow|clear_acne|barrier|anti_aging|even_tone|unsure
+	Goal     string   `json:"goal"`      // glow|clear_acne|barrier|anti_aging|even_tone (accepted input)|unsure
 	Concerns []string `json:"concerns"`  // stable concern ids picked on step 1
 }
 

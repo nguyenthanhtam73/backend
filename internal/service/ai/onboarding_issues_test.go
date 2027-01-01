@@ -103,7 +103,6 @@ func TestAlignSummary_KeepsModelSummaryFixtures(t *testing.T) {
 		id      string
 		summary string
 	}{
-		{"uneven_tone", "Da không đều màu ở hai má."},
 		{"acne", "Trên ảnh thấy vài nốt đỏ nhỏ ở cằm."},
 		{"acne", "Má bạn đang có mụn ẩn, bề mặt hơi gồ ghề."},
 		{"dark_spots", "Có vài đốm thâm sau mụn ở má."},
@@ -119,16 +118,18 @@ func TestAlignSummary_KeepsModelSummaryFixtures(t *testing.T) {
 
 func TestAlignSummary_KhoDoesNotMatchKhong(t *testing.T) {
 	t.Parallel()
-	issues := []dto.OnboardingSkinIssue{{ID: "uneven_tone", Level: "mild", Why: "x"}}
+	issues := []dto.OnboardingSkinIssue{{ID: "dryness", Level: "mild", Why: "x"}}
+	// «không» triggers hard negation rule — must replace even when uneven-tone words appear.
 	summary := "Da không đều màu ở hai má."
 	got := alignOnboardingSummaryWithIssues(summary, issues, "vi", true)
-	if got != summary {
-		t.Fatalf("got %q", got)
+	if got == summary {
+		t.Fatal("negation summary must be replaced")
 	}
 	// dryness keyword "khô" alone must not stick if only uneven_tone in list
+	unevenOnly := []dto.OnboardingSkinIssue{{ID: "uneven_tone", Level: "mild", Why: "x"}}
 	badDry := "Da bạn hơi khô."
-	got2 := alignOnboardingSummaryWithIssues(badDry, issues, "vi", true)
-	if strings.Contains(strings.ToLower(got2), "khô") && !strings.Contains(strings.ToLower(got2), "không đều") {
+	got2 := alignOnboardingSummaryWithIssues(badDry, unevenOnly, "vi", true)
+	if strings.Contains(strings.ToLower(got2), "khô") && !strings.Contains(strings.ToLower(got2), "đều màu") {
 		t.Fatalf("fallback should follow uneven_tone: %q", got2)
 	}
 }
@@ -310,22 +311,30 @@ func TestSplitBrandSentences_DecimalEllipsisVVSemicolon(t *testing.T) {
 	}
 }
 
-func TestAlignSummary_NegationClauseBoundaries(t *testing.T) {
+func TestAlignSummary_NegationHardRuleMustReplace(t *testing.T) {
 	t.Parallel()
-	keep := []struct {
+	replace := []struct {
 		locale string
-		id     string
+		ids    []string
 		s      string
 	}{
-		{"vi", "acne", "Chưa có thâm, có mụn ở cằm."},
-		{"en", "dryness", "Without redness, slightly dry cheeks."},
-		{"en", "acne", "There is no doubt: small breakouts on the chin."},
+		{"vi", []string{"acne"}, "Da không hề có mụn."},
+		{"vi", []string{"acne"}, "Da chẳng có mụn nào."},
+		{"vi", []string{"acne"}, "Không thấy mụn viêm hay mụn ẩn."},
+		{"vi", []string{"redness"}, "Da không đỏ."},
+		{"en", []string{"oily"}, "Skin isn't oily."},
+		{"vi", []string{"redness", "acne"}, "Má hơi đỏ nhưng không có mụn."},
+		{"vi", []string{"uneven_tone"}, "Da không đều màu ở hai má."},
+		{"en", []string{"acne", "dryness"}, "No breakouts, slightly dry cheeks."},
 	}
-	for _, tc := range keep {
-		issues := []dto.OnboardingSkinIssue{{ID: tc.id, Level: "mild", Why: "x"}}
+	for _, tc := range replace {
+		issues := make([]dto.OnboardingSkinIssue, len(tc.ids))
+		for i, id := range tc.ids {
+			issues[i] = dto.OnboardingSkinIssue{ID: id, Level: "mild", Why: "x"}
+		}
 		got := alignOnboardingSummaryWithIssues(tc.s, issues, tc.locale, true)
-		if got != tc.s {
-			t.Fatalf("keep %q got %q", tc.s, got)
+		if got == tc.s {
+			t.Fatalf("must replace %q", tc.s)
 		}
 	}
 }
@@ -343,43 +352,6 @@ func TestAlignSummary_EmptySummaryEmptyIssues_Neutral(t *testing.T) {
 	got = alignOnboardingSummaryWithIssues("", nil, "vi", false)
 	if got != insufficientPhotoOnboardingSummary("vi") {
 		t.Fatalf("insufficient vi: %q", got)
-	}
-}
-
-func TestAlignSummary_NegationAwareness(t *testing.T) {
-	t.Parallel()
-	keep := []struct {
-		locale string
-		id     string
-		s      string
-	}{
-		{"vi", "dryness", "Không thấy đỏ, da hơi khô."},
-		{"vi", "acne", "Chưa thấy thâm, có vài nốt mụn ở cằm."},
-	}
-	for _, tc := range keep {
-		issues := []dto.OnboardingSkinIssue{{ID: tc.id, Level: "mild", Why: "x"}}
-		got := alignOnboardingSummaryWithIssues(tc.s, issues, tc.locale, true)
-		if got != tc.s {
-			t.Fatalf("keep %q got %q", tc.s, got)
-		}
-	}
-	replace := []struct {
-		locale string
-		ids    []string
-		s      string
-	}{
-		{"vi", []string{"acne", "dryness"}, "Không có mụn, chỉ hơi khô ở má."},
-		{"en", []string{"acne", "dryness"}, "No breakouts, slightly dry cheeks."},
-	}
-	for _, tc := range replace {
-		issues := make([]dto.OnboardingSkinIssue, len(tc.ids))
-		for i, id := range tc.ids {
-			issues[i] = dto.OnboardingSkinIssue{ID: id, Level: "mild", Why: "x"}
-		}
-		got := alignOnboardingSummaryWithIssues(tc.s, issues, tc.locale, true)
-		if got == tc.s {
-			t.Fatalf("must replace %q", tc.s)
-		}
 	}
 }
 
@@ -424,7 +396,7 @@ func TestAlignSummary_VIKeepsRound2Fixtures(t *testing.T) {
 		id, summary string
 	}{
 		{"dryness", "Má hơi khô và bong nhẹ."},
-		{"redness", "Hai má đỏ nhẹ, không có nốt."},
+		{"redness", "Hai má đỏ nhẹ ở hai bên."},
 		{"oily", "Da dầu ở trán và mũi."},
 		{"oily", "Trán hơi nhờn."},
 		{"texture", "Bề mặt má gồ ghề."},
@@ -449,9 +421,9 @@ func TestAlignSummary_TableKeepAndReplace(t *testing.T) {
 		{"vi", "acne", "Da có mụn viêm rải rác ở trán."},
 		{"vi", "dark_spots", "Thấy đốm thâm nhẹ hai bên má."},
 		{"vi", "large_pores", "Lỗ chân lông to rõ ở mũi."},
-		{"vi", "uneven_tone", "Má trông hơi không đều màu."},
 		{"en", "acne", "Several small pimples on the chin."},
-		{"en", "redness", "Both cheeks look a bit red, no bumps."},
+		{"en", "uneven_tone", "Uneven tone on the cheeks."},
+		{"en", "redness", "Both cheeks look a bit red and smooth."},
 		{"en", "texture", "Cheek texture looks rough."},
 		{"en", "dark_spots", "Hyperpigmentation on the upper cheek."},
 		{"en", "large_pores", "Enlarged pores on the nose."},
@@ -491,8 +463,7 @@ func TestAlignSummaryAfterScrub_PronounThenAgreement(t *testing.T) {
 		Issues:  issues,
 		Summary: "Má mày có vài nốt đỏ nhỏ.",
 	}
-	scrubOnboardingResponseVoice(out, "vi")
-	out.Summary = alignOnboardingSummaryWithIssues(out.Summary, out.Issues, "vi", true)
+	applyOnboardingPostVisionScrubAndAlign(out, "vi")
 	if strings.Contains(strings.ToLower(out.Summary), "mày") {
 		t.Fatalf("scrubbed %q", out.Summary)
 	}
@@ -578,5 +549,119 @@ func TestOnboardingConcernNeedles_EvenTone(t *testing.T) {
 	needles := onboardingConcernNeedles("even_tone", nil)
 	if len(needles) < 2 {
 		t.Fatalf("%v", needles)
+	}
+}
+
+func TestNormalizeOnboardingIssueLevel_UnknownDropped(t *testing.T) {
+	t.Parallel()
+	for _, lvl := range []string{"severe", "high"} {
+		raw := []onboardingIssueRaw{{ID: "acne", Level: lvl, Why: "Nhiều nốt đỏ."}}
+		got := normalizeOnboardingIssuesFromModel(raw, "vi")
+		if len(got) != 0 {
+			t.Fatalf("level %q should drop issue: %+v", lvl, got)
+		}
+	}
+}
+
+func TestNormalizeOnboardingSummary_AllowsEmpty(t *testing.T) {
+	t.Parallel()
+	if got := normalizeOnboardingSummary("", "", SeverityMild, "vi"); got != "" {
+		t.Fatalf("got %q", got)
+	}
+	if got := normalizeSummary("", "Má đỏ.", SeverityMild, "vi", false); got == "" {
+		t.Fatal("non-onboarding path should still default empty summary")
+	}
+}
+
+func TestSplitOnboardingSentenceSpans_HonorificDrJart(t *testing.T) {
+	t.Parallel()
+	s := "Thử Dr. Jart cream; má hơi đỏ."
+	spans := splitOnboardingSentenceSpans(s)
+	if len(spans) != 2 {
+		t.Fatalf("got %d spans", len(spans))
+	}
+	first := s[spans[0][0]:spans[0][1]]
+	if !strings.Contains(first, "Dr. Jart") {
+		t.Fatalf("first span %q", first)
+	}
+}
+
+func TestScrubOnboardingText_BetaWholeWordOnly(t *testing.T) {
+	t.Parallel()
+	if got := scrubOnboardingUserText("Có betaine dịu da.", "vi"); got == "" {
+		t.Fatal("betaine must stay")
+	}
+	if got := scrubOnboardingUserText("Dùng Beta acid.", "vi"); got != "" {
+		t.Fatalf("whole-word Beta banned, got %q", got)
+	}
+}
+
+func TestEnsureOnboardingSkinAnalyzeSlices_MissingIssuesJSON(t *testing.T) {
+	t.Parallel()
+	var sa dto.OnboardingSkinAnalyzeResponse
+	if err := json.Unmarshal([]byte(`{"summary":"ok"}`), &sa); err != nil {
+		t.Fatal(err)
+	}
+	EnsureOnboardingSkinAnalyzeSlices(&sa)
+	if sa.Issues == nil {
+		t.Fatal("nil issues")
+	}
+	b, err := json.Marshal(sa)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"issues":[]`) {
+		t.Fatalf("%s", b)
+	}
+}
+
+func TestStripAffiliateFromOnboardingSnapshot_SkinAnalysisIssuesEmptyArray(t *testing.T) {
+	t.Parallel()
+	snap, _ := json.Marshal(map[string]any{
+		"skin_analysis": map[string]any{"summary": "ok"},
+	})
+	out := StripAffiliateFromOnboardingSnapshot(snap, "vi")
+	var parsed struct {
+		SkinAnalysis struct {
+			Issues []any `json:"issues"`
+		} `json:"skin_analysis"`
+	}
+	if err := json.Unmarshal(out, &parsed); err != nil {
+		t.Fatal(err)
+	}
+	if parsed.SkinAnalysis.Issues == nil {
+		t.Fatal("issues must not be null")
+	}
+}
+
+func TestOnboardingAnalyzeFlow_EmptySummaryInsufficientPhoto(t *testing.T) {
+	t.Parallel()
+	raw := onboardingVisionRaw{
+		PhotoQuality:     "poor",
+		Summary:          "",
+		SkinObservations: dto.OnboardingSkinObservations{OverallSkinType: "normal"},
+		SeverityLevel:    "mild",
+	}
+	out := mapOnboardingVisionRaw(raw, "vi")
+	applyOnboardingPostVisionScrubAndAlign(&out, "vi")
+	want := insufficientPhotoOnboardingSummary("vi")
+	if out.Summary != want {
+		t.Fatalf("got %q want %q", out.Summary, want)
+	}
+}
+
+func TestOnboardingAnalyzeFlow_EmptySummaryNeutralClearPhoto(t *testing.T) {
+	t.Parallel()
+	raw := onboardingVisionRaw{
+		PhotoQuality:     "good",
+		Summary:          "",
+		SkinObservations: dto.OnboardingSkinObservations{OverallSkinType: "normal"},
+		SeverityLevel:    "mild",
+	}
+	out := mapOnboardingVisionRaw(raw, "vi")
+	applyOnboardingPostVisionScrubAndAlign(&out, "vi")
+	want := neutralEmptyOnboardingSummary("vi")
+	if out.Summary != want {
+		t.Fatalf("got %q want %q", out.Summary, want)
 	}
 }

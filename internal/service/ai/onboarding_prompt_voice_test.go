@@ -71,8 +71,7 @@ func TestOnboardingVisionMap_NoMayInScrubbedOutput(t *testing.T) {
 		PhotoQuality:     "good",
 	}
 	out := mapOnboardingVisionRaw(raw, "vi")
-	scrubOnboardingResponseVoice(&out, "vi")
-	out.Summary = alignOnboardingSummaryWithIssues(out.Summary, out.Issues, "vi", true)
+	applyOnboardingPostVisionScrubAndAlign(&out, "vi")
 	for _, s := range []string{out.Summary, out.DetailedObservations, out.Issues[0].Why} {
 		if strings.Contains(strings.ToLower(s), "mày") || strings.Contains(strings.ToLower(s), "tao") {
 			t.Fatalf("still contains banned pronoun: %q", s)
