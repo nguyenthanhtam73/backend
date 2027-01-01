@@ -71,65 +71,18 @@ func autofillOnboardingIssues(p autofillOnboardingIssuesParams) ([]dto.Onboardin
 	return out, added, oilyRaised
 }
 
-func concernTypesFromRawVisionJSON(rawConcernTypes, rawMainConcerns []string) []string {
-	out := make([]string, 0, len(rawConcernTypes)+len(rawMainConcerns))
-	seen := map[string]struct{}{}
-	add := func(label string) {
-		id := mapConcernTypeLabel(label)
-		if id == "" {
-			return
-		}
-		if _, dup := seen[id]; dup {
-			return
-		}
-		seen[id] = struct{}{}
-		out = append(out, id)
-	}
-	for _, r := range rawConcernTypes {
-		add(r)
-	}
-	for _, r := range rawMainConcerns {
-		add(r)
-	}
-	return out
-}
-
-func profileConcernsFromRawMainConcerns(rawMain []string) []string {
-	out := make([]string, 0, len(rawMain))
-	seen := map[string]struct{}{}
-	for _, label := range rawMain {
-		id := mapOnboardingConcernLabel(label)
-		if id == "" {
-			continue
-		}
-		if _, dup := seen[id]; dup {
-			continue
-		}
-		seen[id] = struct{}{}
-		out = append(out, id)
-	}
-	return out
-}
-
 func collectVisionAutofillIssueSignals(rawConcernTypes, rawMainConcerns []string, obs dto.OnboardingSkinObservations) map[string]struct{} {
 	want := map[string]struct{}{}
-	add := func(signal string) {
-		id := MapConcernTypeToOnboardingIssueID(signal)
-		if id == "" {
-			id = mapVisionConcernLabelToIssueID(signal)
-		}
-		if id == "" {
-			id = userConcernToOnboardingIssueID(signal)
-		}
+	addIssue := func(id string) {
 		if id != "" {
 			want[id] = struct{}{}
 		}
 	}
-	for _, ct := range concernTypesFromRawVisionJSON(rawConcernTypes, rawMainConcerns) {
-		add(ct)
+	for _, ct := range concernTypeEnumsFromRaw(rawConcernTypes) {
+		addIssue(MapConcernTypeToOnboardingIssueID(ct))
 	}
-	for _, c := range profileConcernsFromRawMainConcerns(rawMainConcerns) {
-		add(c)
+	for id := range autofillIssueSignalsFromRawMainConcerns(rawMainConcerns) {
+		addIssue(id)
 	}
 	if obsBlocksAutofillAcneTile(obs) {
 		delete(want, "acne")
@@ -147,10 +100,10 @@ func obsBlocksAutofillAcneTile(obs dto.OnboardingSkinObservations) bool {
 }
 
 func visionRawSignalsIncludeOiliness(rawConcernTypes, rawMainConcerns []string) bool {
-	if concernTypesIncludeOiliness(concernTypesFromRawVisionJSON(rawConcernTypes, rawMainConcerns)) {
+	if concernTypesIncludeOiliness(concernTypeEnumsFromRaw(rawConcernTypes)) {
 		return true
 	}
-	for _, id := range profileConcernsFromRawMainConcerns(rawMainConcerns) {
+	for id := range autofillIssueSignalsFromRawMainConcerns(rawMainConcerns) {
 		if id == "oily" {
 			return true
 		}
@@ -394,14 +347,6 @@ func normalizeOnboardingIssueListItem(s string) string {
 	return strings.Join(strings.Fields(s), " ")
 }
 
-func onboardingIssueListFirstWords(norm string, n int) string {
-	fields := strings.Fields(norm)
-	if len(fields) > n {
-		fields = fields[:n]
-	}
-	return strings.Join(fields, " ")
-}
-
 func onboardingIssueListItemsSemanticallyDuplicate(a, b string) bool {
 	na := normalizeOnboardingIssueListItem(a)
 	nb := normalizeOnboardingIssueListItem(b)
@@ -411,13 +356,5 @@ func onboardingIssueListItemsSemanticallyDuplicate(a, b string) bool {
 	if na == nb {
 		return true
 	}
-	if strings.HasPrefix(nb, na) || strings.HasPrefix(na, nb) {
-		return true
-	}
-	if len(strings.Fields(na)) >= 4 && len(strings.Fields(nb)) >= 4 {
-		if onboardingIssueListFirstWords(na, 4) == onboardingIssueListFirstWords(nb, 4) {
-			return true
-		}
-	}
-	return false
+	return strings.HasPrefix(nb, na) || strings.HasPrefix(na, nb)
 }

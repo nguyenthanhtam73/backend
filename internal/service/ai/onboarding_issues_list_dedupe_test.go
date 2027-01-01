@@ -33,14 +33,14 @@ func TestDedupeOnboardingIssueItems_ExactAndPunctuation(t *testing.T) {
 	}
 }
 
-func TestDedupeOnboardingIssueItems_DifferentFourthWordKept(t *testing.T) {
+func TestDedupeOnboardingIssueItems_PrefixDupVsDifferentProductKept(t *testing.T) {
 	t.Parallel()
 	issues := []dto.OnboardingSkinIssue{
-		{ID: "redness", Why: "x", Use: []string{"Sữa rửa mặt không hương liệu"}, Avoid: []string{}},
-		{ID: "oily", Why: "y", Use: []string{"Sữa rửa mặt dạng gel dịu nhẹ"}, Avoid: []string{}},
+		{ID: "a", Why: "x", Use: []string{"Kem dưỡng dạng gel mỏng nhẹ"}, Avoid: []string{}},
+		{ID: "b", Why: "y", AutoFilled: true, Use: []string{"Kem dưỡng dạng kem đặc hơn"}, Avoid: []string{}},
 	}
 	dedupeOnboardingIssueListItemsAcrossTiles(issues)
 	if len(issues[0].Use) != 1 || len(issues[1].Use) != 1 {
-		t.Fatalf("both kept: %+v", issues)
+		t.Fatalf("gel vs kem must both stay: %+v", issues)
 	}
 }
