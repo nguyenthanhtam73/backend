@@ -216,7 +216,7 @@ func Router(app *fiber.App, cfg *config.Config, db *gorm.DB, tok *token.Service,
 	var onboardingAnalyzeH *OnboardingAnalyzeHandler
 	if cfg != nil {
 		onboardingAnalyzeH = NewOnboardingAnalyzeHandler(cfg)
-		api.Post("/onboarding/analyze-skin", jwtOptional, onboardingAnalyzeGlobalAnon, onboardingAnalyzePerKey, onboardingAnalyzeH.AnalyzeSkin)
+		api.Post("/onboarding/analyze-skin", jwtOptional, onboardingAnalyzePerKey, onboardingAnalyzeGlobalAnon, onboardingAnalyzeH.AnalyzeSkin)
 		// No model call — catalog matching only, so it skips the AI limiter.
 		api.Post("/onboarding/product-guidance", jwtOptional, onboardingAnalyzeH.ProductGuidance)
 	}

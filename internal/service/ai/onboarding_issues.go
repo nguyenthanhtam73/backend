@@ -64,10 +64,10 @@ func finalizeOnboardingIssues(rawIssues []onboardingIssueRaw, photoSufficient bo
 	}
 	modelOrder := modelOrderFromRawIssues(rawIssues)
 	out := normalizeOnboardingIssuesFromModel(rawIssues, locale)
+	sortOnboardingIssues(out, userConcerns, modelOrder)
 	if len(out) > maxOnboardingIssues {
 		out = out[:maxOnboardingIssues]
 	}
-	sortOnboardingIssues(out, userConcerns, modelOrder)
 	return out
 }
 
@@ -181,7 +181,7 @@ func visionIssueIDsMissingFromList(concernTypes, concerns []string, issues []dto
 			want["large_pores"] = struct{}{}
 		case "redness", "redness_irritation":
 			want["redness"] = struct{}{}
-		case "uneven_texture":
+		case "uneven_texture", "texture", "rough_texture":
 			want["texture"] = struct{}{}
 		}
 	}

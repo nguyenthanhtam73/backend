@@ -2,7 +2,6 @@ package ai
 
 import (
 	"encoding/json"
-	"fmt"
 	"strings"
 	"testing"
 
@@ -690,25 +689,36 @@ func TestOnboardingAnalyzeFlow_EmptySummaryInsufficientPhoto(t *testing.T) {
 	}
 }
 
-func TestFinalizeOnboardingIssues_CapAtFour(t *testing.T) {
+func TestFinalizeOnboardingIssues_SortBeforeCapKeepsMarked(t *testing.T) {
 	t.Parallel()
-	raw := make([]onboardingIssueRaw, 6)
-	for i := range raw {
-		raw[i] = onboardingIssueRaw{
-			ID:    "acne",
-			Level: "mild",
-			Why:   fmt.Sprintf("Nốt %d.", i+1),
-		}
+	levels := map[string]string{
+		"acne": "mild", "oily": "moderate", "redness": "moderate",
+		"dark_spots": "marked", "texture": "marked", "large_pores": "mild",
 	}
-	// dedupe keeps first id only — use distinct ids
-	ids := []string{"acne", "oily", "redness", "dryness", "texture", "large_pores"}
-	for i := range raw {
-		raw[i].ID = ids[i]
-		raw[i].Why = "Vùng rõ trên ảnh."
+	order := []string{"acne", "oily", "redness", "dark_spots", "texture", "large_pores"}
+	raw := make([]onboardingIssueRaw, len(order))
+	for i, id := range order {
+		raw[i] = onboardingIssueRaw{ID: id, Level: levels[id], Why: "Vùng rõ trên ảnh."}
 	}
 	got := finalizeOnboardingIssues(raw, true, "vi", nil)
 	if len(got) != 4 {
 		t.Fatalf("cap 4: got %d", len(got))
+	}
+	want := []string{"dark_spots", "texture", "oily", "redness"}
+	for i, id := range want {
+		if got[i].ID != id {
+			t.Fatalf("got %+v want ids %v", got, want)
+		}
+	}
+}
+
+func TestVisionIssueIDsMissingFromList_TextureConcernType(t *testing.T) {
+	t.Parallel()
+	for _, ct := range []string{"texture", "rough_texture"} {
+		missing := visionIssueIDsMissingFromList([]string{ct}, nil, nil)
+		if len(missing) != 1 || missing[0] != "texture" {
+			t.Fatalf("%s: %v", ct, missing)
+		}
 	}
 }
 

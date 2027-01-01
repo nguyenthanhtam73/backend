@@ -16,7 +16,7 @@ import (
 	"github.com/dadiary/backend/pkg/response"
 )
 
-const onboardingAnalyzeRateLimitMessage = "Too many requests. Bạn thử lại sau ít phút nhé."
+const onboardingAnalyzeRateLimitMessage = "Bạn thử lại sau ít phút nhé."
 
 func onboardingAnalyzeLimitReached(c *fiber.Ctx) error {
 	return response.Error(

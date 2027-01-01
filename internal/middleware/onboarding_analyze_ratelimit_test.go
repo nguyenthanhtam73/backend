@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/google/uuid"
 )
 
 func TestOnboardingAnalyzePerKeyLimiter_SeparateBucketsAndSixth429(t *testing.T) {
@@ -73,11 +74,56 @@ func TestOnboardingAnalyzePerKeyLimiter_SpoofedLeadingXFFSameLast(t *testing.T) 
 	}
 }
 
-func TestOnboardingAnalyzeGlobalAnonLimiter_Cap(t *testing.T) {
-	global := OnboardingAnalyzeGlobalAnonLimiter(2, time.Hour)
-	perKey := OnboardingAnalyzePerKeyLimiter(100, time.Hour)
+func TestOnboardingAnalyzeLimiter_PerKeyBeforeGlobal_PerKey429NotGlobal(t *testing.T) {
+	perKey := OnboardingAnalyzePerKeyLimiter(2, time.Hour)
+	global := OnboardingAnalyzeGlobalAnonLimiter(3, time.Hour)
 	app := fiber.New()
-	app.Post("/", global, perKey, func(c *fiber.Ctx) error { return c.SendStatus(http.StatusOK) })
+	app.Post("/", perKey, global, func(c *fiber.Ctx) error { return c.SendStatus(http.StatusOK) })
+
+	for i := 0; i < 6; i++ {
+		_ = postWithXFF(app, "192.0.2.10")
+	}
+	if code := postWithXFF(app, "192.0.2.20"); code != http.StatusOK {
+		t.Fatalf("different IP should not inherit global cap from per-key 429s: %d", code)
+	}
+}
+
+func TestOnboardingAnalyzeGlobalAnonLimiter_LoggedInSkipsGlobal(t *testing.T) {
+	perKey := OnboardingAnalyzePerKeyLimiter(1, time.Hour)
+	global := OnboardingAnalyzeGlobalAnonLimiter(1, time.Hour)
+	app := fiber.New()
+	uid := uuid.MustParse("11111111-1111-1111-1111-111111111111")
+	auth := func(c *fiber.Ctx) error {
+		if c.Get("X-Auth-Test") == "user" {
+			c.Locals(LocalsUserID, uid)
+		}
+		return c.Next()
+	}
+	app.Post("/", auth, perKey, global, func(c *fiber.Ctx) error { return c.SendStatus(http.StatusOK) })
+
+	if code := postWithXFF(app, "192.0.2.1"); code != http.StatusOK {
+		t.Fatalf("anon: %d", code)
+	}
+	if code := postWithXFF(app, "192.0.2.2"); code != http.StatusTooManyRequests {
+		t.Fatalf("global cap: %d", code)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/", nil)
+	req.Header.Set("X-Forwarded-For", "192.0.2.2")
+	req.Header.Set("X-Auth-Test", "user")
+	resp, err := app.Test(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("logged-in should skip global cap: %d", resp.StatusCode)
+	}
+}
+
+func TestOnboardingAnalyzeGlobalAnonLimiter_Cap(t *testing.T) {
+	perKey := OnboardingAnalyzePerKeyLimiter(100, time.Hour)
+	global := OnboardingAnalyzeGlobalAnonLimiter(2, time.Hour)
+	app := fiber.New()
+	app.Post("/", perKey, global, func(c *fiber.Ctx) error { return c.SendStatus(http.StatusOK) })
 	for _, xff := range []string{"192.0.2.1", "192.0.2.2"} {
 		if code := postWithXFF(app, xff); code != http.StatusOK {
 			t.Fatalf("%s: %d", xff, code)
@@ -99,6 +145,9 @@ func TestOnboardingAnalyzeGlobalAnonLimiter_Cap(t *testing.T) {
 	}
 	if env.Error.Code != "rate_limited" {
 		t.Fatalf("code %q", env.Error.Code)
+	}
+	if env.Error.Message != onboardingAnalyzeRateLimitMessage {
+		t.Fatalf("message %q", env.Error.Message)
 	}
 	if !bytes.Contains(body, []byte("Bạn thử lại sau ít phút nhé")) {
 		t.Fatalf("message %s", body)
