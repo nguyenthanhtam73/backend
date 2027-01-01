@@ -3,6 +3,7 @@ package middleware
 import (
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -14,6 +15,55 @@ import (
 	"github.com/dadiary/backend/internal/domain"
 	"github.com/dadiary/backend/pkg/response"
 )
+
+const onboardingAnalyzeRateLimitMessage = "Too many requests. Bạn thử lại sau ít phút nhé."
+
+func onboardingAnalyzeLimitReached(c *fiber.Ctx) error {
+	return response.Error(
+		c,
+		fiber.StatusTooManyRequests,
+		"rate_limited",
+		onboardingAnalyzeRateLimitMessage,
+	)
+}
+
+// OnboardingAnalyzeGlobalAnonLimiter caps anonymous onboarding analyze-skin calls process-wide.
+func OnboardingAnalyzeGlobalAnonLimiter(max int, window time.Duration) fiber.Handler {
+	inner := limiter.New(limiter.Config{
+		Max:        max,
+		Expiration: window,
+		KeyGenerator: func(*fiber.Ctx) string {
+			return "onboarding_analyze_global"
+		},
+		LimitReached: func(c *fiber.Ctx) error {
+			slog.Warn("onboarding_analyze_global_cap")
+			return onboardingAnalyzeLimitReached(c)
+		},
+		SkipFailedRequests: false,
+	})
+	return func(c *fiber.Ctx) error {
+		if id, ok := c.Locals(LocalsUserID).(uuid.UUID); ok && id != uuid.Nil {
+			return c.Next()
+		}
+		return inner(c)
+	}
+}
+
+// OnboardingAnalyzePerKeyLimiter caps onboarding analyze per logged-in user or client IP.
+func OnboardingAnalyzePerKeyLimiter(max int, window time.Duration) fiber.Handler {
+	return limiter.New(limiter.Config{
+		Max:        max,
+		Expiration: window,
+		KeyGenerator: func(c *fiber.Ctx) string {
+			if id, ok := c.Locals(LocalsUserID).(uuid.UUID); ok && id != uuid.Nil {
+				return "onboarding_analyze:u:" + id.String()
+			}
+			return "onboarding_analyze:ip:" + ClientIPFromLastXForwardedFor(c)
+		},
+		LimitReached:       onboardingAnalyzeLimitReached,
+		SkipFailedRequests: false,
+	})
+}
 
 // AILimiter returns a per-user / per-IP rate limiter for expensive AI routes.
 //

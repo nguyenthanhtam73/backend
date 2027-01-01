@@ -69,11 +69,10 @@ import (
 // occasional onboarding) while keeping vendor cost predictable and stopping
 // scripted abuse. Tune via env if you ever want to expose these as config.
 const (
-	// Onboarding analyze: users often retake photos and retry analysis several
-	// times during setup. Keep a cap for cost control, but avoid locking out
-	// normal onboarding (6/hour was too tight in beta).
-	onboardingAnalyzeRateMax    = 12
-	onboardingAnalyzeRateWindow = 15 * time.Minute
+	onboardingAnalyzeRateMax              = 5
+	onboardingAnalyzeRateWindow           = time.Hour
+	onboardingAnalyzeGlobalAnonMax        = 150
+	onboardingAnalyzeGlobalAnonRateWindow = time.Hour
 
 	// Skin check create: combines moderation + multimodal vision; the most
 	// expensive endpoint. Three a minute / ~30 an hour is plenty for daily
@@ -185,7 +184,11 @@ func Router(app *fiber.App, cfg *config.Config, db *gorm.DB, tok *token.Service,
 	// Order matters: limiter must run AFTER `jwt` so the key generator can
 	// pick up the user UUID from locals; otherwise every request from one
 	// IP would share a bucket.
-	onboardingAnalyzeLimit := middleware.AILimiter(
+	onboardingAnalyzeGlobalAnon := middleware.OnboardingAnalyzeGlobalAnonLimiter(
+		onboardingAnalyzeGlobalAnonMax,
+		onboardingAnalyzeGlobalAnonRateWindow,
+	)
+	onboardingAnalyzePerKey := middleware.OnboardingAnalyzePerKeyLimiter(
 		onboardingAnalyzeRateMax,
 		onboardingAnalyzeRateWindow,
 	)
@@ -213,7 +216,7 @@ func Router(app *fiber.App, cfg *config.Config, db *gorm.DB, tok *token.Service,
 	var onboardingAnalyzeH *OnboardingAnalyzeHandler
 	if cfg != nil {
 		onboardingAnalyzeH = NewOnboardingAnalyzeHandler(cfg)
-		api.Post("/onboarding/analyze-skin", jwtOptional, onboardingAnalyzeLimit, onboardingAnalyzeH.AnalyzeSkin)
+		api.Post("/onboarding/analyze-skin", jwtOptional, onboardingAnalyzeGlobalAnon, onboardingAnalyzePerKey, onboardingAnalyzeH.AnalyzeSkin)
 		// No model call — catalog matching only, so it skips the AI limiter.
 		api.Post("/onboarding/product-guidance", jwtOptional, onboardingAnalyzeH.ProductGuidance)
 	}

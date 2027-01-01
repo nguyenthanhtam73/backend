@@ -29,7 +29,7 @@ type onboardingVisionRaw struct {
 // Entry point
 // ---------------------------------------------------------------------------
 
-func mapOnboardingVisionRaw(raw onboardingVisionRaw, locale string) dto.OnboardingSkinAnalyzeResponse {
+func mapOnboardingVisionRaw(raw onboardingVisionRaw, locale string, answers OnboardingCoachUserAnswers) dto.OnboardingSkinAnalyzeResponse {
 	obs := raw.SkinObservations
 	concerns := mapOnboardingConcerns(raw.MainConcerns, obs)
 	sufficient, confidence, tips := mapOnboardingPhotoQuality(raw.PhotoQuality, locale)
@@ -76,7 +76,8 @@ func mapOnboardingVisionRaw(raw onboardingVisionRaw, locale string) dto.Onboardi
 	// Reconcile labels with the prose BEFORE product guidance is derived — guidance keys
 	// off phase/concerns, so a wrong group here becomes wrong routine advice.
 	alignOnboardingMorphology(&out, locale)
-	out.Issues = finalizeOnboardingIssues(raw.Issues, out.PhotoQuality.Sufficient, locale)
+	out.Issues = finalizeOnboardingIssues(raw.Issues, out.PhotoQuality.Sufficient, locale, answers.Concerns)
+	auditOnboardingIssuesMissingSignals(out.ConcernTypes, out.Concerns, out.Issues)
 	guidance, suggestions := BuildOnboardingProductGuidance(
 		out.Phase,
 		out.SeverityLevel,

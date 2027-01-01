@@ -90,7 +90,7 @@ func TestMapOnboardingVision_MakeupFilterClear(t *testing.T) {
 		SkinObservations:     dto.OnboardingSkinObservations{OverallSkinType: "normal"},
 		DetailedObservations: "Da trông đều trên ảnh.",
 	}
-	out := mapOnboardingVisionRaw(raw, "vi")
+	out := mapOnboardingVisionRaw(raw, "vi", OnboardingCoachUserAnswers{})
 	if out.PhotoQuality.Sufficient {
 		t.Fatal("makeup_filter clear must mark photo insufficient")
 	}
@@ -188,7 +188,7 @@ func TestMakeupFilterJSONValueTypes(t *testing.T) {
 		SkinObservations:     dto.OnboardingSkinObservations{OverallSkinType: "normal"},
 		DetailedObservations: "Da ổn.",
 	}
-	out := mapOnboardingVisionRaw(raw, "vi")
+	out := mapOnboardingVisionRaw(raw, "vi", OnboardingCoachUserAnswers{})
 	if !out.PhotoQuality.Sufficient {
 		t.Fatal("non-string makeup_filter must not mark insufficient")
 	}

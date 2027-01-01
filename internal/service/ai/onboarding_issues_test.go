@@ -2,6 +2,7 @@ package ai
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -73,7 +74,7 @@ func TestNormalizeOnboardingIssueZones_ExactOnly(t *testing.T) {
 
 func TestFinalizeOnboardingIssues_NoSynthesizeFromConcernTypes(t *testing.T) {
 	t.Parallel()
-	got := finalizeOnboardingIssues(nil, true, "vi")
+	got := finalizeOnboardingIssues(nil, true, "vi", nil)
 	if got == nil || len(got) != 0 {
 		t.Fatalf("want empty slice, got %+v", got)
 	}
@@ -82,7 +83,7 @@ func TestFinalizeOnboardingIssues_NoSynthesizeFromConcernTypes(t *testing.T) {
 func TestFinalizeOnboardingIssues_InsufficientPhoto(t *testing.T) {
 	t.Parallel()
 	raw := []onboardingIssueRaw{{ID: "acne", Level: "mild", Why: "Nốt đỏ."}}
-	got := finalizeOnboardingIssues(raw, false, "vi")
+	got := finalizeOnboardingIssues(raw, false, "vi", nil)
 	if len(got) != 0 {
 		t.Fatalf("want [], got %+v", got)
 	}
@@ -681,11 +682,98 @@ func TestOnboardingAnalyzeFlow_EmptySummaryInsufficientPhoto(t *testing.T) {
 		SkinObservations: dto.OnboardingSkinObservations{OverallSkinType: "normal"},
 		SeverityLevel:    "mild",
 	}
-	out := mapOnboardingVisionRaw(raw, "vi")
+	out := mapOnboardingVisionRaw(raw, "vi", OnboardingCoachUserAnswers{})
 	applyOnboardingPostVisionScrubAndAlign(&out, "vi")
 	want := insufficientPhotoOnboardingSummary("vi")
 	if out.Summary != want {
 		t.Fatalf("got %q want %q", out.Summary, want)
+	}
+}
+
+func TestFinalizeOnboardingIssues_CapAtFour(t *testing.T) {
+	t.Parallel()
+	raw := make([]onboardingIssueRaw, 6)
+	for i := range raw {
+		raw[i] = onboardingIssueRaw{
+			ID:    "acne",
+			Level: "mild",
+			Why:   fmt.Sprintf("Nốt %d.", i+1),
+		}
+	}
+	// dedupe keeps first id only — use distinct ids
+	ids := []string{"acne", "oily", "redness", "dryness", "texture", "large_pores"}
+	for i := range raw {
+		raw[i].ID = ids[i]
+		raw[i].Why = "Vùng rõ trên ảnh."
+	}
+	got := finalizeOnboardingIssues(raw, true, "vi", nil)
+	if len(got) != 4 {
+		t.Fatalf("cap 4: got %d", len(got))
+	}
+}
+
+func TestSortOnboardingIssues_LevelThenUserConcern(t *testing.T) {
+	t.Parallel()
+	issues := []dto.OnboardingSkinIssue{
+		{ID: "acne", Level: "mild"},
+		{ID: "oily", Level: "moderate"},
+		{ID: "redness", Level: "marked"},
+	}
+	modelOrder := map[string]int{"acne": 0, "oily": 1, "redness": 2}
+	sortOnboardingIssues(issues, []string{"acne"}, modelOrder)
+	if issues[0].ID != "redness" || issues[1].ID != "oily" || issues[2].ID != "acne" {
+		t.Fatalf("order: %+v", issues)
+	}
+}
+
+func TestAlignSummary_MentionOrderOilyBeforeAcne(t *testing.T) {
+	t.Parallel()
+	summary := "Da bạn có dầu nhiều ở trán và mũi, kèm vài nốt mụn ở cằm."
+	oilyFirst := []dto.OnboardingSkinIssue{
+		{ID: "oily", Level: "moderate", Why: "x"},
+		{ID: "acne", Level: "mild", Why: "x"},
+	}
+	got := alignOnboardingSummaryWithIssues(summary, oilyFirst, "vi", true)
+	if got != summary {
+		t.Fatalf("keep oily-first order: %q", got)
+	}
+	acneFirst := []dto.OnboardingSkinIssue{
+		{ID: "acne", Level: "marked", Why: "x"},
+		{ID: "oily", Level: "mild", Why: "x"},
+	}
+	got2 := alignOnboardingSummaryWithIssues(summary, acneFirst, "vi", true)
+	if got2 == summary {
+		t.Fatal("must replace when issue order disagrees with summary mention order")
+	}
+}
+
+func TestVisionIssueIDsMissingFromList(t *testing.T) {
+	t.Parallel()
+	missing := visionIssueIDsMissingFromList(
+		[]string{"pih", "large_pores"},
+		[]string{"uneven_texture"},
+		[]dto.OnboardingSkinIssue{{ID: "acne", Level: "mild", Why: "x"}},
+	)
+	if len(missing) != 3 {
+		t.Fatalf("got %v", missing)
+	}
+}
+
+func TestMapOnboardingVisionRaw_MissingIssueSignalDoesNotSynthesize(t *testing.T) {
+	t.Parallel()
+	raw := onboardingVisionRaw{
+		PhotoQuality:     "good",
+		ConcernTypes:     []string{"pih"},
+		Summary:          "Có vài đốm thâm nhẹ trên má.",
+		SeverityLevel:    "mild",
+		SkinObservations: dto.OnboardingSkinObservations{OverallSkinType: "normal"},
+		Issues: []onboardingIssueRaw{{
+			ID: "acne", Level: "mild", Why: "Vài nốt đỏ ở cằm.",
+		}},
+	}
+	out := mapOnboardingVisionRaw(raw, "vi", OnboardingCoachUserAnswers{})
+	if len(out.Issues) != 1 || out.Issues[0].ID != "acne" {
+		t.Fatalf("must not add dark_spots: %+v", out.Issues)
 	}
 }
 
@@ -697,7 +785,7 @@ func TestOnboardingAnalyzeFlow_EmptySummaryNeutralClearPhoto(t *testing.T) {
 		SkinObservations: dto.OnboardingSkinObservations{OverallSkinType: "normal"},
 		SeverityLevel:    "mild",
 	}
-	out := mapOnboardingVisionRaw(raw, "vi")
+	out := mapOnboardingVisionRaw(raw, "vi", OnboardingCoachUserAnswers{})
 	applyOnboardingPostVisionScrubAndAlign(&out, "vi")
 	want := neutralEmptyOnboardingSummary("vi")
 	if out.Summary != want {

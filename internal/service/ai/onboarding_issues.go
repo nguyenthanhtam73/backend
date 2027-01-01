@@ -1,6 +1,7 @@
 package ai
 
 import (
+	"log/slog"
 	"sort"
 	"strings"
 	"unicode"
@@ -9,7 +10,7 @@ import (
 	"github.com/dadiary/backend/internal/dto"
 )
 
-const maxOnboardingIssues = 6
+const maxOnboardingIssues = 4
 const maxOnboardingIssueListItems = 2
 const maxOnboardingIssueWhyRunes = 200
 const maxOnboardingIssueItemRunes = 80
@@ -57,15 +58,154 @@ type issuePhraseRule struct {
 	phrase string
 }
 
-func finalizeOnboardingIssues(rawIssues []onboardingIssueRaw, photoSufficient bool, locale string) []dto.OnboardingSkinIssue {
+func finalizeOnboardingIssues(rawIssues []onboardingIssueRaw, photoSufficient bool, locale string, userConcerns []string) []dto.OnboardingSkinIssue {
 	if !photoSufficient {
 		return []dto.OnboardingSkinIssue{}
 	}
+	modelOrder := modelOrderFromRawIssues(rawIssues)
 	out := normalizeOnboardingIssuesFromModel(rawIssues, locale)
 	if len(out) > maxOnboardingIssues {
 		out = out[:maxOnboardingIssues]
 	}
+	sortOnboardingIssues(out, userConcerns, modelOrder)
 	return out
+}
+
+func modelOrderFromRawIssues(raw []onboardingIssueRaw) map[string]int {
+	order := map[string]int{}
+	for i := range raw {
+		id := normLower(strings.TrimSpace(raw[i].ID))
+		if _, ok := allowedOnboardingIssueIDs[id]; !ok {
+			id = MapConcernTypeToOnboardingIssueID(raw[i].ID)
+		}
+		if id == "" {
+			continue
+		}
+		if _, seen := order[id]; !seen {
+			order[id] = i
+		}
+	}
+	return order
+}
+
+func onboardingIssueLevelRank(level string) int {
+	switch normLower(level) {
+	case "marked":
+		return 3
+	case "moderate":
+		return 2
+	case "mild":
+		return 1
+	default:
+		return 0
+	}
+}
+
+func userConcernToOnboardingIssueID(concern string) string {
+	switch normLower(strings.TrimSpace(concern)) {
+	case "acne":
+		return "acne"
+	case "hyperpigmentation":
+		return "dark_spots"
+	case "oily", "oiliness":
+		return "oily"
+	case "redness":
+		return "redness"
+	case "large_pores":
+		return "large_pores"
+	case "dryness", "dehydration":
+		return "dryness"
+	case "uneven_texture":
+		return "texture"
+	case "dullness":
+		return "uneven_tone"
+	default:
+		return ""
+	}
+}
+
+func userSelectedIssueIDSet(userConcerns []string) map[string]struct{} {
+	out := map[string]struct{}{}
+	for _, c := range userConcerns {
+		if id := userConcernToOnboardingIssueID(c); id != "" {
+			out[id] = struct{}{}
+		}
+	}
+	return out
+}
+
+func sortOnboardingIssues(issues []dto.OnboardingSkinIssue, userConcerns []string, modelOrder map[string]int) {
+	if len(issues) < 2 {
+		return
+	}
+	userPick := userSelectedIssueIDSet(userConcerns)
+	sort.SliceStable(issues, func(i, j int) bool {
+		li := onboardingIssueLevelRank(issues[i].Level)
+		lj := onboardingIssueLevelRank(issues[j].Level)
+		if li != lj {
+			return li > lj
+		}
+		_, ui := userPick[issues[i].ID]
+		_, uj := userPick[issues[j].ID]
+		if ui != uj {
+			return ui && !uj
+		}
+		oi, oki := modelOrder[issues[i].ID]
+		oj, okj := modelOrder[issues[j].ID]
+		if oki && okj && oi != oj {
+			return oi < oj
+		}
+		if oki != okj {
+			return oki
+		}
+		return false
+	})
+}
+
+// auditOnboardingIssuesMissingSignals logs when vision labels a concern the issues list omits (no auto-fill).
+func auditOnboardingIssuesMissingSignals(concernTypes, concerns []string, issues []dto.OnboardingSkinIssue) {
+	missing := visionIssueIDsMissingFromList(concernTypes, concerns, issues)
+	if len(missing) == 0 {
+		return
+	}
+	slog.Warn("onboarding_issues_missing", "missing_ids", missing)
+}
+
+func visionIssueIDsMissingFromList(concernTypes, concerns []string, issues []dto.OnboardingSkinIssue) []string {
+	want := map[string]struct{}{}
+	addSignal := func(signal string) {
+		switch normLower(strings.TrimSpace(signal)) {
+		case "pih", "hyperpigmentation":
+			want["dark_spots"] = struct{}{}
+		case "large_pores":
+			want["large_pores"] = struct{}{}
+		case "redness", "redness_irritation":
+			want["redness"] = struct{}{}
+		case "uneven_texture":
+			want["texture"] = struct{}{}
+		}
+	}
+	for _, ct := range concernTypes {
+		addSignal(ct)
+	}
+	for _, c := range concerns {
+		addSignal(c)
+	}
+	if len(want) == 0 {
+		return nil
+	}
+	have := map[string]struct{}{}
+	for _, iss := range issues {
+		have[iss.ID] = struct{}{}
+	}
+	var missing []string
+	for id := range want {
+		if _, ok := have[id]; !ok {
+			missing = append(missing, id)
+		}
+	}
+	sort.Strings(missing)
+	return missing
 }
 
 func normalizeOnboardingIssuesFromModel(raw []onboardingIssueRaw, locale string) []dto.OnboardingSkinIssue {
@@ -715,7 +855,62 @@ func onboardingSummaryMatchesIssues(summary string, issues []dto.OnboardingSkinI
 	if _, ok := mentioned[issues[0].ID]; !ok {
 		return false
 	}
+	return issueMentionOrderMatchesIssues(summary, issues, locale)
+}
+
+func issueMentionOrderMatchesIssues(summary string, issues []dto.OnboardingSkinIssue, locale string) bool {
+	if len(issues) < 2 {
+		return true
+	}
+	positions := issueFirstMentionTokenIndex(summary, locale)
+	last := -1
+	for _, iss := range issues {
+		pos, ok := positions[iss.ID]
+		if !ok {
+			continue
+		}
+		if pos < last {
+			return false
+		}
+		last = pos
+	}
 	return true
+}
+
+func issueFirstMentionTokenIndex(summary, locale string) map[string]int {
+	tokens := tokenizeForSummaryMatch(summary)
+	if len(tokens) == 0 {
+		return map[string]int{}
+	}
+	out := map[string]int{}
+	record := func(id string, start int) {
+		if id == "" {
+			return
+		}
+		if prev, ok := out[id]; !ok || start < prev {
+			out[id] = start
+		}
+	}
+	for _, rule := range issuePhraseRules(locale) {
+		if start, _, ok := phraseTokenSpanMatch(tokens, rule.phrase, locale); ok {
+			record(rule.id, start)
+		}
+	}
+	for i, tok := range tokens {
+		for id, keywords := range singleTokenIssueKeywords(locale) {
+			if !summaryTokenMatchesKeywords(tok, keywords, locale) {
+				continue
+			}
+			if id == "acne" && summaryTokenIsDarkSpotMarker(tokens, i) {
+				continue
+			}
+			if id == "fine_lines" && tok == "outline" {
+				continue
+			}
+			record(id, i)
+		}
+	}
+	return out
 }
 
 func reconcileMentionedWithIssueList(

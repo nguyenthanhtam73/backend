@@ -202,7 +202,7 @@ func TestOnboardingVisionPass_AcceptsSingleImage(t *testing.T) {
 
 	cfg := &config.Config{OpenAI: config.OpenAIConfig{APIKey: "sk-test", VisionModel: "gpt-4o"}}
 	imgs := []ImageBytes{{Data: onboardingTestJPEG(1024)}}
-	out, err := onboardingVisionPass(context.Background(), cfg, srv.Client(), imgs, "vi", "gpt-4o")
+	out, err := onboardingVisionPass(context.Background(), cfg, srv.Client(), imgs, "vi", "gpt-4o", OnboardingCoachUserAnswers{})
 	if err != nil {
 		t.Fatal(err)
 	}

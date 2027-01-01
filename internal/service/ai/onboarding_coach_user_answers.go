@@ -107,6 +107,21 @@ func friendlyOnboardingGoal(raw, locale string) string {
 	}
 }
 
+func appendOnboardingVisionUserConcernsBlock(b *strings.Builder, answers OnboardingCoachUserAnswers, locale string) {
+	if len(answers.Concerns) == 0 {
+		return
+	}
+	en := strings.EqualFold(strings.TrimSpace(locale), "en")
+	b.WriteString("\n\nUSER_SELECTED_CONCERNS (before photos — if the photo clearly shows one, it MUST appear in issues[]; never invent issues not visible):\n")
+	if en {
+		b.WriteString("- Worried about: ")
+	} else {
+		b.WriteString("- Đang lo: ")
+	}
+	b.WriteString(joinFriendlyConcerns(answers.Concerns, locale))
+	b.WriteByte('\n')
+}
+
 func appendOnboardingCoachUserAnswersBlock(b *strings.Builder, answers OnboardingCoachUserAnswers, locale string) {
 	if !answers.Any() {
 		return

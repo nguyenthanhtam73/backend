@@ -19,3 +19,19 @@ func ClientIP(c *fiber.Ctx) string {
 	}
 	return c.IP()
 }
+
+// ClientIPFromLastXForwardedFor returns the last valid IP in X-Forwarded-For (Railway appends
+// the real client last; earlier hops may be spoofed). Does not trust X-Real-IP. Falls back to c.IP().
+func ClientIPFromLastXForwardedFor(c *fiber.Ctx) string {
+	xff := strings.TrimSpace(c.Get("X-Forwarded-For"))
+	if xff != "" {
+		parts := strings.Split(xff, ",")
+		for i := len(parts) - 1; i >= 0; i-- {
+			candidate := strings.TrimSpace(parts[i])
+			if ip := net.ParseIP(candidate); ip != nil {
+				return ip.String()
+			}
+		}
+	}
+	return c.IP()
+}
