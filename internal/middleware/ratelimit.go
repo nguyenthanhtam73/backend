@@ -58,7 +58,7 @@ func OnboardingAnalyzePerKeyLimiter(max int, window time.Duration) fiber.Handler
 			if id, ok := c.Locals(LocalsUserID).(uuid.UUID); ok && id != uuid.Nil {
 				return "onboarding_analyze:u:" + id.String()
 			}
-			return "onboarding_analyze:ip:" + ClientIPFromLastXForwardedFor(c)
+			return "onboarding_analyze:ip:" + ClientIP(c)
 		},
 		LimitReached:       onboardingAnalyzeLimitReached,
 		SkipFailedRequests: false,

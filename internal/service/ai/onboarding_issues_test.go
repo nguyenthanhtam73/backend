@@ -1,7 +1,9 @@
 package ai
 
 import (
+	"bytes"
 	"encoding/json"
+	"log/slog"
 	"strings"
 	"testing"
 
@@ -733,6 +735,44 @@ func TestSortOnboardingIssues_LevelThenUserConcern(t *testing.T) {
 	sortOnboardingIssues(issues, []string{"acne"}, modelOrder)
 	if issues[0].ID != "redness" || issues[1].ID != "oily" || issues[2].ID != "acne" {
 		t.Fatalf("order: %+v", issues)
+	}
+}
+
+func TestAlignSummary_PhraseOverlapThomSauMunKept(t *testing.T) {
+	t.Parallel()
+	summary := "Da bạn có thâm sau mụn ở hai má, kèm vài nốt mụn nhỏ ở cằm."
+	issues := []dto.OnboardingSkinIssue{
+		{ID: "dark_spots", Level: "moderate", Why: "x"},
+		{ID: "acne", Level: "mild", Why: "x"},
+	}
+	got := alignOnboardingSummaryWithIssues(summary, issues, "vi", true)
+	if got != summary {
+		t.Fatalf("keep %q got %q", summary, got)
+	}
+	wrongOrder := []dto.OnboardingSkinIssue{
+		{ID: "acne", Level: "marked", Why: "x"},
+		{ID: "dark_spots", Level: "mild", Why: "x"},
+	}
+	if got2 := alignOnboardingSummaryWithIssues(summary, wrongOrder, "vi", true); got2 == summary {
+		t.Fatal("must replace when acne issue is ranked before dark_spots but dark_spots mentioned first")
+	}
+}
+
+func TestAuditOnboardingIssuesMissingSignals_SkipsInsufficientPhoto(t *testing.T) {
+	t.Parallel()
+	var buf bytes.Buffer
+	h := slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelInfo})
+	old := slog.Default()
+	slog.SetDefault(slog.New(h))
+	t.Cleanup(func() { slog.SetDefault(old) })
+
+	auditOnboardingIssuesMissingSignals([]string{"pih"}, nil, nil, false)
+	if strings.Contains(buf.String(), "onboarding_issues_missing") {
+		t.Fatalf("unexpected warn: %s", buf.String())
+	}
+	auditOnboardingIssuesMissingSignals([]string{"pih"}, nil, nil, true)
+	if !strings.Contains(buf.String(), "onboarding_issues_missing") {
+		t.Fatalf("expected warn, got %s", buf.String())
 	}
 }
 

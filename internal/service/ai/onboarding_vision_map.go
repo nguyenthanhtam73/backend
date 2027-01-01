@@ -77,7 +77,7 @@ func mapOnboardingVisionRaw(raw onboardingVisionRaw, locale string, answers Onbo
 	// off phase/concerns, so a wrong group here becomes wrong routine advice.
 	alignOnboardingMorphology(&out, locale)
 	out.Issues = finalizeOnboardingIssues(raw.Issues, out.PhotoQuality.Sufficient, locale, answers.Concerns)
-	auditOnboardingIssuesMissingSignals(out.ConcernTypes, out.Concerns, out.Issues)
+	auditOnboardingIssuesMissingSignals(out.ConcernTypes, out.Concerns, out.Issues, out.PhotoQuality.Sufficient)
 	guidance, suggestions := BuildOnboardingProductGuidance(
 		out.Phase,
 		out.SeverityLevel,

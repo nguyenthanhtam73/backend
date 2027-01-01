@@ -163,7 +163,10 @@ func sortOnboardingIssues(issues []dto.OnboardingSkinIssue, userConcerns []strin
 }
 
 // auditOnboardingIssuesMissingSignals logs when vision labels a concern the issues list omits (no auto-fill).
-func auditOnboardingIssuesMissingSignals(concernTypes, concerns []string, issues []dto.OnboardingSkinIssue) {
+func auditOnboardingIssuesMissingSignals(concernTypes, concerns []string, issues []dto.OnboardingSkinIssue, photoSufficient bool) {
+	if !photoSufficient {
+		return
+	}
 	missing := visionIssueIDsMissingFromList(concernTypes, concerns, issues)
 	if len(missing) == 0 {
 		return
@@ -882,6 +885,19 @@ func issueFirstMentionTokenIndex(summary, locale string) map[string]int {
 	if len(tokens) == 0 {
 		return map[string]int{}
 	}
+	var spans []phraseTokenSpan
+	for _, rule := range issuePhraseRules(locale) {
+		if start, width, ok := phraseTokenSpanMatch(tokens, rule.phrase, locale); ok {
+			spans = append(spans, phraseTokenSpan{start: start, width: width, id: rule.id})
+		}
+	}
+	sort.Slice(spans, func(i, j int) bool {
+		if spans[i].width != spans[j].width {
+			return spans[i].width > spans[j].width
+		}
+		return spans[i].start < spans[j].start
+	})
+	used := make([]bool, len(tokens))
 	out := map[string]int{}
 	record := func(id string, start int) {
 		if id == "" {
@@ -891,12 +907,19 @@ func issueFirstMentionTokenIndex(summary, locale string) map[string]int {
 			out[id] = start
 		}
 	}
-	for _, rule := range issuePhraseRules(locale) {
-		if start, _, ok := phraseTokenSpanMatch(tokens, rule.phrase, locale); ok {
-			record(rule.id, start)
+	for _, sp := range spans {
+		if spanOverlapsUsed(used, sp.start, sp.width) {
+			continue
+		}
+		record(sp.id, sp.start)
+		for k := sp.start; k < sp.start+sp.width; k++ {
+			used[k] = true
 		}
 	}
 	for i, tok := range tokens {
+		if used[i] {
+			continue
+		}
 		for id, keywords := range singleTokenIssueKeywords(locale) {
 			if !summaryTokenMatchesKeywords(tok, keywords, locale) {
 				continue
