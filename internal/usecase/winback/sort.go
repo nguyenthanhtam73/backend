@@ -16,34 +16,35 @@ func sortCandidatesByUrgency(users []domain.User, today time.Time, sentFor func(
 		return users
 	}
 	today = streaktime.DateOf(today)
-	type rank struct {
-		tier int
-		at   time.Time
-	}
-	ranks := make([]rank, len(users))
-	for i := range users {
-		u := users[i]
-		tier := 99
-		signup := streaktime.DateOf(u.CreatedAt)
-		days := int(today.Sub(signup).Hours() / 24)
-		sent := sentFor(u.ID)
-		if step, ok := SelectNextStep(days, sent); ok {
-			switch step {
-			case StepD7:
-				tier = 0
-			case StepD3:
-				tier = 1
-			case StepD1:
-				tier = 2
-			}
+	less := func(a, b domain.User) bool {
+		tierA, atA := candidateSortKey(a, today, sentFor)
+		tierB, atB := candidateSortKey(b, today, sentFor)
+		if tierA != tierB {
+			return tierA < tierB
 		}
-		ranks[i] = rank{tier: tier, at: u.CreatedAt}
+		return atA.After(atB)
 	}
 	sort.SliceStable(users, func(i, j int) bool {
-		if ranks[i].tier != ranks[j].tier {
-			return ranks[i].tier < ranks[j].tier
-		}
-		return ranks[i].at.After(ranks[j].at)
+		return less(users[i], users[j])
 	})
 	return users
+}
+
+func candidateSortKey(u domain.User, today time.Time, sentFor func(uuid.UUID) map[int]bool) (tier int, signupAt time.Time) {
+	tier = 99
+	signupAt = u.CreatedAt
+	signup := streaktime.DateOf(u.CreatedAt)
+	days := int(today.Sub(signup).Hours() / 24)
+	sent := sentFor(u.ID)
+	if step, ok := SelectNextStep(days, sent); ok {
+		switch step {
+		case StepD7:
+			tier = 0
+		case StepD3:
+			tier = 1
+		case StepD1:
+			tier = 2
+		}
+	}
+	return tier, signupAt
 }

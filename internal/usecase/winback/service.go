@@ -13,21 +13,24 @@ import (
 
 	"github.com/dadiary/backend/internal/domain"
 	"github.com/dadiary/backend/internal/repository"
-	"github.com/google/uuid"
 	"github.com/dadiary/backend/internal/service/email"
 	"github.com/dadiary/backend/internal/streaktime"
 	authuc "github.com/dadiary/backend/internal/usecase/auth"
+	"github.com/google/uuid"
 )
 
-const defaultDailyCap = 50
+const (
+	defaultDailyCap    = 50
+	closeRunDayTimeout = 5 * time.Second
+)
 
 // DeliveryResult summarises one win-back evening pass.
 type DeliveryResult struct {
-	Candidates  int `json:"candidates"`
-	EmailSent   int `json:"email_sent"`
+	Candidates   int `json:"candidates"`
+	EmailSent    int `json:"email_sent"`
 	EmailSkipped int `json:"email_skipped"`
-	EmailFailed int `json:"email_failed"`
-	DryRun      int `json:"dry_run"`
+	EmailFailed  int `json:"email_failed"`
+	DryRun       int `json:"dry_run"`
 }
 
 // Service sends signup win-back emails inside the evening window.
@@ -164,7 +167,7 @@ func (s *Service) DeliverWinbackEmails(ctx context.Context) (DeliveryResult, err
 	)
 	defer func() {
 		if runEntered {
-			if err := s.steps.CloseRunDay(ctx, vnToday, halted); err != nil {
+			if err := s.persistRunDay(vnToday, halted); err != nil {
 				slog.Error("winback_email_job: close run day failed", "vn_date", vnToday, "err", err)
 			}
 		}
@@ -192,6 +195,15 @@ func (s *Service) DeliverWinbackEmails(ctx context.Context) (DeliveryResult, err
 			continue
 		}
 
+		closed, err := s.steps.IsRunDayClosed(ctx, vnToday)
+		if err != nil {
+			return out, err
+		}
+		if closed {
+			slog.Info("winback_email_job: stopped — pass closed before send", "vn_date", vnToday)
+			break
+		}
+
 		if sent, err := s.deliverOne(ctx, u, step, since, vnToday); err != nil {
 			if errors.Is(err, ErrResendCeiling) {
 				break
@@ -199,6 +211,9 @@ func (s *Service) DeliverWinbackEmails(ctx context.Context) (DeliveryResult, err
 			if errors.Is(err, ErrStopWinbackRun) {
 				stopErr = err
 				halted = true
+				if err := s.persistRunDay(vnToday, true); err != nil {
+					slog.Error("winback_email_job: persist halt failed", "vn_date", vnToday, "err", err)
+				}
 				break
 			}
 			out.EmailFailed++
@@ -269,6 +284,15 @@ func (s *Service) countDryRun(ctx context.Context, users []domain.User, today ti
 		}
 	}
 	return n
+}
+
+func (s *Service) persistRunDay(vnDate string, halted bool) error {
+	if s == nil || s.steps == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), closeRunDayTimeout)
+	defer cancel()
+	return s.steps.CloseRunDay(ctx, vnDate, halted)
 }
 
 func (s *Service) checkResendCeiling(ctx context.Context, since time.Time, vnToday string) error {

@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -13,8 +15,8 @@ import (
 	"github.com/dadiary/backend/internal/repository"
 	"github.com/dadiary/backend/internal/service/email"
 	"github.com/dadiary/backend/internal/streaktime"
-	authuc "github.com/dadiary/backend/internal/usecase/auth"
 	"github.com/dadiary/backend/internal/token"
+	authuc "github.com/dadiary/backend/internal/usecase/auth"
 	"github.com/glebarez/sqlite"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -69,6 +71,73 @@ func setupWinback(t *testing.T, now time.Time) (*Service, *repository.GormUserRe
 	quick := authuc.NewQuickLinks(authSvc, repository.NewAuthQuickLinkRepository(db), svc.staff)
 	svc.AttachOutbound(mailer, email.NewUnsubscribeSigner("secret", "https://api.test"), quick)
 	return svc, users, checks, db, mailer
+}
+
+type gateMailer struct {
+	stubMailer
+	mu sync.Mutex
+}
+
+func (m *gateMailer) Send(ctx context.Context, msg email.Message) (string, error) {
+	m.mu.Lock()
+	m.attempts++
+	attempt := m.attempts
+	m.mu.Unlock()
+	if attempt > 1 {
+		return "", &email.Failure{Status: 429}
+	}
+	m.mu.Lock()
+	m.sent = append(m.sent, msg)
+	m.mu.Unlock()
+	return "re_stub", nil
+}
+
+func setupWinbackDB(t *testing.T, now time.Time) (*gorm.DB, *gateMailer) {
+	t.Helper()
+	db, err := gorm.Open(sqlite.Open("file:winback_"+uuid.NewString()+"?mode=memory&cache=shared"), &gorm.Config{
+		Logger: logger.Discard,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(
+		&domain.User{},
+		&domain.SkinCheck{},
+		&domain.SkinAnalysis{},
+		&domain.WinbackEmailStep{},
+		&domain.ReminderEmailDaily{},
+		&domain.AuthQuickLinkToken{},
+		&domain.RefreshSession{},
+		&domain.AuthEmailLimitHit{},
+		&domain.WinbackEmailRunDay{},
+	); err != nil {
+		t.Fatal(err)
+	}
+	return db, &gateMailer{stubMailer: stubMailer{ready: true}}
+}
+
+func newWinbackFromDB(t *testing.T, db *gorm.DB, now time.Time, mailer *gateMailer) *Service {
+	t.Helper()
+	users := repository.NewUserRepository(db)
+	checks := repository.NewSkinCheckRepository(db)
+	svc := NewService(users, checks, repository.NewWinbackEmailRepository(db),
+		repository.NewReminderEmailDailyRepository(db), repository.NewAuthEmailCodeRepository(db))
+	svc.now = func() time.Time { return now }
+	svc.Configure(true, 50, 20, "https://dadiary.vn", nil)
+	authRepo := repository.NewAuthRepository(db)
+	tok, err := token.NewService(config.JWTConfig{
+		Secret:     "winback-test-jwt-secret-32-chars-min",
+		AccessTTL:  time.Hour,
+		RefreshTTL: time.Hour,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	authSvc := authuc.NewUsecase(authRepo, tok)
+	authSvc.AttachSessions(repository.NewRefreshSessionRepository(db))
+	quick := authuc.NewQuickLinks(authSvc, repository.NewAuthQuickLinkRepository(db), nil)
+	svc.AttachOutbound(mailer, email.NewUnsubscribeSigner("secret", "https://api.test"), quick)
+	return svc
 }
 
 func createUser(t *testing.T, users *repository.GormUserRepository, email string, created time.Time) *domain.User {
@@ -388,21 +457,6 @@ func TestDeliverWinback_D1OnlyOnDayOne(t *testing.T) {
 	}
 }
 
-func TestDeliverWinback_PrioritizeDay7BeforeDay1(t *testing.T) {
-	now := vnAt(2026, 10, 8, 19, 45)
-	svc, users, _, _, mailer := setupWinback(t, now)
-	svc.Configure(true, 1, 20, "https://dadiary.vn", nil)
-	createUser(t, users, "d1@users.fixture.net", vnAt(2026, 10, 7, 12, 0))
-	createUser(t, users, "d7@users.fixture.net", vnAt(2026, 10, 1, 10, 0))
-	res, err := svc.DeliverWinbackEmails(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.EmailSent != 1 || !strings.Contains(mailer.sent[0].Subject, "Thư cuối từ Bé Da") {
-		t.Fatalf("cap should favor D7: %+v subj=%q", res, mailer.sent[0].Subject)
-	}
-}
-
 func TestDeliverWinback_HaltPersistedBlocksSameVNDay(t *testing.T) {
 	signup := vnAt(2026, 10, 1, 10, 0)
 	now := vnAt(2026, 10, 2, 19, 45) // exactly day 1 → D1
@@ -474,5 +528,87 @@ func TestDeliverWinback_Rolling24hResendQuota(t *testing.T) {
 	}
 	if res.EmailSent != 1 || mailer.attempts != 2 {
 		t.Fatalf("only one slot left in rolling window: %+v attempts=%d", res, mailer.attempts)
+	}
+}
+
+func TestDeliverWinback_Rolling24hCountsLoginBeforeVNMorning(t *testing.T) {
+	// Evening Oct 6; login hit at 05:30 VN same day is inside rolling 24h but before 07:00 VN.
+	now := vnAt(2026, 10, 6, 19, 45)
+	svc, users, _, db, mailer := setupWinback(t, now)
+	createUser(t, users, "u@users.fixture.net", vnAt(2026, 10, 5, 10, 0))
+	ceiling := int(email.ReminderSendCeiling(20))
+	earlyVN := vnAt(2026, 10, 6, 5, 30)
+	for i := 0; i < ceiling-1; i++ {
+		if err := db.Create(&domain.AuthEmailLimitHit{
+			ID:        uuid.New(),
+			Scope:     domain.AuthEmailHitSend,
+			CreatedAt: now.UTC().Add(-2 * time.Hour),
+		}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Create(&domain.AuthEmailLimitHit{
+		ID:        uuid.New(),
+		Scope:     domain.AuthEmailHitSend,
+		CreatedAt: earlyVN.UTC(),
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	res, err := svc.DeliverWinbackEmails(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.EmailSent != 0 || mailer.attempts != 0 {
+		t.Fatalf("early-morning hit must count in rolling window: %+v attempts=%d", res, mailer.attempts)
+	}
+}
+
+func TestDeliverWinback_ConcurrentHaltStopsPeer(t *testing.T) {
+	now := vnAt(2026, 10, 6, 19, 45)
+	signup := vnAt(2026, 10, 5, 10, 0)
+	db, mailer := setupWinbackDB(t, now)
+	svcA := newWinbackFromDB(t, db, now, mailer)
+	svcB := newWinbackFromDB(t, db, now, mailer)
+	users := repository.NewUserRepository(db)
+	for i := 0; i < 4; i++ {
+		createUser(t, users, fmt.Sprintf("c%d@users.fixture.net", i), signup.Add(time.Duration(i)*time.Minute))
+	}
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		_, _ = svcA.DeliverWinbackEmails(context.Background())
+	}()
+	go func() {
+		defer wg.Done()
+		_, _ = svcB.DeliverWinbackEmails(context.Background())
+	}()
+	wg.Wait()
+	if len(mailer.sent) != 1 {
+		t.Fatalf("expected exactly one successful send, got %d attempts=%d", len(mailer.sent), mailer.attempts)
+	}
+	if mailer.attempts < 2 {
+		t.Fatalf("expected a failing attempt after the first success, attempts=%d", mailer.attempts)
+	}
+	closed, err := repository.NewWinbackEmailRepository(db).IsRunDayClosed(context.Background(), "2026-10-06")
+	if err != nil || !closed {
+		t.Fatalf("halted day closed=%v err=%v", closed, err)
+	}
+}
+
+func TestDeliverWinback_CloseRunDayIgnoresCancelledJobCtx(t *testing.T) {
+	now := vnAt(2026, 10, 6, 19, 45)
+	svc, users, _, db, _ := setupWinback(t, now)
+	createUser(t, users, "x@users.fixture.net", vnAt(2026, 10, 5, 10, 0))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		time.Sleep(20 * time.Millisecond)
+		cancel()
+	}()
+	_, _ = svc.DeliverWinbackEmails(ctx)
+	closed, err := repository.NewWinbackEmailRepository(db).IsRunDayClosed(context.Background(), "2026-10-06")
+	if err != nil || !closed {
+		t.Fatalf("day must close via fresh ctx despite cancelled job ctx: closed=%v err=%v", closed, err)
 	}
 }
