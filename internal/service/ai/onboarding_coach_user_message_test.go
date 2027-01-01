@@ -47,6 +47,9 @@ func TestBuildOnboardingCoachUserMessage_WithAnswersVI(t *testing.T) {
 	if !strings.Contains(msg, "Quy tắc khớp:") || !strings.Contains(msg, "Đúng như bạn nói") {
 		t.Fatal("missing match rules")
 	}
+	if strings.Contains(msg, "Ở check-in hằng ngày:") || strings.Contains(msg, "In daily check-ins:") {
+		t.Fatal("onboarding coach must not include daily check-in-only rule")
+	}
 }
 
 func TestBuildOnboardingCoachUserMessage_WithAnswersEN(t *testing.T) {

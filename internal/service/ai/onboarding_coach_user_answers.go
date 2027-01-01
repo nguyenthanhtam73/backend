@@ -122,7 +122,7 @@ func appendOnboardingCoachUserAnswersBlock(b *strings.Builder, answers Onboardin
 			b.WriteString("not chosen")
 		}
 		b.WriteByte('\n')
-		writeCoachPhotoVsUserSaidRules(b, locale)
+		writeCoachPhotoVsUserSaidRules(b, locale, false)
 		return
 	}
 	b.WriteString("USER_ANSWERS (người dùng tự chọn trước khi chụp):\n")
@@ -143,7 +143,7 @@ func appendOnboardingCoachUserAnswersBlock(b *strings.Builder, answers Onboardin
 		b.WriteString("chưa chọn")
 	}
 	b.WriteByte('\n')
-	writeCoachPhotoVsUserSaidRules(b, locale)
+	writeCoachPhotoVsUserSaidRules(b, locale, false)
 }
 
 func joinFriendlyConcerns(ids []string, locale string) string {
@@ -159,17 +159,22 @@ func joinFriendlyConcerns(ids []string, locale string) string {
 // FormatCoachPhotoVsUserSaidRulesBlock is appended next to SKIN_PROFILE_CONTEXT on check-in when profile fields exist.
 func FormatCoachPhotoVsUserSaidRulesBlock(locale string) string {
 	var b strings.Builder
-	writeCoachPhotoVsUserSaidRules(&b, locale)
+	writeCoachPhotoVsUserSaidRules(&b, locale, true)
 	if b.Len() == 0 {
 		return ""
 	}
 	return "\n" + b.String()
 }
 
-func writeCoachPhotoVsUserSaidRules(b *strings.Builder, locale string) {
+func writeCoachPhotoVsUserSaidRules(b *strings.Builder, locale string, dailyCheckIn bool) {
 	if strings.EqualFold(strings.TrimSpace(locale), "en") {
 		b.WriteString(`Matching rules (photo vs what the user said — SKIN_PROFILE_CONTEXT):
-- When the photo matches what they said: open with «Just like you said, …» then add one specific sign you see in the photo.
+`)
+		if dailyCheckIn {
+			b.WriteString(`- In daily check-ins: only bring up what the user said before when it relates to today's photo, at most 1 sentence. Do not open every time with «Just like you said».
+`)
+		}
+		b.WriteString(`- When the photo matches what they said: open with «Just like you said, …» then add one specific sign you see in the photo.
 - When the photo differs (e.g. they feel dry skin but the photo shows a shiny forehead): respond gently, NEVER deny or argue with the user. Example: «You feel your skin is dry, but in the photo your forehead looks a bit shiny — cheeks can be dry while the forehead is oilier. Try lightly touching your forehead around midday and notice how it feels.»
 - Do not change the user's goal. If the photo suggests something else matters more, offer it as one optional sentence — do not replace their goal.
 - Voice: address the user with polite "you" / equivalent warmth; never "mày". Do not use: barrier fence metaphor, "conflict" pairing jargon, the English loanword for daily steps list, or Beta.
@@ -177,7 +182,12 @@ func writeCoachPhotoVsUserSaidRules(b *strings.Builder, locale string) {
 		return
 	}
 	b.WriteString(`Quy tắc khớp:
-- Ảnh và câu trả lời giống nhau: nói «Đúng như bạn nói, …» rồi thêm 1 dấu hiệu cụ thể thấy trên ảnh.
+`)
+	if dailyCheckIn {
+		b.WriteString(`- Ở check-in hằng ngày: chỉ nhắc lại điều người dùng từng nói khi nó liên quan tới ảnh hôm nay, tối đa 1 câu. Không mở đầu lần nào cũng bằng «Đúng như bạn nói».
+`)
+	}
+	b.WriteString(`- Ảnh và câu trả lời giống nhau: nói «Đúng như bạn nói, …» rồi thêm 1 dấu hiệu cụ thể thấy trên ảnh.
 - Ảnh khác câu trả lời (ví dụ tự nhận da khô, ảnh thấy trán bóng): nói nhẹ nhàng, KHÔNG phủ nhận hay cãi người dùng. Ví dụ: «Bạn thấy da mình khô, còn trên ảnh vùng trán hơi bóng, có thể má khô còn trán dầu. Bạn thử sờ nhẹ vùng trán vào giữa trưa xem nhé.»
 - Không đổi mục tiêu của người dùng. Nếu ảnh gợi ý việc khác quan trọng hơn, nói thành 1 câu gợi ý, không thay mục tiêu.
 - Xưng hô: chỉ «bạn», không «mày». Không dùng các từ: hàng rào, kỵ nhau, routine, Beta.
