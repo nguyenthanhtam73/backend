@@ -201,6 +201,67 @@ func TestNewUserFunnel_ExclusionsAndSteps(t *testing.T) {
 	}
 }
 
+func TestNewUserFunnel_ExcludesPlusTagAccounts(t *testing.T) {
+	db, svc := setupFunnelDB(t)
+	now := svc.now()
+	old := now.AddDate(0, 0, -5)
+	for _, email := range []string{
+		"a+goalacne1003@gmail.com",
+		"b+nolabel1003@gmail.com",
+		"c+fe53test1003@gmail.com",
+		"d+dadiarytest0925@gmail.com",
+	} {
+		funnelUser(t, db, email, old, struct {
+			skipped bool
+			source  *string
+			fbclid  *string
+			snapshot json.RawMessage
+			checkDates []time.Time
+			deleted bool
+		}{})
+	}
+	funnelUser(t, db, "real@dadiary.vn", old, struct {
+		skipped bool
+		source  *string
+		fbclid  *string
+		snapshot json.RawMessage
+		checkDates []time.Time
+		deleted bool
+	}{})
+	out, err := svc.NewUserFunnel(context.Background(), 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Excluded.Test != 4 || out.Cohort != 1 {
+		t.Fatalf("excluded=%+v cohort=%d", out.Excluded, out.Cohort)
+	}
+}
+
+func TestNewUserFunnel_EmptyOnboardingSnapshotNotComplete(t *testing.T) {
+	db, svc := setupFunnelDB(t)
+	old := svc.now().AddDate(0, 0, -5)
+	funnelUser(t, db, "empty@dadiary.vn", old, struct {
+		skipped bool
+		source  *string
+		fbclid  *string
+		snapshot json.RawMessage
+		checkDates []time.Time
+		deleted bool
+	}{snapshot: json.RawMessage(`{ }`)})
+	out, err := svc.NewUserFunnel(context.Background(), 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Cohort != 1 {
+		t.Fatalf("cohort=%d", out.Cohort)
+	}
+	for _, s := range out.Steps {
+		if s.Key == "onboarding_complete" && s.Count != 0 {
+			t.Fatalf("empty snapshot counted complete: %+v", out.Steps)
+		}
+	}
+}
+
 func TestNewUserFunnel_RejectsDays(t *testing.T) {
 	_, svc := setupFunnelDB(t)
 	if _, err := svc.NewUserFunnel(context.Background(), 7); err == nil {

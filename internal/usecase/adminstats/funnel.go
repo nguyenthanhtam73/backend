@@ -138,16 +138,10 @@ func sourceOrderIndex(src string) int {
 	return len(funnelSourceOrder)
 }
 
+// hasOnboardingSnapshot is true when onboarding_snapshot holds a non-empty JSON object or array payload.
 func hasOnboardingSnapshot(raw json.RawMessage) bool {
-	raw = bytesTrimSpace(raw)
-	if len(raw) == 0 || string(raw) == "null" {
-		return false
-	}
-	return true
-}
-
-func bytesTrimSpace(b json.RawMessage) json.RawMessage {
-	return json.RawMessage(strings.TrimSpace(string(b)))
+	s := strings.ReplaceAll(strings.TrimSpace(string(raw)), " ", "")
+	return s != "" && s != "null" && s != "{}" && s != "[]"
 }
 
 func buildFunnelSteps(c funnelCounters) []dto.AdminNewUserFunnelStep {
