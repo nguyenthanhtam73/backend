@@ -856,10 +856,14 @@ func firstInsufficientPhotoTip(locale string, tips []string) string {
 func insufficientPhotoOnboardingSummary(locale string, photoTips []string) string {
 	lead := insufficientPhotoLeadSentence(locale)
 	tip := firstInsufficientPhotoTip(locale, photoTips)
-	if tip == "" {
-		return lead + "."
+	return joinInsufficientPhotoLeadAndTip(lead, tip)
+}
+
+func joinInsufficientPhotoLeadAndTip(lead, tip string) string {
+	if strings.TrimSpace(tip) == "" {
+		return lead
 	}
-	return lead + " " + tip
+	return lead + " " + strings.TrimSpace(tip)
 }
 
 func insufficientPhotoOnboardingCoachingNotes(locale string, tips []string) string {
@@ -1412,6 +1416,8 @@ func applyOnboardingPostVisionScrubAndAlign(out *dto.OnboardingSkinAnalyzeRespon
 	scrubOnboardingResponseVoice(out, locale)
 	if !out.PhotoQuality.Sufficient {
 		scrubInsufficientOnboardingAnalyzeResponse(out, locale)
+	} else {
+		applyAveragePhotoQualityCautiousCopy(out, locale)
 	}
 	out.Summary = alignOnboardingSummaryWithIssues(out.Summary, out.Issues, locale, out.PhotoQuality.Sufficient, out.PhotoQuality.Tips)
 	EnsureOnboardingSkinAnalyzeSlices(out)
