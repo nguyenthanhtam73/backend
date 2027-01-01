@@ -40,9 +40,14 @@ func AttachFromConfig(
 	if db != nil {
 		receipts = repository.NewEmailSendReceiptRepository(db)
 	}
+	var daily *repository.ReminderEmailDailyRepository
+	if db != nil {
+		daily = repository.NewReminderEmailDailyRepository(db)
+	}
 	s.AttachOutbound(
 		email.NewResendClient(apiKey, from),
 		receipts,
+		daily,
 		push,
 		email.NewUnsubscribeSigner(jwtSecret, apiOrigin),
 		checkInURL,

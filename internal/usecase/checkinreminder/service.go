@@ -29,6 +29,7 @@ type Service struct {
 
 	mailer        email.Sender
 	emailReceipts *repository.EmailSendReceiptRepository
+	reminderDaily *repository.ReminderEmailDailyRepository
 	push          *pushuc.Service
 	unsub         *email.UnsubscribeSigner
 	checkInURL    string
@@ -70,6 +71,7 @@ func (s *Service) SetJobEnabled(ok bool) {
 func (s *Service) AttachOutbound(
 	mailer email.Sender,
 	receipts *repository.EmailSendReceiptRepository,
+	daily *repository.ReminderEmailDailyRepository,
 	push *pushuc.Service,
 	unsub *email.UnsubscribeSigner,
 	checkInURL string,
@@ -79,6 +81,7 @@ func (s *Service) AttachOutbound(
 	}
 	s.mailer = mailer
 	s.emailReceipts = receipts
+	s.reminderDaily = daily
 	s.push = push
 	s.unsub = unsub
 	s.checkInURL = strings.TrimSpace(checkInURL)

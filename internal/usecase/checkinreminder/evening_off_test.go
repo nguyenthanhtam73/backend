@@ -26,7 +26,7 @@ func TestDeliverEveningEmails_SkipsReminderOffKeepsNullAndTrue(t *testing.T) {
 	insertCheck(t, checks, off, vnAt(2026, 10, 4, 20, 0))
 
 	mailer := &stubMailer{ready: true}
-	svc.AttachOutbound(mailer, repository.NewEmailSendReceiptRepository(db), nil, nil, "https://dadiary.vn/check-in")
+	svc.AttachOutbound(mailer, repository.NewEmailSendReceiptRepository(db), nil, nil, nil, "https://dadiary.vn/check-in")
 	res, err := svc.DeliverEveningEmails(context.Background())
 	if err != nil {
 		t.Fatal(err)

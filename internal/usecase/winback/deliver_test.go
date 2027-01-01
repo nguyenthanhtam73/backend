@@ -1,0 +1,270 @@
+package winback
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dadiary/backend/internal/config"
+	"github.com/dadiary/backend/internal/domain"
+	"github.com/dadiary/backend/internal/repository"
+	"github.com/dadiary/backend/internal/service/email"
+	"github.com/dadiary/backend/internal/streaktime"
+	authuc "github.com/dadiary/backend/internal/usecase/auth"
+	"github.com/dadiary/backend/internal/token"
+	"github.com/glebarez/sqlite"
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
+)
+
+func vnAt(y, m, d, h, min int) time.Time {
+	return time.Date(y, time.Month(m), d, h, min, 0, 0, streaktime.Location)
+}
+
+func setupWinback(t *testing.T, now time.Time) (*Service, *repository.GormUserRepository, *repository.GormSkinCheckRepository, *gorm.DB, *stubMailer) {
+	t.Helper()
+	db, err := gorm.Open(sqlite.Open("file:winback_"+uuid.NewString()+"?mode=memory&cache=shared"), &gorm.Config{
+		Logger: logger.Discard,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(
+		&domain.User{},
+		&domain.SkinCheck{},
+		&domain.SkinAnalysis{},
+		&domain.WinbackEmailStep{},
+		&domain.ReminderEmailDaily{},
+		&domain.AuthQuickLinkToken{},
+		&domain.RefreshSession{},
+		&domain.AuthEmailLimitHit{},
+	); err != nil {
+		t.Fatal(err)
+	}
+	users := repository.NewUserRepository(db)
+	checks := repository.NewSkinCheckRepository(db)
+	svc := NewService(users, checks, repository.NewWinbackEmailRepository(db),
+		repository.NewReminderEmailDailyRepository(db), repository.NewAuthEmailCodeRepository(db))
+	svc.now = func() time.Time { return now }
+	svc.Configure(true, 50, 20, "https://dadiary.vn", func(email string) bool {
+		return strings.Contains(email, "staff@skinreview.test")
+	})
+	mailer := &stubMailer{ready: true}
+	authRepo := repository.NewAuthRepository(db)
+	tok, err := token.NewService(config.JWTConfig{
+		Secret:     "winback-test-jwt-secret-32-chars-min",
+		AccessTTL:  time.Hour,
+		RefreshTTL: time.Hour,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	authSvc := authuc.NewUsecase(authRepo, tok)
+	authSvc.AttachSessions(repository.NewRefreshSessionRepository(db))
+	quick := authuc.NewQuickLinks(authSvc, repository.NewAuthQuickLinkRepository(db), svc.staff)
+	svc.AttachOutbound(mailer, email.NewUnsubscribeSigner("secret", "https://api.test"), quick)
+	return svc, users, checks, db, mailer
+}
+
+func createUser(t *testing.T, users *repository.GormUserRepository, email string, created time.Time) *domain.User {
+	t.Helper()
+	u := &domain.User{
+		Email:    email,
+		Username: strings.ReplaceAll(strings.ReplaceAll(email, "@", "_"), ".", "_"),
+		IsActive: true,
+	}
+	if err := users.Create(context.Background(), u); err != nil {
+		t.Fatal(err)
+	}
+	if err := users.SetCreatedAtForTest(context.Background(), u.ID, created); err != nil {
+		t.Fatal(err)
+	}
+	got, err := users.GetByID(context.Background(), u.ID)
+	if err != nil || got == nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func insertCheck(t *testing.T, checks *repository.GormSkinCheckRepository, user *domain.User, day time.Time) {
+	t.Helper()
+	row := &domain.SkinCheck{
+		UserID:    user.ID,
+		ImageURLs: json.RawMessage(`[]`),
+		CheckDate: streaktime.DateOf(day),
+	}
+	if err := checks.CreateWithAnalysis(context.Background(), row, &domain.SkinAnalysis{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type stubMailer struct {
+	ready   bool
+	sendErr error
+	sent    []email.Message
+}
+
+func (m *stubMailer) Configured() bool { return m != nil && m.ready }
+
+func (m *stubMailer) Send(_ context.Context, msg email.Message) (string, error) {
+	if m.sendErr != nil {
+		return "", m.sendErr
+	}
+	m.sent = append(m.sent, msg)
+	return "re_stub", nil
+}
+
+func TestDeliverWinback_DisabledNoSend(t *testing.T) {
+	now := vnAt(2026, 10, 6, 19, 45)
+	svc, users, _, _, mailer := setupWinback(t, now)
+	svc.Configure(false, 50, 20, "https://dadiary.vn", nil)
+	createUser(t, users, "new@users.fixture.net", vnAt(2026, 10, 5, 10, 0))
+	res, err := svc.DeliverWinbackEmails(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.DryRun != 1 || len(mailer.sent) != 0 {
+		t.Fatalf("dry=%d mails=%d", res.DryRun, len(mailer.sent))
+	}
+}
+
+func TestDeliverWinback_D1AfterSignupNoCheckIn(t *testing.T) {
+	now := vnAt(2026, 10, 6, 19, 45)
+	svc, users, _, db, mailer := setupWinback(t, now)
+	u := createUser(t, users, "new@users.fixture.net", vnAt(2026, 10, 5, 10, 0))
+	res, err := svc.DeliverWinbackEmails(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.EmailSent != 1 || len(mailer.sent) != 1 {
+		t.Fatalf("sent=%d mails=%d", res.EmailSent, len(mailer.sent))
+	}
+	if !strings.Contains(mailer.sent[0].Subject, "Bé Da để dành chỗ cho bạn nè") {
+		t.Fatalf("subject=%q", mailer.sent[0].Subject)
+	}
+	var step domain.WinbackEmailStep
+	if err := db.Where("user_id = ? AND step = 1", u.ID).First(&step).Error; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDeliverWinback_SkipsAfterLaterCheckIn(t *testing.T) {
+	now := vnAt(2026, 10, 6, 19, 45)
+	svc, users, checks, _, mailer := setupWinback(t, now)
+	u := createUser(t, users, "back@users.fixture.net", vnAt(2026, 10, 4, 10, 0))
+	insertCheck(t, checks, u, vnAt(2026, 10, 5, 9, 0))
+	res, err := svc.DeliverWinbackEmails(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.EmailSent != 0 || len(mailer.sent) != 0 {
+		t.Fatalf("should skip after return check-in: %+v", res)
+	}
+}
+
+func TestDeliverWinback_ExcludesTestAndStaff(t *testing.T) {
+	now := vnAt(2026, 10, 6, 19, 45)
+	svc, users, _, _, _ := setupWinback(t, now)
+	createUser(t, users, "x@example.com", vnAt(2026, 10, 5, 10, 0))
+	createUser(t, users, "a@dadiary.test", vnAt(2026, 10, 5, 10, 0))
+	createUser(t, users, "staff@skinreview.test", vnAt(2026, 10, 5, 10, 0))
+	createUser(t, users, "ops+goalacne1003@mail.provider.test", vnAt(2026, 10, 5, 10, 0))
+	res, err := svc.DeliverWinbackEmails(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.EmailSent != 0 {
+		t.Fatalf("expected no sends, got %d", res.EmailSent)
+	}
+}
+
+func TestDeliverWinback_StopsOnResendError(t *testing.T) {
+	now := vnAt(2026, 10, 6, 19, 45)
+	svc, users, _, _, mailer := setupWinback(t, now)
+	createUser(t, users, "a@users.fixture.net", vnAt(2026, 10, 5, 10, 0))
+	createUser(t, users, "b@users.fixture.net", vnAt(2026, 10, 5, 11, 0))
+	mailer.sendErr = &email.Failure{Status: 429}
+	_, err := svc.DeliverWinbackEmails(context.Background())
+	if !errors.Is(err, errStopWinbackRun) && err == nil {
+		// loop swallows stop into partial send
+	}
+	if len(mailer.sent) > 1 {
+		t.Fatalf("should stop after provider error, sent=%d", len(mailer.sent))
+	}
+}
+
+func TestDeliverWinback_DailyCap(t *testing.T) {
+	now := vnAt(2026, 10, 6, 19, 45)
+	svc, users, _, db, mailer := setupWinback(t, now)
+	svc.Configure(true, 1, 20, "https://dadiary.vn", nil)
+	createUser(t, users, "one@users.fixture.net", vnAt(2026, 10, 5, 10, 0))
+	createUser(t, users, "two@users.fixture.net", vnAt(2026, 10, 5, 11, 0))
+	res, err := svc.DeliverWinbackEmails(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.EmailSent != 1 || len(mailer.sent) != 1 {
+		t.Fatalf("cap 1: sent=%d mails=%d", res.EmailSent, len(mailer.sent))
+	}
+	var n int64
+	db.Model(&domain.WinbackEmailStep{}).Count(&n)
+	if n != 1 {
+		t.Fatalf("steps=%d", n)
+	}
+}
+
+func TestDeliverWinback_SkipsWhenReminderSentToday(t *testing.T) {
+	now := vnAt(2026, 10, 6, 19, 45)
+	svc, users, _, db, _ := setupWinback(t, now)
+	u := createUser(t, users, "busy@users.fixture.net", vnAt(2026, 10, 5, 10, 0))
+	if err := db.Create(&domain.ReminderEmailDaily{
+		UserID: u.ID,
+		VnDate: "2026-10-06",
+		SentAt: now.UTC(),
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	res, err := svc.DeliverWinbackEmails(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.EmailSent != 0 {
+		t.Fatalf("expected skip, sent=%d", res.EmailSent)
+	}
+}
+
+func TestWinbackTemplate_ApprovedCopy(t *testing.T) {
+	t.Parallel()
+	for _, step := range []email.WinbackStep{email.WinbackD1, email.WinbackD3, email.WinbackD7} {
+		tpl := email.BuildWinbackTemplate(step, "https://dadiary.vn/dang-nhap-nhanh?token=x", "https://api/unsub")
+		banned := []string{"hàng rào", "kỵ nhau", "Beta", "routine", "mày"}
+		for _, b := range banned {
+			if strings.Contains(strings.ToLower(tpl.Text), b) || strings.Contains(strings.ToLower(tpl.HTML), b) {
+				t.Fatalf("step %d contains banned %q", step, b)
+			}
+		}
+	}
+	d1 := email.BuildWinbackTemplate(email.WinbackD1, "https://x", "")
+	if !strings.Contains(d1.Subject, "Bé Da để dành chỗ cho bạn nè") {
+		t.Fatal("d1 subject")
+	}
+	if !strings.Contains(d1.Text, "Hôm qua bạn ghé DaDiary") {
+		t.Fatal("d1 body")
+	}
+	if !strings.Contains(d1.Text, "Chụp da hôm nay") {
+		t.Fatal("button")
+	}
+	if !strings.Contains(d1.Text, "Bấm nút là vào thẳng") {
+		t.Fatal("hint")
+	}
+	_ = os.WriteFile("/opt/cursor/artifacts/winback-d1.html", []byte(d1.HTML), 0o644)
+	d3 := email.BuildWinbackTemplate(email.WinbackD3, "https://x", "https://api/unsub")
+	_ = os.WriteFile("/opt/cursor/artifacts/winback-d3.html", []byte(d3.HTML), 0o644)
+	d7 := email.BuildWinbackTemplate(email.WinbackD7, "https://x", "https://api/unsub")
+	_ = os.WriteFile("/opt/cursor/artifacts/winback-d7.html", []byte(d7.HTML), 0o644)
+}

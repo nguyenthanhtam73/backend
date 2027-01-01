@@ -27,6 +27,8 @@ const (
 	// JobScheduledCapture sends one capture moment at the user's saved
 	// local HH:MM. It replaces the fixed clocks for that user.
 	JobScheduledCapture JobID = "scheduled_capture"
+	// JobWinbackEmail is the 19:30–21:30 signup win-back email (D1/D3/D7).
+	JobWinbackEmail JobID = "winback_email"
 )
 
 // Job is one outbound reminder the product can mute.
@@ -46,6 +48,7 @@ func All() []Job {
 		{ID: JobD0Email, Name: "hourly D0 email"},
 		{ID: JobD0D1Push, Name: "hourly D0/D1 push"},
 		{ID: JobScheduledCapture, Name: "per-user local capture reminder"},
+		{ID: JobWinbackEmail, Name: "19:30–21:30 win-back signup email"},
 	}
 }
 

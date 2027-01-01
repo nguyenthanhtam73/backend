@@ -75,7 +75,7 @@ func TestDeliverDue_SendsOnceAndSkipsCheckedIn(t *testing.T) {
 
 	mailer := &stubMailer{ready: true}
 	receipts := repository.NewEmailSendReceiptRepository(db)
-	svc.AttachOutbound(mailer, receipts, nil, email.NewUnsubscribeSigner("secret", "https://api.test"), "https://dadiary.vn/check-in")
+	svc.AttachOutbound(mailer, receipts, nil, nil, email.NewUnsubscribeSigner("secret", "https://api.test"), "https://dadiary.vn/check-in")
 
 	first, err := svc.DeliverDue(context.Background())
 	if err != nil {
@@ -133,7 +133,7 @@ func TestDeliverDue_SkipsTestDomainWithoutRetry(t *testing.T) {
 	}
 	mailer := &stubMailer{ready: true}
 	receipts := repository.NewEmailSendReceiptRepository(db)
-	svc.AttachOutbound(mailer, receipts, nil, nil, "https://dadiary.vn/check-in")
+	svc.AttachOutbound(mailer, receipts, nil, nil, nil, "https://dadiary.vn/check-in")
 
 	first, err := svc.DeliverDue(context.Background())
 	if err != nil {
@@ -176,7 +176,7 @@ func TestDeliverDue_SkipUnsubscribedAndReleaseOnFail(t *testing.T) {
 	}
 	mailer := &stubMailer{ready: true}
 	receipts := repository.NewEmailSendReceiptRepository(db)
-	svc.AttachOutbound(mailer, receipts, nil, nil, "https://dadiary.vn/check-in")
+	svc.AttachOutbound(mailer, receipts, nil, nil, nil, "https://dadiary.vn/check-in")
 	res, err := svc.DeliverDue(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -218,7 +218,7 @@ func TestDeliverDue_PermanentFailureMarksUndeliverable(t *testing.T) {
 
 	mailer := &stubMailer{ready: true, sendErr: resendFailure(t, 422, "validation_error", resendInvalidTo)}
 	receipts := repository.NewEmailSendReceiptRepository(db)
-	svc.AttachOutbound(mailer, receipts, nil, nil, "https://dadiary.vn/check-in")
+	svc.AttachOutbound(mailer, receipts, nil, nil, nil, "https://dadiary.vn/check-in")
 
 	first, err := svc.DeliverDue(context.Background())
 	if err != nil {
@@ -284,7 +284,7 @@ func TestDeliverDue_TransientFailureKeepsRetrying(t *testing.T) {
 			}
 			mailer := &stubMailer{ready: true, sendErr: sendErr}
 			receipts := repository.NewEmailSendReceiptRepository(db)
-			svc.AttachOutbound(mailer, receipts, nil, nil, "https://dadiary.vn/check-in")
+			svc.AttachOutbound(mailer, receipts, nil, nil, nil, "https://dadiary.vn/check-in")
 
 			first, err := svc.DeliverDue(context.Background())
 			if err != nil {
@@ -324,7 +324,7 @@ func TestDeliverDue_AuthFailureDoesNotSuppress(t *testing.T) {
 		t.Fatal(err)
 	}
 	mailer := &stubMailer{ready: true, sendErr: &email.Failure{Status: 401}}
-	svc.AttachOutbound(mailer, repository.NewEmailSendReceiptRepository(db), nil, nil, "https://dadiary.vn/check-in")
+	svc.AttachOutbound(mailer, repository.NewEmailSendReceiptRepository(db), nil, nil, nil, "https://dadiary.vn/check-in")
 
 	for i := 0; i < 4; i++ {
 		res, err := svc.DeliverDue(context.Background())
@@ -352,7 +352,7 @@ func TestDeliverDue_RepeatedRejectionThenStops(t *testing.T) {
 		t.Fatal(err)
 	}
 	mailer := &stubMailer{ready: true, sendErr: &email.Failure{Status: 409}}
-	svc.AttachOutbound(mailer, repository.NewEmailSendReceiptRepository(db), nil, nil, "https://dadiary.vn/check-in")
+	svc.AttachOutbound(mailer, repository.NewEmailSendReceiptRepository(db), nil, nil, nil, "https://dadiary.vn/check-in")
 
 	for i := 1; i <= domain.ReminderSuppressAfterRejections; i++ {
 		if _, err := svc.DeliverDue(context.Background()); err != nil {
@@ -383,7 +383,7 @@ func TestDeliverDue_SuccessDoesNotSuppress(t *testing.T) {
 	}
 	mailer := &stubMailer{ready: true}
 	receipts := repository.NewEmailSendReceiptRepository(db)
-	svc.AttachOutbound(mailer, receipts, nil, email.NewUnsubscribeSigner("secret", "https://api.test"), "https://dadiary.vn/check-in")
+	svc.AttachOutbound(mailer, receipts, nil, nil, email.NewUnsubscribeSigner("secret", "https://api.test"), "https://dadiary.vn/check-in")
 
 	first, err := svc.DeliverDue(context.Background())
 	if err != nil {
@@ -421,7 +421,7 @@ func TestDeliverDue_SuccessClearsRejectionCount(t *testing.T) {
 		t.Fatal(err)
 	}
 	mailer := &stubMailer{ready: true, sendErr: &email.Failure{Status: 409}}
-	svc.AttachOutbound(mailer, repository.NewEmailSendReceiptRepository(db), nil, nil, "https://dadiary.vn/check-in")
+	svc.AttachOutbound(mailer, repository.NewEmailSendReceiptRepository(db), nil, nil, nil, "https://dadiary.vn/check-in")
 
 	for i := 0; i < domain.ReminderSuppressAfterRejections-1; i++ {
 		if _, err := svc.DeliverDue(context.Background()); err != nil {
@@ -450,7 +450,7 @@ func TestDeliverDue_EmailChangeBecomesEligible(t *testing.T) {
 		t.Fatal(err)
 	}
 	mailer := &stubMailer{ready: true, sendErr: resendFailure(t, 422, "validation_error", resendInvalidTo)}
-	svc.AttachOutbound(mailer, repository.NewEmailSendReceiptRepository(db), nil, nil, "https://dadiary.vn/check-in")
+	svc.AttachOutbound(mailer, repository.NewEmailSendReceiptRepository(db), nil, nil, nil, "https://dadiary.vn/check-in")
 	if _, err := svc.DeliverDue(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -500,7 +500,7 @@ func TestDeliverDue_InvalidFromDoesNotSuppressImmediately(t *testing.T) {
 		t.Fatal(err)
 	}
 	mailer := &stubMailer{ready: true, sendErr: resendFailure(t, 422, "validation_error", resendInvalidFrom)}
-	svc.AttachOutbound(mailer, repository.NewEmailSendReceiptRepository(db), nil, nil, "https://dadiary.vn/check-in")
+	svc.AttachOutbound(mailer, repository.NewEmailSendReceiptRepository(db), nil, nil, nil, "https://dadiary.vn/check-in")
 
 	res, err := svc.DeliverDue(context.Background())
 	if err != nil {
@@ -541,7 +541,7 @@ func TestDeliverDue_SenderWideErrorDoesNotCountStrikes(t *testing.T) {
 	t.Cleanup(func() { slog.SetDefault(prev) })
 
 	mailer := &stubMailer{ready: true, sendErr: resendFailure(t, 422, "validation_error", resendInvalidFrom)}
-	svc.AttachOutbound(mailer, repository.NewEmailSendReceiptRepository(db), nil, nil, "https://dadiary.vn/check-in")
+	svc.AttachOutbound(mailer, repository.NewEmailSendReceiptRepository(db), nil, nil, nil, "https://dadiary.vn/check-in")
 
 	res, err := svc.DeliverDue(context.Background())
 	if err != nil {

@@ -343,6 +343,31 @@ func (r *GormSkinCheckRepository) FirstCheckDate(
 	return &day, nil
 }
 
+// HasCheckInAfterDay reports whether the user has any check_date strictly after
+// day (VN civil midnight UTC encoding).
+func (r *GormSkinCheckRepository) HasCheckInAfterDay(
+	ctx context.Context,
+	userID uuid.UUID,
+	day time.Time,
+) (bool, error) {
+	db, err := r.dbOrErr()
+	if err != nil {
+		return false, err
+	}
+	if userID == uuid.Nil {
+		return false, fmt.Errorf("user id required")
+	}
+	d := streaktime.DateOf(day)
+	conn := DBFromContext(ctx, db)
+	var count int64
+	err = conn.
+		Model(&domain.SkinCheck{}).
+		Where("user_id = ? AND check_date > ?", userID, d).
+		Limit(1).
+		Count(&count).Error
+	return count > 0, err
+}
+
 // HasCheckedInOn reports whether the user has a skin check on the Vietnam
 // civil day of day (stored as UTC midnight, same as check_date).
 func (r *GormSkinCheckRepository) HasCheckedInOn(

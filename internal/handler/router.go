@@ -243,6 +243,8 @@ func Router(app *fiber.App, cfg *config.Config, db *gorm.DB, tok *token.Service,
 			handoffs := authuc.NewHandoffs(authSvc, repository.NewAuthHandoffRepository(db), cfg.CanSkinReviewEmail, cfg.JWT.Secret)
 			handoffs.AttachCounter(trafficSvc)
 			NewAuthHandoffHandler(authH, handoffs).Register(api, jwt, jwtOptional)
+			quickLinks := authuc.NewQuickLinks(authSvc, repository.NewAuthQuickLinkRepository(db), cfg.CanSkinReviewEmail)
+			RegisterQuickLinkRoutes(api.Group("/auth"), authH, quickLinks)
 		}
 
 		userUsageRepo := repository.NewUserUsageRepository(db)

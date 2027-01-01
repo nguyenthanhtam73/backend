@@ -34,7 +34,7 @@ func TestDeliverDue_D0StillSendsAndD1EmailWaitsForEvening(t *testing.T) {
 		t.Fatal(err)
 	}
 	mailer := &stubMailer{ready: true}
-	svc.AttachOutbound(mailer, repository.NewEmailSendReceiptRepository(db), nil, nil, "https://dadiary.vn/check-in")
+	svc.AttachOutbound(mailer, repository.NewEmailSendReceiptRepository(db), nil, nil, nil, "https://dadiary.vn/check-in")
 
 	res, err := svc.DeliverDue(context.Background())
 	if err != nil {
@@ -60,7 +60,7 @@ func TestDeliverEveningEmails_D1AfterFirstCheckIn(t *testing.T) {
 
 	mailer := &stubMailer{ready: true}
 	receipts := repository.NewEmailSendReceiptRepository(db)
-	svc.AttachOutbound(mailer, receipts, nil, email.NewUnsubscribeSigner("secret", "https://api.test"), "https://dadiary.vn/check-in")
+	svc.AttachOutbound(mailer, receipts, nil, nil, email.NewUnsubscribeSigner("secret", "https://api.test"), "https://dadiary.vn/check-in")
 
 	first, err := svc.DeliverEveningEmails(context.Background())
 	if err != nil {
@@ -100,7 +100,7 @@ func TestDeliverEveningEmails_SkipsWhenCheckedInToday(t *testing.T) {
 	insertCheck(t, checks, u, vnAt(2026, 10, 4, 8, 0))
 	insertCheck(t, checks, u, vnAt(2026, 10, 5, 18, 0))
 	mailer := &stubMailer{ready: true}
-	svc.AttachOutbound(mailer, repository.NewEmailSendReceiptRepository(db), nil, nil, "https://dadiary.vn/check-in")
+	svc.AttachOutbound(mailer, repository.NewEmailSendReceiptRepository(db), nil, nil, nil, "https://dadiary.vn/check-in")
 	res, err := svc.DeliverEveningEmails(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -121,7 +121,7 @@ func TestDeliverEveningEmails_D3OnlyWithoutDay2Return(t *testing.T) {
 	insertCheck(t, checks, returned, vnAt(2026, 10, 4, 12, 0))
 
 	mailer := &stubMailer{ready: true}
-	svc.AttachOutbound(mailer, repository.NewEmailSendReceiptRepository(db), nil, nil, "https://dadiary.vn/check-in")
+	svc.AttachOutbound(mailer, repository.NewEmailSendReceiptRepository(db), nil, nil, nil, "https://dadiary.vn/check-in")
 	res, err := svc.DeliverEveningEmails(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -150,7 +150,7 @@ func TestDeliverEveningEmails_SkipsDeletedUser(t *testing.T) {
 		t.Fatal(err)
 	}
 	mailer := &stubMailer{ready: true}
-	svc.AttachOutbound(mailer, repository.NewEmailSendReceiptRepository(db), nil, nil, "https://dadiary.vn/check-in")
+	svc.AttachOutbound(mailer, repository.NewEmailSendReceiptRepository(db), nil, nil, nil, "https://dadiary.vn/check-in")
 
 	res, err := svc.DeliverEveningEmails(context.Background())
 	if err != nil {
