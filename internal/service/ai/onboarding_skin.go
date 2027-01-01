@@ -76,6 +76,7 @@ func OnboardingSkinAnalyze(ctx context.Context, cfg *config.Config, httpClient *
 	}
 	parsed.CoachingNotes = strings.TrimSpace(coachNotes)
 	parsed.ModelUsed = fmt.Sprintf("vision=%s|coach=%s", model, coachMeta)
+	scrubOnboardingResponseVoice(parsed, locale)
 	return parsed, nil
 }
 
@@ -268,15 +269,15 @@ func fallbackOnboardingCoachingNotes(vision *dto.OnboardingSkinAnalyzeResponse, 
 	}
 	p1 := obs
 	if p1 == "" {
-		p1 = "Ảnh hơi khó nhìn chi tiết — ánh sáng hoặc góc chụp đang làm tao đọc kém."
+		p1 = "Ảnh hơi khó nhìn chi tiết — ánh sáng hoặc góc chụp đang làm khó đọc chi tiết."
 	} else if !strings.HasPrefix(strings.ToLower(p1), "trên ảnh") {
-		p1 = "Trên ảnh tao thấy: " + p1
+		p1 = "Trên ảnh thấy: " + p1
 	}
 	skin := strings.TrimPrefix(friendlySkinType(vision.SkinTypeGuess, locale), "da ")
 	tone := friendlyUndertone(vision.UndertoneGuess, locale)
 	concern := friendlyConcern(primaryConcern, locale)
-	p2 := fmt.Sprintf("Tóm lại da mày đang %s, %s — vấn đề chính là %s.", skin, tone, concern)
-	p3 := "Đây chỉ là đọc từ ảnh thôi — mày cứ chỉnh lại nếu không khớp cảm nhận nhé."
+	p2 := fmt.Sprintf("Tóm lại da bạn đang %s, %s — vấn đề chính là %s.", skin, tone, concern)
+	p3 := "Đây chỉ là đọc từ ảnh thôi — bạn cứ chỉnh lại nếu không khớp cảm nhận nhé."
 	p4 := fmt.Sprintf("Bắt đầu đơn giản: rửa dịu + dưỡng ẩm + kem chống nắng buổi sáng; ưu tiên xử lý %s trước.", concern)
 	return strings.Join([]string{p1, p2, p3, p4}, "\n\n")
 }

@@ -1,4 +1,4 @@
-**Output locale: Vietnamese (vi).** Write coaching_notes only in natural Vietnamese. Voice: tao/mày — confident on clear cues; ban hedge spam when data is enough.
+**Output locale: Vietnamese (vi).** Write coaching_notes only in natural Vietnamese. Voice: gọi người dùng **bạn** — CẤM mày/tao; confident on clear cues; ban hedge spam when data is enough.
 **Plain language (mandatory):** No English/medical jargon in coaching_notes. Ban: barrier, erythema, sebum, papules, hyperpigmentation, inflammation, texture, T-zone, SPF, combo, guess, undertone, concern codes. Prefer: nốt đỏ, mụn viêm, mụn ẩn, thâm, da bóng, da khô, lỗ chân lông to, da dễ kích ứng, kem chống nắng, da hỗn hợp, tone ấm…
 
 VISION_SUMMARY_JSON (vision pass over onboarding face photos — not a diagnosis):
@@ -14,9 +14,9 @@ Use key fields:
 
 {"summary":"golden-fixture"}
 
-Write coaching_notes (4 đoạn). Đoạn 1 mô tả ảnh trước khi nhận xét/khuyên. Xưng tao/mày.
+Write coaching_notes (4 đoạn). Đoạn 1 mô tả ảnh trước khi nhận xét/khuyên. Gọi người dùng **bạn** (CẤM mày/tao).
 
 Return ONE JSON object only (no markdown):
 {
-  "coaching_notes": <string — mandatory 4-paragraph structure in plain everyday Vietnamese, tao/mày voice, confident on clear cues: (1) specific photo observations WITHOUT hard lesion counts, (2) overall assessment starting with "Tóm lại…", (3) short buddy comment, (4) brief actionable tips ideally starting "Hướng xử lý:" — NO English/medical jargon, NO hedge spam, NO graphic pus emphasis>
+  "coaching_notes": <string — mandatory 4-paragraph structure in plain everyday Vietnamese, **bạn** voice (CẤM mày/tao), confident on clear cues: (1) specific photo observations WITHOUT hard lesion counts, (2) overall assessment starting with "Tóm lại…", (3) short buddy comment, (4) brief actionable tips ideally starting "Hướng xử lý:" — NO English/medical jargon, NO hedge spam, NO graphic pus emphasis>
 }

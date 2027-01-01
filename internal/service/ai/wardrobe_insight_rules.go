@@ -240,7 +240,7 @@ func wardrobeConcernIsNoise(raw, skinRaw, goalRaw, skinLabel, goalLabel string) 
 		return true
 	}
 	switch key {
-	case "clear_acne", "glow", "barrier", "anti_aging", "unsure",
+	case "clear_acne", "glow", "barrier", "anti_aging", "even_tone", "unsure",
 		"dry", "oily", "combo", "combination", "normal", "sensitive", "prefer_not",
 		"beginner", "intermediate", "advanced", "unspecified":
 		return true

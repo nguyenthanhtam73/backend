@@ -10,7 +10,7 @@ import (
 
 // onboardingVisionRaw mirrors the OpenAI vision JSON schema for onboarding.
 type onboardingVisionRaw struct {
-	PhotoAssessment json.RawMessage `json:"photo_assessment"`
+	PhotoAssessment      json.RawMessage                `json:"photo_assessment"`
 	SkinObservations     dto.OnboardingSkinObservations `json:"skin_observations"`
 	DetailedObservations string                         `json:"detailed_observations"`
 	MainConcerns         []string                       `json:"main_concerns"`
@@ -22,6 +22,7 @@ type onboardingVisionRaw struct {
 	ConcernTypes         []string                       `json:"concern_types"`
 	Phase                string                         `json:"phase"`
 	Summary              string                         `json:"summary"`
+	Issues               []onboardingIssueRaw           `json:"issues"`
 }
 
 // ---------------------------------------------------------------------------
@@ -75,6 +76,8 @@ func mapOnboardingVisionRaw(raw onboardingVisionRaw, locale string) dto.Onboardi
 	// Reconcile labels with the prose BEFORE product guidance is derived — guidance keys
 	// off phase/concerns, so a wrong group here becomes wrong routine advice.
 	alignOnboardingMorphology(&out, locale)
+	out.Issues = finalizeOnboardingIssues(raw.Issues, out.ConcernTypes, out.SeverityLevel, locale)
+	out.Summary = alignOnboardingSummaryWithIssues(out.Summary, out.Issues, locale)
 	guidance, suggestions := BuildOnboardingProductGuidance(
 		out.Phase,
 		out.SeverityLevel,
@@ -244,6 +247,7 @@ var concernLabelAliases = map[string]string{
 	"da do": "redness", "da đỏ": "redness", "redness": "redness",
 	"da de kich ung": "redness", "da dễ kích ứng": "redness",
 	"da de do": "weak_barrier", "da dễ đỏ": "weak_barrier",
+	"da dau": "oily", "da dầu": "oily", "bong dau": "oily", "bóng dầu": "oily", "oily": "oily",
 	"da yeu hon binh thuong": "weak_barrier", "da yếu hơn bình thường": "weak_barrier",
 	"barrier yeu": "weak_barrier", "barrier yếu": "weak_barrier",
 	"weak barrier": "weak_barrier", "weak_barrier": "weak_barrier",
@@ -322,6 +326,7 @@ var observationConcernRules = []observationConcernRule{
 	{"large_pores", func(o dto.OnboardingSkinObservations) bool { return obsLargePoreSizes.has(o.PoreSize) }},
 	{"uneven_texture", func(o dto.OnboardingSkinObservations) bool { return obsUnevenTextures.has(o.Texture) }},
 	{"dryness", func(o dto.OnboardingSkinObservations) bool { return normLower(o.OverallSkinType) == "dry" }},
+	{"oily", func(o dto.OnboardingSkinObservations) bool { return obsHighOilinessLevels.has(o.OilinessLevel) }},
 	{"weak_barrier", func(o dto.OnboardingSkinObservations) bool { return normLower(o.OverallSkinType) == "sensitive" }},
 	{"large_pores", func(o dto.OnboardingSkinObservations) bool {
 		return obsHighOilinessLevels.has(o.OilinessLevel) && normLower(o.TZone) == "very_oily"
@@ -350,6 +355,8 @@ func inferOnboardingSuggestedGoal(concerns []string) string {
 	case "acne":
 		return "clear_acne"
 	case "hyperpigmentation":
+		return "even_tone"
+	case "oily":
 		return "glow"
 	case "dryness", "dehydration", "weak_barrier", "redness":
 		return "barrier"

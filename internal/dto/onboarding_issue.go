@@ -1,0 +1,11 @@
+package dto
+
+// OnboardingSkinIssue is one row on the onboarding result issue list (from vision pass).
+type OnboardingSkinIssue struct {
+	ID    string   `json:"id"`    // acne | dark_spots | large_pores | dryness | redness | oily | uneven_tone | texture | fine_lines
+	Level string   `json:"level"` // mild | moderate | marked
+	Zones []string `json:"zones"` // forehead | nose | cheeks | chin | jaw | perioral | temples | t_zone — only if named for this issue
+	Why   string   `json:"why"`
+	Use   []string `json:"use"`   // product types only, max 2
+	Avoid []string `json:"avoid"` // max 2
+}

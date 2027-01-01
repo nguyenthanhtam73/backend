@@ -18,8 +18,8 @@ type OnboardingSkinObservations struct {
 type OnboardingSkinAnalyzeResponse struct {
 	SkinTypeGuess      string   `json:"skin_type_guess"`     // dry|oily|combo|normal|sensitive|prefer_not
 	UndertoneGuess     string   `json:"undertone_guess"`     // cool|warm|neutral|deep|fair|prefer_not
-	Concerns           []string `json:"concerns"`            // stable ids, see onboarding concern vocabulary
-	SuggestedGoal      string   `json:"suggested_goal"`      // glow|clear_acne|barrier|anti_aging|unsure
+	Concerns           []string `json:"concerns"`            // stable ids (includes oily), see onboarding concern vocabulary
+	SuggestedGoal      string   `json:"suggested_goal"`      // glow|clear_acne|barrier|anti_aging|even_tone|unsure
 	BarrierSignal      string   `json:"barrier_signal"`      // possibly_compromised|likely_ok|unclear
 	Confidence         float64  `json:"confidence"`          // 0–1 model self-rated
 	VisualObservations []string `json:"visual_observations"` // derived bullets for coach + UI
@@ -42,6 +42,9 @@ type OnboardingSkinAnalyzeResponse struct {
 	ConcernTypes   []string `json:"concern_types"`   // inflammatory_acne|comedones|pih|redness_irritation|…
 	Phase          string   `json:"phase"`           // calm_first|can_add_active
 	Summary        string   `json:"summary"`         // photo-specific; must not downplay dense flares
+
+	// Issues is the per-issue result list for the new onboarding UI (max 6, most important first).
+	Issues []OnboardingSkinIssue `json:"issues,omitempty"`
 
 	// Morphology verdict from the Go classifier (see service/ai/morphology_classify.go).
 	// MorphologyGroup is the group care advice must follow; NeedsMoreInfo means the photo

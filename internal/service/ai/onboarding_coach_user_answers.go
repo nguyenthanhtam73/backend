@@ -25,7 +25,7 @@ func (a OnboardingCoachUserAnswers) Any() bool {
 }
 
 var allowedOnboardingGoals = map[string]struct{}{
-	"glow": {}, "clear_acne": {}, "barrier": {}, "anti_aging": {}, "unsure": {},
+	"glow": {}, "clear_acne": {}, "barrier": {}, "anti_aging": {}, "even_tone": {}, "unsure": {},
 }
 
 var allowedOnboardingSkinTypes = map[string]struct{}{
@@ -34,7 +34,7 @@ var allowedOnboardingSkinTypes = map[string]struct{}{
 
 var allowedOnboardingConcernIDs = map[string]struct{}{
 	"acne": {}, "hyperpigmentation": {}, "dryness": {}, "redness": {}, "large_pores": {},
-	"weak_barrier": {}, "dullness": {}, "dehydration": {}, "uneven_texture": {},
+	"weak_barrier": {}, "dullness": {}, "dehydration": {}, "uneven_texture": {}, "oily": {},
 }
 
 // NormalizeOnboardingCoachUserAnswers trims, drops unknown enum values, caps concerns, and ignores long strings.
@@ -87,6 +87,8 @@ func friendlyOnboardingGoal(raw, locale string) string {
 		return ternaryLocale(locale, "soothe easily irritated skin", "làm dịu / da dễ kích ứng")
 	case "anti_aging":
 		return ternaryLocale(locale, "plump / gentle anti-aging", "căng ẩm / chống lão hoá nhẹ")
+	case "even_tone":
+		return ternaryLocale(locale, "even skin tone", "đều màu da")
 	case "unsure":
 		if en {
 			return "not sure yet"
