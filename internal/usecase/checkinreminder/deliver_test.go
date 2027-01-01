@@ -131,9 +131,13 @@ func TestDeliverDue_SkipsTestDomainWithoutRetry(t *testing.T) {
 	if _, err := svc.RefreshWindow(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+	if err := db.AutoMigrate(&domain.ReminderEmailDaily{}); err != nil {
+		t.Fatal(err)
+	}
 	mailer := &stubMailer{ready: true}
 	receipts := repository.NewEmailSendReceiptRepository(db)
-	svc.AttachOutbound(mailer, receipts, nil, nil, nil, "https://dadiary.vn/check-in")
+	daily := repository.NewReminderEmailDailyRepository(db)
+	svc.AttachOutbound(mailer, receipts, daily, nil, nil, "https://dadiary.vn/check-in")
 
 	first, err := svc.DeliverDue(context.Background())
 	if err != nil {
@@ -150,8 +154,13 @@ func TestDeliverDue_SkipsTestDomainWithoutRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	ok, err := receipts.HasSent(context.Background(), testUser.ID, "d0")
-	if err != nil || !ok {
-		t.Fatalf("test user receipt must stay claimed: sent=%v err=%v", ok, err)
+	if err != nil || ok {
+		t.Fatalf("test user receipt must be released after skip: sent=%v err=%v", ok, err)
+	}
+	var dailyRows int64
+	db.Model(&domain.ReminderEmailDaily{}).Where("user_id = ?", testUser.ID).Count(&dailyRows)
+	if dailyRows != 0 {
+		t.Fatalf("test user daily slot must be released: rows=%d", dailyRows)
 	}
 
 	second, err := svc.DeliverDue(context.Background())
@@ -159,7 +168,15 @@ func TestDeliverDue_SkipsTestDomainWithoutRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	if second.EmailSent != 0 || len(mailer.sent) != 1 || mailer.Attempts() != 1 {
-		t.Fatalf("no retry for test domain: %+v sent=%d attempts=%d", second, len(mailer.sent), mailer.Attempts())
+		t.Fatalf("test domain still skips send; claims released for quota: %+v sent=%d attempts=%d", second, len(mailer.sent), mailer.Attempts())
+	}
+	ok, err = receipts.HasSent(context.Background(), testUser.ID, "d0")
+	if err != nil || ok {
+		t.Fatalf("receipt still released after second skip: sent=%v err=%v", ok, err)
+	}
+	db.Model(&domain.ReminderEmailDaily{}).Where("user_id = ?", testUser.ID).Count(&dailyRows)
+	if dailyRows != 0 {
+		t.Fatalf("daily slot still released after second skip: rows=%d", dailyRows)
 	}
 }
 

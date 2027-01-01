@@ -96,13 +96,20 @@ func TestBuildWinbackTemplate_BannedWords(t *testing.T) {
 }
 
 func TestBuildWinbackTemplate_WriteArtifactPreviews(t *testing.T) {
+	dir := t.TempDir()
 	unsub := testUnsub
 	d1 := BuildWinbackTemplate(WinbackD1, "https://dadiary.vn/dang-nhap-nhanh?token=preview1", unsub)
-	_ = os.WriteFile("/opt/cursor/artifacts/winback-d1.html", []byte(d1.HTML), 0o644)
+	if err := os.WriteFile(dir+"/winback-d1.html", []byte(d1.HTML), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	d3 := BuildWinbackTemplate(WinbackD3, "https://dadiary.vn/dang-nhap-nhanh?token=preview3", unsub)
-	_ = os.WriteFile("/opt/cursor/artifacts/winback-d3.html", []byte(d3.HTML), 0o644)
+	if err := os.WriteFile(dir+"/winback-d3.html", []byte(d3.HTML), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	d7 := BuildWinbackTemplate(WinbackD7, "https://dadiary.vn/dang-nhap-nhanh?token=preview7", unsub)
-	_ = os.WriteFile("/opt/cursor/artifacts/winback-d7.html", []byte(d7.HTML), 0o644)
+	if err := os.WriteFile(dir+"/winback-d7.html", []byte(d7.HTML), 0o644); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func winbackStepBodyUnique(step WinbackStep) string {

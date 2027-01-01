@@ -273,6 +273,10 @@ func (s *Service) deliverEmail(
 		}
 	}
 	if email.SkipAutomatedTestRecipient("checkin_"+string(kind), addr) {
+		_ = s.emailReceipts.Release(ctx, u.ID, string(kind))
+		if s.reminderDaily != nil {
+			_ = s.reminderDaily.Release(ctx, u.ID, vnToday)
+		}
 		out.EmailSkipped++
 		return
 	}

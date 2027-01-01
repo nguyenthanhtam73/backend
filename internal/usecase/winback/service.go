@@ -13,6 +13,7 @@ import (
 
 	"github.com/dadiary/backend/internal/domain"
 	"github.com/dadiary/backend/internal/repository"
+	"github.com/google/uuid"
 	"github.com/dadiary/backend/internal/service/email"
 	"github.com/dadiary/backend/internal/streaktime"
 	authuc "github.com/dadiary/backend/internal/usecase/auth"
@@ -99,7 +100,7 @@ func (s *Service) DeliverWinbackEmails(ctx context.Context) (DeliveryResult, err
 	now := s.clock().In(streaktime.Location)
 	today := streaktime.DateOf(now)
 	vnToday := today.Format("2006-01-02")
-	since := today.UTC()
+	since := s.clock().UTC().Add(-24 * time.Hour)
 
 	if !s.enabled {
 		cands, err := s.steps.ListCandidates(ctx, today, 5000)
@@ -116,6 +117,15 @@ func (s *Service) DeliverWinbackEmails(ctx context.Context) (DeliveryResult, err
 	emailReady := s.mailer != nil && s.mailer.Configured()
 	if !emailReady {
 		slog.Info("winback_email_job: no-op — ESP not configured")
+		return out, nil
+	}
+
+	closed, err := s.steps.IsRunDayClosed(ctx, vnToday)
+	if err != nil {
+		return out, err
+	}
+	if closed {
+		slog.Info("winback_email_job: no-op — pass already finished for VN date", "vn_date", vnToday)
 		return out, nil
 	}
 
@@ -142,7 +152,25 @@ func (s *Service) DeliverWinbackEmails(ctx context.Context) (DeliveryResult, err
 	}
 	out.Candidates = len(users)
 
-	var stopErr error
+	users = sortCandidatesByUrgency(users, today, func(id uuid.UUID) map[int]bool {
+		sent, _ := s.steps.SentSteps(ctx, id)
+		return sent
+	})
+
+	var (
+		stopErr    error
+		runEntered bool
+		halted     bool
+	)
+	defer func() {
+		if runEntered {
+			if err := s.steps.CloseRunDay(ctx, vnToday, halted); err != nil {
+				slog.Error("winback_email_job: close run day failed", "vn_date", vnToday, "err", err)
+			}
+		}
+	}()
+
+	runEntered = true
 	for i := range users {
 		if err := ctx.Err(); err != nil {
 			return out, err
@@ -170,6 +198,7 @@ func (s *Service) DeliverWinbackEmails(ctx context.Context) (DeliveryResult, err
 			}
 			if errors.Is(err, ErrStopWinbackRun) {
 				stopErr = err
+				halted = true
 				break
 			}
 			out.EmailFailed++

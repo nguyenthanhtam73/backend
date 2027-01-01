@@ -13,7 +13,7 @@ func TestSelectNextStep(t *testing.T) {
 		{0, nil, 0, false},
 		{8, nil, 0, false},
 		{1, nil, StepD1, true},
-		{2, nil, StepD1, true},
+		{2, nil, 0, false},
 		{2, map[int]bool{1: true}, 0, false},
 		{3, nil, StepD3, true},
 		{5, nil, StepD3, true},

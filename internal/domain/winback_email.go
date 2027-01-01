@@ -33,3 +33,12 @@ type AuthQuickLinkToken struct {
 }
 
 func (AuthQuickLinkToken) TableName() string { return "auth_quick_link_tokens" }
+
+// WinbackEmailRunDay records that the evening win-back pass finished for a VN date.
+type WinbackEmailRunDay struct {
+	VnDate     string    `gorm:"type:date;primaryKey"`
+	Halted     bool      `gorm:"not null;default:false"`
+	FinishedAt time.Time `gorm:"not null"`
+}
+
+func (WinbackEmailRunDay) TableName() string { return "winback_email_run_days" }

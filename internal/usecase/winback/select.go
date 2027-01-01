@@ -10,7 +10,7 @@ const (
 )
 
 // SelectNextStep picks the latest due unsent step for daysSinceSignup in 1..7.
-// On day 5 with nothing sent, returns D3 (D1 is never sent later). days > 7 → none.
+// D1 only on exactly day 1; if missed it is never sent. D3/D7 use latest-due rules. days > 7 → none.
 func SelectNextStep(daysSinceSignup int, sent map[int]bool) (Step, bool) {
 	if daysSinceSignup < 1 || daysSinceSignup > 7 {
 		return 0, false
@@ -30,7 +30,7 @@ func SelectNextStep(daysSinceSignup int, sent map[int]bool) (Step, bool) {
 		}
 		return 0, false
 	}
-	if !sent[1] {
+	if daysSinceSignup == 1 && !sent[1] {
 		return StepD1, true
 	}
 	return 0, false

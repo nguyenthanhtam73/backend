@@ -149,3 +149,30 @@ func (r *WinbackEmailRepository) ListCandidates(
 	err = q.Order("users.created_at DESC").Limit(limit).Find(&rows).Error
 	return rows, err
 }
+
+// IsRunDayClosed reports whether the win-back pass already finished for vnDate.
+func (r *WinbackEmailRepository) IsRunDayClosed(ctx context.Context, vnDate string) (bool, error) {
+	db, err := r.dbOrErr()
+	if err != nil {
+		return false, err
+	}
+	var n int64
+	err = db.WithContext(ctx).Model(&domain.WinbackEmailRunDay{}).Where("vn_date = ?", vnDate).Count(&n).Error
+	return n > 0, err
+}
+
+// CloseRunDay marks the VN civil day as done. Idempotent.
+func (r *WinbackEmailRepository) CloseRunDay(ctx context.Context, vnDate string, halted bool) error {
+	db, err := r.dbOrErr()
+	if err != nil {
+		return err
+	}
+	row := &domain.WinbackEmailRunDay{
+		VnDate:     vnDate,
+		Halted:     halted,
+		FinishedAt: time.Now().UTC(),
+	}
+	return db.WithContext(ctx).
+		Clauses(clause.OnConflict{DoNothing: true}).
+		Create(row).Error
+}
