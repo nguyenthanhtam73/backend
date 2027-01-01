@@ -90,7 +90,10 @@ func normalizeOnboardingIssuesFromModel(raw []onboardingIssueRaw, locale string)
 			continue
 		}
 		seen[id] = struct{}{}
-		level := normLower(r.Level)
+		level := normLower(strings.TrimSpace(r.Level))
+		if level == "" {
+			level = "mild"
+		}
 		if level == SeverityDense {
 			level = "marked"
 		}
@@ -418,7 +421,7 @@ func isHonorificAbbrevDotAt(s string, dotIdx int) bool {
 	}
 	word := wordBeforeByteIndex(s, dotIdx)
 	switch strings.ToLower(word) {
-	case "dr", "ts", "bs", "mr", "ms":
+	case "dr", "ts", "bs", "mr", "ms", "mrs", "pgs", "ths":
 		return true
 	default:
 		return false
@@ -656,10 +659,13 @@ func onboardingAISummaryContainsNegation(summary, locale string) bool {
 			case "no", "not", "none", "never", "without":
 				return true
 			}
-			if strings.HasSuffix(tok, "n't") {
+			if strings.HasSuffix(tok, "n't") || strings.HasSuffix(tok, "-free") {
 				return true
 			}
 			if tok == "free" && i+1 < len(tokens) && tokens[i+1] == "of" {
+				return true
+			}
+			if tok == "clear" && i+1 < len(tokens) && tokens[i+1] == "of" {
 				return true
 			}
 		}
@@ -667,6 +673,7 @@ func onboardingAISummaryContainsNegation(summary, locale string) bool {
 	}
 	viNeg := map[string]struct{}{
 		"không": {}, "chẳng": {}, "chưa": {}, "chả": {}, "hề": {},
+		"đâu": {}, "ko": {}, "k": {}, "hổng": {}, "hông": {}, "hết": {}, "sạch": {},
 	}
 	for _, tok := range tokens {
 		if _, ok := viNeg[tok]; ok {
@@ -998,6 +1005,16 @@ func tokenizeForSummaryMatchWithOffsets(s string) ([]string, []int) {
 				tokenStart = byteIdx
 			}
 			b.WriteRune('\'')
+		} else if r == '-' && b.Len() > 0 && byteIdx+sz < len(lower) {
+			nr, _ := utf8.DecodeRuneInString(lower[byteIdx+sz:])
+			if unicode.IsLetter(nr) || unicode.IsDigit(nr) {
+				if tokenStart < 0 {
+					tokenStart = byteIdx
+				}
+				b.WriteRune('-')
+			} else {
+				flush()
+			}
 		} else {
 			flush()
 		}

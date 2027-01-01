@@ -118,6 +118,16 @@ func stripSkinAnalysisCommerce(a *dto.OnboardingSkinAnalyzeResponse, locale stri
 	a.ProductGuidance = ai.StripAffiliateFromProductGuidance(a.ProductGuidance, locale)
 }
 
+// skinAnalysisForOnboardingSnapshot normalizes skin_analysis before JSON persist (issues must marshal as []).
+func skinAnalysisForOnboardingSnapshot(a *dto.OnboardingSkinAnalyzeResponse) dto.OnboardingSkinAnalyzeResponse {
+	if a == nil {
+		return dto.OnboardingSkinAnalyzeResponse{}
+	}
+	sa := *a
+	ai.EnsureOnboardingSkinAnalyzeSlices(&sa)
+	return sa
+}
+
 // GetSkin returns the user's skin profile or a minimal empty projection.
 func (s *Service) GetSkin(ctx context.Context, userID uuid.UUID) (dto.SkinProfileResponse, error) {
 	var zero dto.SkinProfileResponse
@@ -240,7 +250,7 @@ func (s *Service) CompleteOnboarding(ctx context.Context, userID uuid.UUID, req 
 		"photos_skipped":  req.PhotosSkipped,
 	}
 	if req.SkinAnalysis != nil {
-		snap["skin_analysis"] = req.SkinAnalysis
+		snap["skin_analysis"] = skinAnalysisForOnboardingSnapshot(req.SkinAnalysis)
 	}
 	snapJSON, err := json.Marshal(snap)
 	if err != nil {
@@ -702,7 +712,7 @@ func (s *Service) PreviewOnboardingComplete(ctx context.Context, req dto.Onboard
 		"locale":          onboardingLocale(req.Locale),
 	}
 	if req.SkinAnalysis != nil {
-		snap["skin_analysis"] = req.SkinAnalysis
+		snap["skin_analysis"] = skinAnalysisForOnboardingSnapshot(req.SkinAnalysis)
 	}
 	snapJSON, err := json.Marshal(snap)
 	if err != nil {
