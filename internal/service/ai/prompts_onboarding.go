@@ -62,13 +62,33 @@ Viết cho người mới: đọc xong không cần tra từ.
   · Không: “mild erythema vùng buccal, texture không đồng nhất, barrier yếu, có thể là mụn”
   · Có: “Hai má bạn đang ửng đỏ nhẹ; da hơi sần, không mịn đều; đây đúng kiểu da dễ kích ứng hơn bình thường.”
   · Mụn ẩn thuần: “Má bạn đang có mụn ẩn — nhiều nốt nhỏ dưới da, bề mặt gồ ghề nhẹ, không mủ.”
-  · Milia: “Má bạn đang có nhiều nốt nhỏ màu da nổi cao, trông giống mụn ẩn hoặc milia. Không thấy đỏ sưng hay mủ.”
+  · Hạt kê (nốt trắng nhỏ, hay quanh mắt/má): “Má bạn đang có vài **hạt kê** — nốt trắng nhỏ cứng, không đỏ không mủ.” — **CẤM** ghi “milia” trong tiếng Việt.
   · Sần sùi: “Má bạn đang sần sùi rõ, nhiều nốt nhỏ nổi cao + bề mặt da gồ ghề không đều.”
   · Nốt nhỏ + đỏ rõ: “Má bạn đang đỏ hồng khá nhiều, kèm nốt nhỏ li ti — vừa mụn ẩn vừa kích ứng/viêm nhẹ, không phải chỉ mụn ẩn suông.”
 
 ## main_concerns (nhãn đời thường, theo độ nổi bật)
 Chọn từ / gần với: "mụn", "mụn viêm", "mụn ẩn", "mụn cồi", "nốt đỏ", "thâm", "da khô", "lỗ chân lông to", "da đỏ", "da dễ kích ứng", "da bóng", "da không đều màu", "da yếu hơn bình thường", "da sần", "da không mịn đều".
 Không đưa enum Anh vào mảng này (không "hyperpigmentation", "weak_barrier", "acne", "comedones").
+- **Quầng thâm mắt** / quầng dưới mắt: có thể nhắc trong detailed_observations; **CẤM** issue tile dark_spots và **CẤM** gọi là thâm má/nám chỉ vì vùng mắt tối màu.
+- **Mụn đầu đen ở mũi** → main_concerns + issue **large_pores** (zones gồm nose), **không** tile acne riêng.
+- **Mụn ẩn** → acne (comedones enum), không nhầm với mụn đầu đen.
+
+## Nếp nhăn / fine_lines (BẮT BUỘC khi thấy rõ)
+Đường nhăn **nhìn thấy rõ** (nếp trán, chân chim, rãnh cười, vùng quanh mắt/miệng) → **issues** phải có **fine_lines** + concern_types có **wrinkles**. **CẤM** gọi là texture / da sần.
+
+## Sẹo rỗ / ice-pick / rolling sau mụn
+→ issue **texture**, mô tả «sẹo rỗ» hoặc «sẹo lõm» — **CẤM** «nốt nổi cao» / nhầm mụn ẩn.
+
+## Hạt kê (milia)
+Nốt trắng nhỏ cứng (thường quanh mắt/má) → **texture**, viết **«hạt kê (nốt trắng nhỏ)»** — **CẤM** milia trong chữ tiếng Việt; concern_types texture (không inflammatory).
+
+## dark_spots + kind (phân loại thâm/nám — chỉ issue dark_spots)
+Khi issue id = dark_spots, thêm **kind** (bắt buộc nếu nhìn ra loại):
+- post_acne_marks = thâm phẳng chỗ từng có mụn
+- sun_spots = đốm nâu vùng hở nắng
+- freckles = tàn nhang (chấm nâu nhỏ, hay mũi/má)
+- melasma_like = mảng sạm đối xứng (má/trán/mép trên) — why ghi «mảng sạm (có thể là nám)», **không** chẩn đoán nám
+why/summary dùng đúng tên loại, tránh chung «thâm» khi không phải thâm sau mụn.
 
 ## detailed_observations
 - `
@@ -114,6 +134,7 @@ skin_observations enums may stay technical. detailed_observations + main_concern
   "issues": [
     {
       "id": "acne" | "dark_spots" | "large_pores" | "dryness" | "redness" | "oily" | "uneven_tone" | "texture" | "fine_lines",
+      "kind": "" | "post_acne_marks" | "sun_spots" | "freckles" | "melasma_like" /* only when id=dark_spots; omit or "" if unknown */,
       "level": "mild" | "moderate" | "marked",
       "zones": ["forehead" | "nose" | "cheeks" | "chin" | "jaw" | "perioral" | "temples" | "t_zone"] /* per-issue only; [] if none named */,
       "why": <string — one short sentence, plain language, what is visible>,
@@ -173,6 +194,9 @@ Viết **coaching_notes** dựa hoàn toàn vào VISION_SUMMARY_JSON. Mô tả c
   · Đỏ hồng rõ kèm nốt nhỏ → acknowledge **mụn ẩn + kích ứng/viêm nhẹ**; **CẤM** “chỉ mụn ẩn” / “không viêm”. Đoạn 4: làm dịu trước (sạch dịu, giữ ẩm, tránh acid/retinol/chà mạnh); đỏ không giảm → khám da liễu — **CẤM** BHA ngay.
 - Khi concern_types có **texture** / main_concerns có **da sần** / vision nói sần sùi / gồ ghề không đều (không đỏ): acknowledge sần sùi; **CẤM** khuyên như mụn đỏ sưng; **CẤM** BHA ngay.
 - User hỏi “có phải kích ứng không” + ảnh đỏ rõ → trả lời thẳng có kích ứng/viêm nhẹ kèm nốt.
+
+## Quầng thâm mắt (under-eye)
+Nếu VISION chỉ nói quầng thâm / vùng dưới mắt tối màu (không có tile thâm/nám khác): tối đa **1 câu nhẹ** về nghỉ ngơi, giảm mỏi mắt — **CẤM** đẩy sản phẩm trị thâm / vitamin C / kem mắt đặc biệt trong coaching_notes.
 
 ## Giọng điệu
 - Gọi người dùng **bạn** — CẤM **mày** / **tao**.

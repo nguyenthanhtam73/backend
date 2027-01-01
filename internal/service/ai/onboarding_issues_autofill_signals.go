@@ -252,8 +252,38 @@ func splitAutofillMainConcernOnConnectorTokens(part string) []string {
 	return out
 }
 
-func autofillClauseSignalsDarkSpotsOnly(tokens []string) bool {
-	if tokensContainWord(tokens, "thâm") || tokensContainWord(tokens, "nám") {
+func onboardingClauseIsDarkCirclesOnly(tokens []string, clause string) bool {
+	low := autofillLowerNFC(clause)
+	if strings.Contains(low, "quầng thâm") || strings.Contains(low, "quầng mắt") {
+		return true
+	}
+	if containsWholeWordFold(low, "dark circles") || containsWholeWordFold(low, "under-eye") || containsWholeWordFold(low, "under eye") {
+		return true
+	}
+	return false
+}
+
+func autofillClauseSignalsBlackheads(tokens []string) bool {
+	if tokensContainSeq(tokens, "mụn", "đầu", "đen") {
+		return true
+	}
+	if tokensContainSeq(tokens, "đầu", "đen") {
+		return true
+	}
+	if tokensContainWord(tokens, "blackheads") {
+		return true
+	}
+	return false
+}
+
+func autofillClauseSignalsDarkSpotsOnly(tokens []string, clause string) bool {
+	if onboardingClauseIsDarkCirclesOnly(tokens, clause) {
+		return false
+	}
+	if tokensContainWord(tokens, "nám") {
+		return true
+	}
+	if tokensContainWord(tokens, "thâm") {
 		return true
 	}
 	if tokensContainSeq(tokens, "dark", "spots") || tokensContainSeq(tokens, "post", "acne", "marks") {
@@ -293,7 +323,11 @@ func mapAutofillMainConcernClauseSignals(clause string) map[string]struct{} {
 		out["texture"] = struct{}{}
 		return out
 	}
-	if autofillClauseSignalsDarkSpotsOnly(tokens) {
+	if autofillClauseSignalsBlackheads(tokens) {
+		out["large_pores"] = struct{}{}
+		return out
+	}
+	if autofillClauseSignalsDarkSpotsOnly(tokens, clause) {
 		out["dark_spots"] = struct{}{}
 		return out
 	}

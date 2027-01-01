@@ -50,6 +50,7 @@ var concernTypeToOnboardingIssueID = map[string]string{
 
 type onboardingIssueRaw struct {
 	ID    string   `json:"id"`
+	Kind  string   `json:"kind"`
 	Level string   `json:"level"`
 	Zones []string `json:"zones"`
 	Why   string   `json:"why"`
@@ -255,6 +256,9 @@ func normalizeOnboardingIssuesFromModel(raw []onboardingIssueRaw, locale string)
 			Use:   scrubOnboardingIssueItems(r.Use, locale),
 			Avoid: scrubOnboardingIssueItems(r.Avoid, locale),
 		}
+		if id == "dark_spots" {
+			applyDarkSpotsKindToIssue(&item, r.Kind, locale)
+		}
 		out = append(out, item)
 	}
 	return out
@@ -412,6 +416,7 @@ func scrubOnboardingText(s, locale string, listItem bool) string {
 	s = replaceOnboardingPronouns(s)
 	if strings.EqualFold(locale, "vi") {
 		s = replaceWholeWordFold(s, "routine", "các bước chăm da")
+		s = scrubOnboardingMiliaTerm(s, locale)
 	}
 	return strings.TrimSpace(s)
 }
@@ -1146,7 +1151,7 @@ var viSingleTokenIssueKeywords = map[string][]string{
 	"redness":     {"đỏ"},
 	"oily":        {"dầu", "nhờn", "bóng"},
 	"texture":     {"gồ", "ghề", "gồghề", "sần"},
-	"dark_spots":  {"thâm", "sạm"},
+	"dark_spots":  {"thâm", "sạm", "nám"},
 	"acne":        {"mụn"},
 	"large_pores": {"lỗ"},
 	"fine_lines":  {"nhăn", "nếp"},
@@ -1238,6 +1243,11 @@ func issuePhraseRules(locale string) []issuePhraseRule {
 
 // Longer / more specific phrases first (one id per phrase).
 var issuePhraseRulesVI = []issuePhraseRule{
+	{id: "dark_spots", phrase: "đốm nâu do nắng"},
+	{id: "dark_spots", phrase: "mảng sạm"},
+	{id: "dark_spots", phrase: "tàn nhang"},
+	{id: "dark_spots", phrase: "đốm nắng"},
+	{id: "dark_spots", phrase: "đốm nâu"},
 	{id: "dark_spots", phrase: "thâm sau mụn"},
 	{id: "dark_spots", phrase: "đốm thâm"},
 	{id: "uneven_tone", phrase: "không đều màu"},
@@ -1350,7 +1360,7 @@ func deterministicOnboardingSummaryFromIssues(issues []dto.OnboardingSkinIssue, 
 		if i >= 2 {
 			break
 		}
-		labels = append(labels, friendlyOnboardingIssueLabel(issues[i].ID, locale))
+		labels = append(labels, onboardingIssueSummaryLabel(issues[i], locale))
 	}
 	if en {
 		if len(labels) == 1 {
@@ -1362,6 +1372,15 @@ func deterministicOnboardingSummaryFromIssues(issues []dto.OnboardingSkinIssue, 
 		return "Trên ảnh, vấn đề nổi bật nhất là " + labels[0] + "."
 	}
 	return "Trên ảnh, vấn đề nổi bật nhất là " + labels[0] + " và " + labels[1] + "."
+}
+
+func onboardingIssueSummaryLabel(iss dto.OnboardingSkinIssue, locale string) string {
+	if iss.ID == "dark_spots" {
+		if l := strings.TrimSpace(iss.Label); l != "" {
+			return l
+		}
+	}
+	return friendlyOnboardingIssueLabel(iss.ID, locale)
 }
 
 func friendlyOnboardingIssueLabel(id, locale string) string {
@@ -1435,6 +1454,7 @@ func applyOnboardingPostVisionScrubAndAlign(out *dto.OnboardingSkinAnalyzeRespon
 	} else {
 		applyAveragePhotoQualityCautiousCopy(out, locale)
 	}
+	postProcessOnboardingIssues(&out.Issues, &out.Summary, locale)
 	out.Summary = alignOnboardingSummaryWithIssues(out.Summary, out.Issues, locale, out.PhotoQuality.Sufficient, out.PhotoQuality.Tips)
 	EnsureOnboardingSkinAnalyzeSlices(out)
 }
