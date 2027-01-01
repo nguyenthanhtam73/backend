@@ -1,9 +1,13 @@
 package ai
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 )
+
+// viCoachWordBan matches «bạn» / bạn as a word (case-insensitive), not inside longer tokens.
+var viCoachWordBan = regexp.MustCompile(`(?i)(?:^|[^\p{L}])bạn(?:$|[^\p{L}])`)
 
 func rulesSuffix(msg string, vi bool) string {
 	key := "Quy tắc khớp:"
@@ -27,6 +31,22 @@ func assertMatchRulesNoVoiceInstruction(t *testing.T, rules string) {
 	}
 }
 
+func assertViCoachTextNoBanWord(t *testing.T, text string) {
+	t.Helper()
+	if viCoachWordBan.MatchString(text) {
+		t.Fatalf("vietnamese coach appendix must not contain word bạn: %q", text)
+	}
+}
+
+func viOnboardingCoachAnswersSuffix(msg string) string {
+	const key = "USER_ANSWERS (người dùng tự chọn trước khi chụp):"
+	i := strings.Index(msg, key)
+	if i < 0 {
+		return ""
+	}
+	return msg[i:]
+}
+
 func assertMatchRulesHasBannedWordsBullet(t *testing.T, rules string, vi bool) {
 	t.Helper()
 	if vi {
@@ -44,7 +64,12 @@ func TestCoachPhotoVsUserSaidRules_OnboardingNoVoiceOverride(t *testing.T) {
 	t.Parallel()
 	vision := []byte(`{"summary":"x"}`)
 	viMsg := BuildOnboardingCoachUserMessage(vision, "vi", OnboardingCoachUserAnswers{Goal: "glow"})
+	viAppendix := viOnboardingCoachAnswersSuffix(viMsg)
+	assertViCoachTextNoBanWord(t, viAppendix)
 	viRules := rulesSuffix(viMsg, true)
+	if !strings.Contains(viRules, "Đúng như đã chọn") {
+		t.Fatalf("expected pronoun-free vi example: %q", viRules)
+	}
 	assertMatchRulesNoVoiceInstruction(t, viRules)
 	assertMatchRulesHasBannedWordsBullet(t, viRules, true)
 
@@ -57,6 +82,10 @@ func TestCoachPhotoVsUserSaidRules_OnboardingNoVoiceOverride(t *testing.T) {
 func TestCoachPhotoVsUserSaidRules_CheckInNoVoiceOverride(t *testing.T) {
 	t.Parallel()
 	viRules := FormatCoachPhotoVsUserSaidRulesBlock("vi")
+	assertViCoachTextNoBanWord(t, viRules)
+	if !strings.Contains(viRules, "Tự thấy da khô") {
+		t.Fatalf("expected vi mismatch example: %q", viRules)
+	}
 	assertMatchRulesNoVoiceInstruction(t, viRules)
 	assertMatchRulesHasBannedWordsBullet(t, viRules, true)
 

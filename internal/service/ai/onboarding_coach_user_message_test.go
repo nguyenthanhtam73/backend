@@ -44,9 +44,10 @@ func TestBuildOnboardingCoachUserMessage_WithAnswersVI(t *testing.T) {
 	if !strings.Contains(msg, "Mục tiêu: giảm mụn") || !strings.Contains(msg, "Đang lo:") || !strings.Contains(msg, "Tự nhận loại da: da khô") {
 		t.Fatalf("labels: %s", msg[len(msg)-600:])
 	}
-	if !strings.Contains(msg, "Quy tắc khớp:") || !strings.Contains(msg, "Đúng như bạn nói") {
+	if !strings.Contains(msg, "Quy tắc khớp:") || !strings.Contains(msg, "Đúng như đã chọn") {
 		t.Fatal("missing match rules")
 	}
+	assertViCoachTextNoBanWord(t, viOnboardingCoachAnswersSuffix(msg))
 	if strings.Contains(msg, "Ở check-in hằng ngày:") || strings.Contains(msg, "In daily check-ins:") {
 		t.Fatal("onboarding coach must not include daily check-in-only rule")
 	}

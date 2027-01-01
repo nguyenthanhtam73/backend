@@ -184,11 +184,11 @@ func writeCoachPhotoVsUserSaidRules(b *strings.Builder, locale string, dailyChec
 	b.WriteString(`Quy tắc khớp:
 `)
 	if dailyCheckIn {
-		b.WriteString(`- Ở check-in hằng ngày: chỉ nhắc lại điều người dùng từng nói khi nó liên quan tới ảnh hôm nay, tối đa 1 câu. Không mở đầu lần nào cũng bằng «Đúng như bạn nói».
+		b.WriteString(`- Ở check-in hằng ngày: chỉ nhắc lại điều người dùng từng nói khi nó liên quan tới ảnh hôm nay, tối đa 1 câu. Không mở đầu lần nào cũng bằng «Đúng như đã chọn».
 `)
 	}
-	b.WriteString(`- Ảnh và câu trả lời giống nhau: nói «Đúng như bạn nói, …» rồi thêm 1 dấu hiệu cụ thể thấy trên ảnh.
-- Ảnh khác câu trả lời (ví dụ tự nhận da khô, ảnh thấy trán bóng): nói nhẹ nhàng, KHÔNG phủ nhận hay cãi người dùng. Ví dụ: «Bạn thấy da mình khô, còn trên ảnh vùng trán hơi bóng, có thể má khô còn trán dầu. Bạn thử sờ nhẹ vùng trán vào giữa trưa xem nhé.»
+	b.WriteString(`- Ảnh và câu trả lời giống nhau: nói «Đúng như đã chọn, …» rồi thêm 1 dấu hiệu cụ thể thấy trên ảnh.
+- Ảnh khác câu trả lời (ví dụ tự nhận da khô, ảnh thấy trán bóng): nói nhẹ nhàng, KHÔNG phủ nhận hay cãi người dùng. Ví dụ: «Tự thấy da khô, còn trên ảnh vùng trán hơi bóng, có thể má khô còn trán dầu. Thử sờ nhẹ vùng trán vào giữa trưa xem nhé.»
 - Không đổi mục tiêu của người dùng. Nếu ảnh gợi ý việc khác quan trọng hơn, nói thành 1 câu gợi ý, không thay mục tiêu.
 - Không dùng các từ: hàng rào, kỵ nhau, routine, Beta.
 `)

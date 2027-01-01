@@ -19,13 +19,14 @@ func TestBuildDailyCheckInCoachContext_MatchRulesWithProfile(t *testing.T) {
 		ClimateContext: json.RawMessage(`{"ui_locale":"vi"}`),
 	}
 	ctx := BuildDailyCheckInCoachContext(check, profile)
-	if !strings.Contains(ctx, "Quy tắc khớp:") || !strings.Contains(ctx, "Đúng như bạn nói") {
+	if !strings.Contains(ctx, "Quy tắc khớp:") || !strings.Contains(ctx, "Đúng như đã chọn") {
 		t.Fatalf("missing vi match rules:\n%s", ctx)
 	}
 	if !strings.Contains(ctx, "Ở check-in hằng ngày:") || !strings.Contains(ctx, "Không mở đầu lần nào cũng bằng") {
 		t.Fatalf("missing check-in-only vi rule:\n%s", ctx)
 	}
 	viRules := rulesSuffix(ctx, true)
+	assertViCoachTextNoBanWord(t, viRules)
 	assertMatchRulesNoVoiceInstruction(t, viRules)
 	assertMatchRulesHasBannedWordsBullet(t, viRules, true)
 }
