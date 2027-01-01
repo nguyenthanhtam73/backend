@@ -197,13 +197,153 @@ func TestScrubBrandMentionsFromOnboardingLine(t *testing.T) {
 		"Sữa rửa mặt dưỡng ẩm",
 	}
 	for _, line := range keep {
-		if got := scrubBrandMentionsFromOnboardingLine(line); got != line {
+		if got := scrubBrandMentionsFromOnboardingLine(line, "en", false); got != line {
 			t.Fatalf("%q -> %q", line, got)
 		}
 	}
-	got := scrubBrandMentionsFromOnboardingLine("Serum The Ordinary niacinamide")
+	got := scrubBrandMentionsFromOnboardingLine("Serum The Ordinary niacinamide", "en", false)
 	if !strings.Contains(strings.ToLower(got), "serum") || strings.Contains(strings.ToLower(got), "ordinary") {
 		t.Fatalf("got %q", got)
+	}
+	if scrubBrandMentionsFromOnboardingLine("An ordinary gentle cleanser", "en", false) != "An ordinary gentle cleanser" {
+		t.Fatal("lowercase ordinary must stay")
+	}
+}
+
+func TestScrubBrandListItems_DropWholeItem(t *testing.T) {
+	t.Parallel()
+	for _, line := range []string{
+		"Dùng Paula's Choice hoặc innisfree",
+		"Dùng toner của Klairs vào buổi tối",
+	} {
+		if got := scrubOnboardingListItemText(line, "vi"); got != "" {
+			t.Fatalf("%q -> %q", line, got)
+		}
+	}
+}
+
+func TestNormalizeOnboardingConcernID_OilinessAlias(t *testing.T) {
+	t.Parallel()
+	got := NormalizeOnboardingCoachUserAnswers("", "oiliness,large_pores", "")
+	if len(got.Concerns) != 2 || got.Concerns[0] != "oily" {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestNormalizeOnboardingIssueZones_WholeLabelFirst(t *testing.T) {
+	t.Parallel()
+	got := normalizeOnboardingIssueZones([]string{"T-zone"})
+	if len(got) != 1 || got[0] != "t_zone" {
+		t.Fatalf("%v", got)
+	}
+	got = normalizeOnboardingIssueZones([]string{"vùng chữ T"})
+	if len(got) != 1 || got[0] != "t_zone" {
+		t.Fatalf("%v", got)
+	}
+	got = normalizeOnboardingIssueZones([]string{"trán–mũi–cằm"})
+	if len(got) != 1 || got[0] != "t_zone" {
+		t.Fatalf("%v", got)
+	}
+}
+
+func TestScrubOnboardingUserText_ReplacesRoutineVI(t *testing.T) {
+	t.Parallel()
+	got := scrubOnboardingUserText("Bắt đầu routine sáng đơn giản.", "vi")
+	if strings.Contains(strings.ToLower(got), "routine") {
+		t.Fatalf("%q", got)
+	}
+	if !strings.Contains(got, "các bước chăm da") {
+		t.Fatal(got)
+	}
+}
+
+func TestAlignSummary_ENKeepsNaturalWording(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		id, summary string
+	}{
+		{"acne", "A few small breakouts on the chin."},
+		{"redness", "Mild redness on both cheeks."},
+		{"large_pores", "Visible pores on the nose."},
+		{"uneven_tone", "Uneven skin tone on the cheeks."},
+		{"texture", "Skin texture looks uneven."},
+		{"fine_lines", "Fine lines near the eyes."},
+		{"oily", "Forehead looks shiny and a bit greasy."},
+		{"dryness", "Cheeks feel dry with flaky bits."},
+		{"dark_spots", "A few dark marks on the cheeks."},
+	}
+	for _, tc := range cases {
+		issues := []dto.OnboardingSkinIssue{{ID: tc.id, Level: "mild", Why: "x"}}
+		got := alignOnboardingSummaryWithIssues(tc.summary, issues, "en")
+		if got != tc.summary {
+			t.Fatalf("%s: keep %q got %q", tc.id, tc.summary, got)
+		}
+	}
+}
+
+func TestAlignSummary_VIKeepsRound2Fixtures(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		id, summary string
+	}{
+		{"dryness", "Má hơi khô và bong nhẹ."},
+		{"redness", "Hai má đỏ nhẹ, không có nốt."},
+		{"oily", "Da dầu ở trán và mũi."},
+		{"oily", "Trán hơi nhờn."},
+		{"texture", "Bề mặt má gồ ghề."},
+	}
+	for _, tc := range cases {
+		issues := []dto.OnboardingSkinIssue{{ID: tc.id, Level: "mild", Why: "x"}}
+		got := alignOnboardingSummaryWithIssues(tc.summary, issues, "vi")
+		if got != tc.summary {
+			t.Fatalf("%s: keep %q got %q", tc.id, tc.summary, got)
+		}
+	}
+}
+
+func TestAlignSummary_TableKeepAndReplace(t *testing.T) {
+	t.Parallel()
+	keep := []struct {
+		locale string
+		id     string
+		s      string
+	}{
+		{"vi", "acne", "Trên ảnh cằm có vài nốt đỏ nhỏ."},
+		{"vi", "acne", "Da có mụn viêm rải rác ở trán."},
+		{"vi", "dark_spots", "Thấy đốm thâm nhẹ hai bên má."},
+		{"vi", "large_pores", "Lỗ chân lông to rõ ở mũi."},
+		{"vi", "uneven_tone", "Má trông hơi không đều màu."},
+		{"en", "acne", "Several small pimples on the chin."},
+		{"en", "redness", "Both cheeks look a bit red, no bumps."},
+		{"en", "texture", "Cheek texture looks rough."},
+		{"en", "dark_spots", "Hyperpigmentation on the upper cheek."},
+		{"en", "large_pores", "Enlarged pores on the nose."},
+		{"en", "oily", "T-zone looks oily in the photo."},
+	}
+	for _, tc := range keep {
+		issues := []dto.OnboardingSkinIssue{{ID: tc.id, Level: "mild", Why: "x"}}
+		got := alignOnboardingSummaryWithIssues(tc.s, issues, tc.locale)
+		if got != tc.s {
+			t.Fatalf("keep [%s] %q -> %q", tc.id, tc.s, got)
+		}
+	}
+	replace := []struct {
+		locale string
+		id     string
+		s      string
+	}{
+		{"vi", "acne", "Hai má đỏ nhẹ và có mụn."},
+		{"vi", "acne", "Da bạn đang khô và bong tróc nhiều."},
+		{"vi", "redness", "Trán có mụn viêm và bóng dầu."},
+		{"en", "acne", "Cheeks look quite red with a few pimples."},
+		{"en", "dark_spots", "A few breakouts and dry flaky skin."},
+	}
+	for _, tc := range replace {
+		issues := []dto.OnboardingSkinIssue{{ID: tc.id, Level: "mild", Why: "x"}}
+		got := alignOnboardingSummaryWithIssues(tc.s, issues, tc.locale)
+		if got == tc.s {
+			t.Fatalf("must replace [%s] %q", tc.id, tc.s)
+		}
 	}
 }
 

@@ -54,7 +54,7 @@ func NormalizeOnboardingCoachUserAnswers(goal, concernsCSV, skinTypeSelf string)
 		if len(out.Concerns) >= maxOnboardingAnalyzeConcerns {
 			break
 		}
-		if c := normalizeOnboardingEnum(part, allowedOnboardingConcernIDs); c != "" {
+		if c := normalizeOnboardingConcernID(part); c != "" {
 			if _, dup := seen[c]; dup {
 				continue
 			}
@@ -63,6 +63,14 @@ func NormalizeOnboardingCoachUserAnswers(goal, concernsCSV, skinTypeSelf string)
 		}
 	}
 	return out
+}
+
+func normalizeOnboardingConcernID(raw string) string {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	if s == "oiliness" {
+		s = "oily"
+	}
+	return normalizeOnboardingEnum(s, allowedOnboardingConcernIDs)
 }
 
 func normalizeOnboardingEnum(raw string, allowed map[string]struct{}) string {

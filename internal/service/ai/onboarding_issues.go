@@ -126,17 +126,23 @@ func normalizeOnboardingIssueZones(raw []string) []string {
 		return out
 	}
 	seen := map[string]struct{}{}
+	add := func(id string) {
+		if id == "" {
+			return
+		}
+		if _, dup := seen[id]; dup {
+			return
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+	}
 	for _, z := range raw {
+		if id := exactOnboardingIssueZoneID(z); id != "" {
+			add(id)
+			continue
+		}
 		for _, part := range splitIssueZoneParts(z) {
-			id := exactOnboardingIssueZoneID(part)
-			if id == "" {
-				continue
-			}
-			if _, dup := seen[id]; dup {
-				continue
-			}
-			seen[id] = struct{}{}
-			out = append(out, id)
+			add(exactOnboardingIssueZoneID(part))
 		}
 	}
 	return out
@@ -160,11 +166,13 @@ func splitIssueZoneParts(label string) []string {
 }
 
 func exactOnboardingIssueZoneID(label string) string {
-	n := normalizeConcernLabel(label)
+	s := strings.TrimSpace(label)
+	s = strings.NewReplacer("–", " ", "-", " ", "/", " ", ",", " ").Replace(s)
+	n := normalizeConcernLabel(s)
 	if id, ok := regionAliases[n]; ok {
 		return id
 	}
-	raw := normLower(strings.TrimSpace(label))
+	raw := normLower(s)
 	if _, ok := allowedOnboardingIssueZones[raw]; ok {
 		return raw
 	}
@@ -180,7 +188,7 @@ func scrubOnboardingIssueItems(items []string, locale string) []string {
 		if len(out) >= maxOnboardingIssueListItems {
 			break
 		}
-		s = scrubOnboardingUserText(strings.TrimSpace(s), locale)
+		s = scrubOnboardingListItemText(strings.TrimSpace(s), locale)
 		if s == "" {
 			continue
 		}
@@ -193,11 +201,22 @@ func scrubOnboardingIssueItems(items []string, locale string) []string {
 }
 
 func scrubOnboardingUserText(s, locale string) string {
+	return scrubOnboardingText(s, locale, false)
+}
+
+func scrubOnboardingListItemText(s, locale string) string {
+	return scrubOnboardingText(s, locale, true)
+}
+
+func scrubOnboardingText(s, locale string, listItem bool) string {
 	s = strings.TrimSpace(s)
 	if s == "" {
 		return ""
 	}
-	s = scrubBrandMentionsFromOnboardingLine(s)
+	s = scrubBrandMentionsFromOnboardingLine(s, locale, listItem)
+	if s == "" {
+		return ""
+	}
 	low := strings.ToLower(s)
 	banned := []string{"hàng rào", "hang rao", "kỵ nhau", "ky nhau", "beta"}
 	for _, b := range banned {
@@ -206,29 +225,55 @@ func scrubOnboardingUserText(s, locale string) string {
 		}
 	}
 	s = replaceOnboardingPronouns(s)
-	_ = locale
+	if strings.EqualFold(locale, "vi") {
+		s = replaceWholeWordFold(s, "routine", "các bước chăm da")
+	}
 	return strings.TrimSpace(s)
 }
 
-// knownOnboardingBrandNames — whole-word brand scrub only (not catalog product titles).
+// knownOnboardingBrandNames — whole-word brand scrub (not catalog product titles).
 var knownOnboardingBrandNames = []string{
 	"Paula's Choice", "Paulas Choice",
 	"innisfree", "Innisfree",
 	"La Roche-Posay", "La Roche Posay", "Laroche Posay",
 	"CeraVe", "Cetaphil",
-	"The Ordinary", "Ordinary",
+	"The Ordinary",
 	"Bioderma", "Some By Mi", "SomebyMi",
-	"Cocoon", "Klairs", "Senka", "Hada Labo", "HadaLabo",
+	"Cocoon Vietnam",
+	"Klairs", "Senka", "Hada Labo", "HadaLabo",
 	"Cosrx", "COSRX", "Neutrogena", "Vichy", "Avene", "Avène",
 	"Skin1004", "Torriden", "Anua", "Beauty of Joseon",
 }
 
-func scrubBrandMentionsFromOnboardingLine(line string) string {
+var onboardingBrandNamesVietnameseOnly = []string{
+	"Cocoon",
+}
+
+func scrubBrandMentionsFromOnboardingLine(line, locale string, listItem bool) string {
 	line = strings.TrimSpace(line)
 	if line == "" {
 		return ""
 	}
+	brands := onboardingBrandNamesForLocale(locale)
+	if onboardingLineContainsAnyBrand(line, brands) {
+		if listItem {
+			return ""
+		}
+		out := stripBrandsFromOnboardingProse(line, brands)
+		out = strings.TrimSpace(collapseSpaces(out))
+		if countWords(out) < 2 {
+			return ""
+		}
+		return out
+	}
+	return line
+}
+
+func onboardingBrandNamesForLocale(locale string) []string {
 	brands := append([]string(nil), knownOnboardingBrandNames...)
+	if strings.EqualFold(locale, "vi") {
+		brands = append(brands, onboardingBrandNamesVietnameseOnly...)
+	}
 	if rows, err := loadAffiliateCatalog(); err == nil {
 		for _, e := range rows {
 			b := strings.TrimSpace(e.Brand)
@@ -237,15 +282,112 @@ func scrubBrandMentionsFromOnboardingLine(line string) string {
 			}
 		}
 	}
+	return brands
+}
+
+func onboardingLineContainsAnyBrand(line string, brands []string) bool {
+	for _, brand := range brands {
+		if containsWholeWordFold(line, brand) {
+			return true
+		}
+	}
+	return false
+}
+
+func stripBrandsFromOnboardingProse(line string, brands []string) string {
 	out := line
 	for _, brand := range brands {
-		out = removeWholeWordsFold(out, brand)
-		out = strings.TrimSpace(strings.Join(strings.Fields(out), " "))
-	}
-	if utf8.RuneCountInString(out) < 3 {
-		return ""
+		if !containsWholeWordFold(out, brand) {
+			continue
+		}
+		out = removeBrandWithDanglingFold(out, brand)
 	}
 	return out
+}
+
+func removeBrandWithDanglingFold(s, brand string) string {
+	out := s
+	for {
+		i := indexWholeWordFold(out, brand)
+		if i < 0 {
+			break
+		}
+		end, _ := atWholeWordFold(out, i, brand)
+		before := strings.TrimSpace(out[:i])
+		after := strings.TrimSpace(out[end:])
+		before = trimDanglingBrandGlue(before, true)
+		after = trimDanglingBrandGlue(after, false)
+		out = strings.TrimSpace(before + " " + after)
+	}
+	return collapseSpaces(out)
+}
+
+func trimDanglingBrandGlue(s string, trailing bool) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	words := strings.Fields(s)
+	if len(words) == 0 {
+		return ""
+	}
+	glues := map[string]struct{}{
+		"của": {}, "from": {}, "by": {}, "hoặc": {}, "or": {}, "va": {}, "và": {},
+	}
+	if trailing {
+		last := strings.ToLower(words[len(words)-1])
+		if _, ok := glues[last]; ok {
+			words = words[:len(words)-1]
+		}
+	} else {
+		first := strings.ToLower(words[0])
+		if _, ok := glues[first]; ok {
+			words = words[1:]
+		}
+	}
+	return strings.Join(words, " ")
+}
+
+func containsWholeWordFold(s, word string) bool {
+	return indexWholeWordFold(s, word) >= 0
+}
+
+func indexWholeWordFold(s, word string) int {
+	for i := 0; i < len(s); {
+		if _, ok := atWholeWordFold(s, i, word); ok {
+			return i
+		}
+		_, sz := utf8.DecodeRuneInString(s[i:])
+		i += sz
+	}
+	return -1
+}
+
+func replaceWholeWordFold(s, word, repl string) string {
+	var b strings.Builder
+	i := 0
+	for i < len(s) {
+		if end, ok := atWholeWordFold(s, i, word); ok {
+			b.WriteString(repl)
+			i = end
+			continue
+		}
+		r, sz := utf8.DecodeRuneInString(s[i:])
+		b.WriteRune(r)
+		i += sz
+	}
+	return b.String()
+}
+
+func collapseSpaces(s string) string {
+	return strings.Join(strings.Fields(s), " ")
+}
+
+func countWords(s string) int {
+	if strings.TrimSpace(s) == "" {
+		return 0
+	}
+	return len(strings.Fields(s))
 }
 
 func removeWholeWordsFold(s, word string) string {
@@ -391,6 +533,7 @@ func onboardingSummaryMatchesIssues(summary string, issues []dto.OnboardingSkinI
 		return false
 	}
 	mentioned := issueIDsMentionedInSummary(summary, locale)
+	mentioned = reconcileMentionedWithIssueList(mentioned, issues, summary, locale)
 	for id := range mentioned {
 		if !issueListContainsID(issues, id) {
 			return false
@@ -400,6 +543,36 @@ func onboardingSummaryMatchesIssues(summary string, issues []dto.OnboardingSkinI
 		return false
 	}
 	return true
+}
+
+func reconcileMentionedWithIssueList(
+	mentioned map[string]struct{},
+	issues []dto.OnboardingSkinIssue,
+	summary, locale string,
+) map[string]struct{} {
+	if mentioned == nil {
+		mentioned = map[string]struct{}{}
+	}
+	if _, ok := mentioned["texture"]; ok && !issueListContainsID(issues, "texture") && issueListContainsID(issues, "acne") {
+		if textureMentionIsGongGheOrSanOnly(summary, locale) {
+			delete(mentioned, "texture")
+		}
+	}
+	return mentioned
+}
+
+func textureMentionIsGongGheOrSanOnly(summary, locale string) bool {
+	if strings.EqualFold(locale, "en") {
+		return false
+	}
+	tokens := tokenizeForSummaryMatch(summary)
+	for _, tok := range tokens {
+		if tok == "gồ" || tok == "ghề" || tok == "gồghề" || tok == "sần" {
+			return true
+		}
+	}
+	low := strings.ToLower(summary)
+	return strings.Contains(low, "gồ ghề") || strings.Contains(low, "sần")
 }
 
 func issueListContainsID(issues []dto.OnboardingSkinIssue, id string) bool {
@@ -419,11 +592,11 @@ type phraseTokenSpan struct {
 func issueIDsMentionedInSummary(summary, locale string) map[string]struct{} {
 	tokens := tokenizeForSummaryMatch(summary)
 	if len(tokens) == 0 {
-		return nil
+		return map[string]struct{}{}
 	}
 	var spans []phraseTokenSpan
 	for _, rule := range issuePhraseRules(locale) {
-		if start, width, ok := phraseTokenSpanMatch(tokens, rule.phrase); ok {
+		if start, width, ok := phraseTokenSpanMatch(tokens, rule.phrase, locale); ok {
 			spans = append(spans, phraseTokenSpan{start: start, width: width, id: rule.id})
 		}
 	}
@@ -444,7 +617,62 @@ func issueIDsMentionedInSummary(summary, locale string) map[string]struct{} {
 		}
 		out[sp.id] = struct{}{}
 	}
+	for i, tok := range tokens {
+		if used[i] {
+			continue
+		}
+		for id, keywords := range singleTokenIssueKeywords(locale) {
+			if !summaryTokenMatchesKeywords(tok, keywords, locale) {
+				continue
+			}
+			if id == "acne" && summaryTokenIsDarkSpotMarker(tokens, i) {
+				continue
+			}
+			if id == "fine_lines" && tok == "outline" {
+				continue
+			}
+			out[id] = struct{}{}
+		}
+	}
 	return out
+}
+
+func summaryTokenIsDarkSpotMarker(tokens []string, i int) bool {
+	if i == 0 {
+		return false
+	}
+	prev := tokens[i-1]
+	return prev == "dark" || prev == "darker"
+}
+
+func singleTokenIssueKeywords(locale string) map[string][]string {
+	if strings.EqualFold(locale, "en") {
+		return enSingleTokenIssueKeywords
+	}
+	return viSingleTokenIssueKeywords
+}
+
+var viSingleTokenIssueKeywords = map[string][]string{
+	"dryness":     {"khô", "bong"},
+	"redness":     {"đỏ"},
+	"oily":        {"dầu", "nhờn", "bóng"},
+	"texture":     {"gồ", "ghề", "gồghề", "sần"},
+	"dark_spots":  {"thâm", "sạm"},
+	"acne":        {"mụn"},
+	"large_pores": {"lỗ"},
+	"fine_lines":  {"nhăn", "nếp"},
+}
+
+var enSingleTokenIssueKeywords = map[string][]string{
+	"acne":        {"breakout", "pimple", "acne", "blemish", "spot"},
+	"redness":     {"red", "redness", "irritated", "irritation"},
+	"large_pores": {"pore"},
+	"oily":        {"oily", "oiliness", "shine", "shiny", "greasy"},
+	"dryness":     {"dry", "dryness", "flaky"},
+	"dark_spots":  {"hyperpigmentation", "discoloration"},
+	"texture":     {"texture", "rough", "bumpy"},
+	"fine_lines":  {"line", "wrinkle"},
+	"uneven_tone": {"discoloration"},
 }
 
 func spanOverlapsUsed(used []bool, start, width int) bool {
@@ -456,7 +684,7 @@ func spanOverlapsUsed(used []bool, start, width int) bool {
 	return false
 }
 
-func phraseTokenSpanMatch(tokens []string, phrase string) (start, width int, ok bool) {
+func phraseTokenSpanMatch(tokens []string, phrase, locale string) (start, width int, ok bool) {
 	pt := tokenizeForSummaryMatch(phrase)
 	if len(pt) == 0 {
 		return 0, 0, false
@@ -464,13 +692,52 @@ func phraseTokenSpanMatch(tokens []string, phrase string) (start, width int, ok 
 outer:
 	for i := 0; i <= len(tokens)-len(pt); i++ {
 		for j := range pt {
-			if tokens[i+j] != pt[j] {
+			if !summaryTokensEqual(tokens[i+j], pt[j], locale) {
 				continue outer
 			}
 		}
 		return i, len(pt), true
 	}
 	return 0, 0, false
+}
+
+func summaryTokensEqual(a, b, locale string) bool {
+	if a == b {
+		return true
+	}
+	if !strings.EqualFold(locale, "en") {
+		return false
+	}
+	return englishPluralStem(a) == englishPluralStem(b)
+}
+
+func summaryTokenMatchesKeywords(tok string, keywords []string, locale string) bool {
+	for _, kw := range keywords {
+		if summaryTokensEqual(tok, kw, locale) {
+			return true
+		}
+		if strings.EqualFold(locale, "en") && englishPluralStem(tok) == englishPluralStem(kw) {
+			return true
+		}
+	}
+	return false
+}
+
+func englishPluralStem(t string) string {
+	t = strings.ToLower(strings.TrimSpace(t))
+	if len(t) > 3 && strings.HasSuffix(t, "ies") {
+		return t[:len(t)-3] + "y"
+	}
+	if len(t) > 2 && strings.HasSuffix(t, "es") {
+		base := t[:len(t)-2]
+		if strings.HasSuffix(base, "sh") || strings.HasSuffix(base, "ch") || strings.HasSuffix(base, "s") {
+			return base
+		}
+	}
+	if len(t) > 1 && strings.HasSuffix(t, "s") && !strings.HasSuffix(t, "ss") {
+		return t[:len(t)-1]
+	}
+	return t
 }
 
 func issuePhraseRules(locale string) []issuePhraseRule {
@@ -488,13 +755,16 @@ var issuePhraseRulesVI = []issuePhraseRule{
 	{id: "acne", phrase: "nốt đỏ"},
 	{id: "acne", phrase: "mụn viêm"},
 	{id: "acne", phrase: "mụn ẩn"},
+	{id: "texture", phrase: "gồ ghề"},
 	{id: "large_pores", phrase: "lỗ chân lông"},
 	{id: "oily", phrase: "bóng dầu"},
+	{id: "oily", phrase: "da dầu"},
 	{id: "dryness", phrase: "da khô"},
+	{id: "dryness", phrase: "bong nhẹ"},
 	{id: "redness", phrase: "ửng đỏ"},
 	{id: "redness", phrase: "kích ứng"},
+	{id: "redness", phrase: "đỏ nhẹ"},
 	{id: "texture", phrase: "không mịn"},
-	{id: "texture", phrase: "sần"},
 	{id: "fine_lines", phrase: "nếp nhăn"},
 	{id: "acne", phrase: "mụn"},
 	{id: "dark_spots", phrase: "thâm"},
@@ -503,21 +773,30 @@ var issuePhraseRulesVI = []issuePhraseRule{
 
 var issuePhraseRulesEN = []issuePhraseRule{
 	{id: "dark_spots", phrase: "dark spot"},
+	{id: "dark_spots", phrase: "dark mark"},
 	{id: "dark_spots", phrase: "hyperpigmentation"},
+	{id: "uneven_tone", phrase: "uneven skin tone"},
+	{id: "uneven_tone", phrase: "uneven tone"},
+	{id: "large_pores", phrase: "enlarged pore"},
+	{id: "large_pores", phrase: "visible pore"},
 	{id: "acne", phrase: "breakout"},
 	{id: "acne", phrase: "pimple"},
-	{id: "large_pores", phrase: "large pore"},
 	{id: "fine_lines", phrase: "fine line"},
 	{id: "fine_lines", phrase: "wrinkle"},
-	{id: "uneven_tone", phrase: "uneven tone"},
-	{id: "oily", phrase: "oily"},
-	{id: "oily", phrase: "shine"},
+	{id: "oily", phrase: "oiliness"},
+	{id: "texture", phrase: "skin texture"},
+	{id: "redness", phrase: "mild redness"},
 	{id: "dryness", phrase: "dry skin"},
-	{id: "redness", phrase: "irritat"},
 	{id: "texture", phrase: "rough"},
 	{id: "texture", phrase: "bumpy"},
+	{id: "oily", phrase: "shine"},
+	{id: "oily", phrase: "greasy"},
 	{id: "acne", phrase: "acne"},
-	{id: "dryness", phrase: "dry"},
+	{id: "acne", phrase: "blemish"},
+	{id: "redness", phrase: "irritation"},
+	{id: "redness", phrase: "irritated"},
+	{id: "dryness", phrase: "flaky"},
+	{id: "dark_spots", phrase: "discoloration"},
 }
 
 func tokenizeForSummaryMatch(s string) []string {
@@ -539,31 +818,6 @@ func tokenizeForSummaryMatch(s string) []string {
 	}
 	flush()
 	return tokens
-}
-
-func tokensContainPhrase(tokens []string, phrase string) bool {
-	pt := tokenizeForSummaryMatch(phrase)
-	if len(pt) == 0 {
-		return false
-	}
-	if len(pt) == 1 {
-		for _, t := range tokens {
-			if t == pt[0] {
-				return true
-			}
-		}
-		return false
-	}
-outer:
-	for i := 0; i <= len(tokens)-len(pt); i++ {
-		for j := range pt {
-			if tokens[i+j] != pt[j] {
-				continue outer
-			}
-		}
-		return true
-	}
-	return false
 }
 
 func deterministicOnboardingSummaryFromIssues(issues []dto.OnboardingSkinIssue, locale string) string {
