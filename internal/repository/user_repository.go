@@ -742,6 +742,7 @@ func (r *GormUserRepository) ListFunnelSignups(ctx context.Context) ([]FunnelSig
 type RegistrationAttributionRow struct {
 	CreatedAt time.Time `gorm:"column:created_at"`
 	UTMSource *string   `gorm:"column:utm_source"`
+	UTMMedium *string   `gorm:"column:utm_medium"`
 	FBCLID    *string   `gorm:"column:fbclid"`
 	TTCLID    *string   `gorm:"column:ttclid"`
 }
@@ -756,7 +757,7 @@ func (r *GormUserRepository) ListRegistrationAttributionSince(ctx context.Contex
 	}
 	var rows []RegistrationAttributionRow
 	err = db.WithContext(ctx).Model(&domain.User{}).
-		Select("created_at", "utm_source", "fbclid", "ttclid").
+		Select("created_at", "utm_source", "utm_medium", "fbclid", "ttclid").
 		Where("created_at >= ?", since.UTC()).
 		Order("created_at ASC").
 		Find(&rows).Error

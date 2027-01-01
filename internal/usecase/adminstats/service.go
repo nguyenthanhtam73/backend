@@ -70,11 +70,21 @@ func (s *Service) RegistrationsBySource(ctx context.Context, sinceRaw, tzRaw str
 			bucket = &dto.AdminRegistrationSourceDay{Date: day}
 			byDay[day] = bucket
 		}
-		switch classifyRegistrationSource(rows[i].UTMSource, rows[i].FBCLID, rows[i].TTCLID) {
+		primary := classifyRegistrationSource(rows[i].UTMSource, rows[i].FBCLID, rows[i].TTCLID)
+		organic := organicAttribution(rows[i].UTMMedium, rows[i].FBCLID, rows[i].TTCLID)
+		switch primary {
 		case sourceTikTok:
 			bucket.TikTok++
+			if organic {
+				bucket.TikTokOrganic++
+			}
 		case sourceFacebook:
 			bucket.Facebook++
+			if organic {
+				bucket.FacebookOrganic++
+			}
+		case sourceThreads:
+			bucket.Threads++
 		case sourceOther:
 			bucket.Other++
 		default:

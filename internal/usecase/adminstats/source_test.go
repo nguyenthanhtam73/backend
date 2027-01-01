@@ -38,6 +38,11 @@ func TestClassifyRegistrationSource(t *testing.T) {
 		{name: "insta is other", source: sp("insta"), want: sourceOther},
 		{name: "google is other", source: sp("google"), want: sourceOther},
 
+		{name: "utm threads", source: sp("threads"), want: sourceThreads},
+		{name: "utm Threads padded", source: sp(" Threads "), want: sourceThreads},
+		{name: "threads with fbclid is facebook", source: sp("threads"), fb: sp("IwAR123"), want: sourceFacebook},
+		{name: "threads with ttclid is tiktok", source: sp("threads"), tt: sp("tt.1"), want: sourceTikTok},
+
 		{name: "meta plus fbclid is facebook", source: sp("meta"), fb: sp("IwAR123"), want: sourceFacebook},
 		{name: "both click ids are tiktok", fb: sp("IwAR123"), tt: sp("tt.1"), want: sourceTikTok},
 		{name: "ttclid beats utm facebook", source: sp("facebook"), tt: sp("tt.1"), want: sourceTikTok},

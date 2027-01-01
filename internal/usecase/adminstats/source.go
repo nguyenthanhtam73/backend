@@ -5,6 +5,7 @@ import "strings"
 const (
 	sourceTikTok   = "tiktok"
 	sourceFacebook = "facebook"
+	sourceThreads  = "threads"
 	sourceOther    = "other"
 	sourceNone     = "none"
 )
@@ -23,20 +24,31 @@ var facebookUTMSources = map[string]struct{}{
 //
 // TikTok wins when ttclid is non-blank or utm_source contains "tiktok"
 // (case-insensitive), even if fbclid is also set. Facebook is next: fbclid
-// non-blank, or utm_source exactly fb / facebook / ig / instagram. Any other
-// non-blank utm_source is other. Blank source and blank click ids are none.
+// non-blank, or utm_source exactly fb / facebook / ig / instagram. Threads is
+// utm_source exactly threads with no click ids. Any other non-blank utm_source
+// is other. Blank source and blank click ids are none.
 func classifyRegistrationSource(utmSource, fbclid, ttclid *string) string {
 	source := trimmed(utmSource)
-	if clickIDPresent(ttclid) || strings.Contains(strings.ToLower(source), "tiktok") {
+	lower := strings.ToLower(source)
+	if clickIDPresent(ttclid) || strings.Contains(lower, "tiktok") {
 		return sourceTikTok
 	}
 	if clickIDPresent(fbclid) || facebookUTMSource(source) {
 		return sourceFacebook
 	}
+	if lower == "threads" && source != "" {
+		return sourceThreads
+	}
 	if source != "" {
 		return sourceOther
 	}
 	return sourceNone
+}
+
+// organicAttribution is true when utm_medium is organic and no paid click id is stored.
+func organicAttribution(utmMedium, fbclid, ttclid *string) bool {
+	return strings.EqualFold(trimmed(utmMedium), "organic") &&
+		!clickIDPresent(fbclid) && !clickIDPresent(ttclid)
 }
 
 func facebookUTMSource(source string) bool {
