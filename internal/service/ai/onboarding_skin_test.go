@@ -100,7 +100,7 @@ func runOnboardingAnalyzeWithNImages(t *testing.T, n int) *dto.OnboardingSkinAna
 	for i := range imgs {
 		imgs[i] = ImageBytes{Data: onboardingTestJPEG(2048)}
 	}
-	out, err := OnboardingSkinAnalyze(context.Background(), cfg, srv.Client(), imgs, "vi")
+	out, err := OnboardingSkinAnalyze(context.Background(), cfg, srv.Client(), imgs, "vi", OnboardingCoachUserAnswers{})
 	if err != nil {
 		t.Fatalf("%d images: %v", n, err)
 	}

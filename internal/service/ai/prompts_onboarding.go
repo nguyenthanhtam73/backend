@@ -214,14 +214,16 @@ func onboardingCoachPhotoQualityRule(locale string) string {
 }
 
 // BuildOnboardingCoachUserMessage builds the user message for the text coach pass.
-func BuildOnboardingCoachUserMessage(visionJSON []byte, locale string) string {
+// answers is optional pre-photo user picks (coach only); zero value preserves the legacy message.
+func BuildOnboardingCoachUserMessage(visionJSON []byte, locale string, answers OnboardingCoachUserAnswers) string {
 	lang := "**Output locale: Vietnamese (vi).** Write coaching_notes only in natural Vietnamese. Voice: tao/mày — confident on clear cues; ban hedge spam when data is enough."
 	plainLang := "**Plain language (mandatory):** No English/medical jargon in coaching_notes. Ban: barrier, erythema, sebum, papules, hyperpigmentation, inflammation, texture, T-zone, SPF, combo, guess, undertone, concern codes. Prefer: nốt đỏ, mụn viêm, mụn ẩn, thâm, da bóng, da khô, lỗ chân lông to, da dễ kích ứng, kem chống nắng, da hỗn hợp, tone ấm…"
 	if strings.EqualFold(strings.TrimSpace(locale), "en") {
 		lang = "**Output locale: English (en).** Write coaching_notes only in natural English. Confident on clear cues; no hedge spam."
 		plainLang = "**Plain language:** Everyday words only (combination skin, warm undertone, breakouts, dark spots, easily irritated). No raw JSON enum codes, no clinical jargon (erythema, papules, barrier-speak)."
 	}
-	return fmt.Sprintf(`%s
+	var tail strings.Builder
+	tail.WriteString(fmt.Sprintf(`%s
 %s
 
 VISION_SUMMARY_JSON (vision pass over onboarding face photos — not a diagnosis):
@@ -245,7 +247,9 @@ Write coaching_notes (4 đoạn). Đoạn 1 mô tả ảnh trước khi nhận x
 		onboardingCoachPhotoQualityRule(locale),
 		string(visionJSON),
 		OnboardingCoachJSONSchemaBlock,
-	)
+	))
+	appendOnboardingCoachUserAnswersBlock(&tail, answers, locale)
+	return tail.String()
 }
 
 // DefaultOnboardingDisclaimerVI included if model omits non_diagnostic.

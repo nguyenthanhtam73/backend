@@ -34,7 +34,7 @@ type ImageBytes struct {
 // OnboardingSkinAnalyze runs hybrid onboarding skin analysis:
 // pass 1 — GPT-4o vision (structured guesses + visual_observations);
 // pass 2 — Claude/text coach (coaching_notes from vision JSON).
-func OnboardingSkinAnalyze(ctx context.Context, cfg *config.Config, httpClient *http.Client, images []ImageBytes, localeRaw string) (*dto.OnboardingSkinAnalyzeResponse, error) {
+func OnboardingSkinAnalyze(ctx context.Context, cfg *config.Config, httpClient *http.Client, images []ImageBytes, localeRaw string, answers OnboardingCoachUserAnswers) (*dto.OnboardingSkinAnalyzeResponse, error) {
 	if cfg == nil || strings.TrimSpace(cfg.OpenAI.APIKey) == "" {
 		return nil, fmt.Errorf("onboarding skin: openai api key required")
 	}
@@ -68,7 +68,7 @@ func OnboardingSkinAnalyze(ctx context.Context, cfg *config.Config, httpClient *
 		return nil, err
 	}
 	parsed.NonDiagnostic = normalizeOnboardingDisclaimer(parsed.NonDiagnostic, locale, imageCount)
-	coachNotes, coachMeta, coachErr := onboardingCoachPass(ctx, cfg, httpClient, parsed, locale)
+	coachNotes, coachMeta, coachErr := onboardingCoachPass(ctx, cfg, httpClient, parsed, locale, answers)
 	if coachErr != nil {
 		slog.Warn("onboarding skin: coach pass failed, using vision fallback", "err", coachErr)
 		coachNotes = fallbackOnboardingCoachingNotes(parsed, locale, imageCount)
@@ -180,6 +180,7 @@ func onboardingCoachPass(
 	httpClient *http.Client,
 	vision *dto.OnboardingSkinAnalyzeResponse,
 	locale string,
+	answers OnboardingCoachUserAnswers,
 ) (notes string, meta string, err error) {
 	if vision == nil {
 		return "", "", fmt.Errorf("onboarding coach: nil vision")
@@ -191,7 +192,7 @@ func onboardingCoachPass(
 	if err != nil {
 		return "", "", err
 	}
-	userMsg := BuildOnboardingCoachUserMessage(visionJSON, locale)
+	userMsg := BuildOnboardingCoachUserMessage(visionJSON, locale, answers)
 	result, err := TextCoachCompletion(ctx, cfg, httpClient, "onboarding-skin", OnboardingCoachSystemPrompt(), userMsg)
 	if err != nil {
 		return "", "", err

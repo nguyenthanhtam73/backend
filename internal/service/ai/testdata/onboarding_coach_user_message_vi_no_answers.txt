@@ -1,0 +1,22 @@
+**Output locale: Vietnamese (vi).** Write coaching_notes only in natural Vietnamese. Voice: tao/mày — confident on clear cues; ban hedge spam when data is enough.
+**Plain language (mandatory):** No English/medical jargon in coaching_notes. Ban: barrier, erythema, sebum, papules, hyperpigmentation, inflammation, texture, T-zone, SPF, combo, guess, undertone, concern codes. Prefer: nốt đỏ, mụn viêm, mụn ẩn, thâm, da bóng, da khô, lỗ chân lông to, da dễ kích ứng, kem chống nắng, da hỗn hợp, tone ấm…
+
+VISION_SUMMARY_JSON (vision pass over onboarding face photos — not a diagnosis):
+
+Use key fields:
+- **detailed_observations** + **skin_observations** → Đoạn 1: mô tả cụ thể trên ảnh (vùng + dấu hiệu + mức độ) bằng lời thường, tự tin
+- **summary**, **severity_level**, **primary_regions**, **concern_types**, **phase** → phản ánh đúng mức độ/vùng/phase (calm_first = chưa đẩy BHA/BP)
+- **main_concerns** / **concerns** → vấn đề da chính cho Đoạn 2–4 (dịch sang lời đời thường)
+- **skin_type_guess**, **undertone_guess**, **suggested_goal**, **barrier_signal** → Đoạn 2 (dịch sang lời đời thường, không lộ tên field)
+- **visual_observations** → bổ sung nếu cần, không lặp detailed_observations
+- **photo_quality** (sufficient, tips, limited_reason): khi sufficient=false và limited_reason="makeup_filter", Đoạn 1 nêu trang điểm/filter che chi tiết da; Đoạn 4 khớp tips (rửa mặt, tắt filter, 1 ảnh chính diện). Không gợi ảnh phụ hay ánh sáng xiên.
+- **product_guidance** đã có sẵn từ server — KHÔNG viết lại brand/link; Đoạn 4 chỉ tip chung
+
+{"summary":"golden-fixture"}
+
+Write coaching_notes (4 đoạn). Đoạn 1 mô tả ảnh trước khi nhận xét/khuyên. Xưng tao/mày.
+
+Return ONE JSON object only (no markdown):
+{
+  "coaching_notes": <string — mandatory 4-paragraph structure in plain everyday Vietnamese, tao/mày voice, confident on clear cues: (1) specific photo observations WITHOUT hard lesion counts, (2) overall assessment starting with "Tóm lại…", (3) short buddy comment, (4) brief actionable tips ideally starting "Hướng xử lý:" — NO English/medical jargon, NO hedge spam, NO graphic pus emphasis>
+}

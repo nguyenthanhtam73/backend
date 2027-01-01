@@ -123,7 +123,7 @@ func TestBuildOnboardingCoachUserMessage_CarriesLimitedReason(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	msg := BuildOnboardingCoachUserMessage(raw, "vi")
+	msg := BuildOnboardingCoachUserMessage(raw, "vi", OnboardingCoachUserAnswers{})
 	if !strings.Contains(msg, "limited_reason") || !strings.Contains(msg, "makeup_filter") {
 		t.Fatalf("coach input must include limited_reason in JSON and rules: snippet %q", msg[len(msg)/2:])
 	}
@@ -133,7 +133,7 @@ func TestBuildOnboardingCoachUserMessage_CarriesLimitedReason(t *testing.T) {
 	if !strings.Contains(OnboardingCoachSystemPrompt(), "makeup_filter") {
 		t.Fatal("system prompt must describe makeup_filter poor-photo path")
 	}
-	enMsg := BuildOnboardingCoachUserMessage(raw, "en")
+	enMsg := BuildOnboardingCoachUserMessage(raw, "en", OnboardingCoachUserAnswers{})
 	if !strings.Contains(enMsg, "wash off makeup") || !strings.Contains(enMsg, `"limited_reason":"makeup_filter"`) {
 		t.Fatal("en coach message must embed limited_reason and makeup retake rule")
 	}
