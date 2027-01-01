@@ -84,7 +84,12 @@ func (h *OnboardingAnalyzeHandler) AnalyzeSkin(c *fiber.Ctx) error {
 	}
 
 	locale := firstFormLocale(form)
-	out, err := ai.OnboardingSkinAnalyze(c.UserContext(), h.cfg, h.httpClient, imgs, locale)
+	answers := ai.NormalizeOnboardingCoachUserAnswers(
+		firstFormValue(form, "goal"),
+		firstFormValue(form, "concerns"),
+		firstFormValue(form, "skin_type_self"),
+	)
+	out, err := ai.OnboardingSkinAnalyze(c.UserContext(), h.cfg, h.httpClient, imgs, locale, answers)
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "api key") {
 			return response.Error(c, fiber.StatusServiceUnavailable, "openai_not_configured", "OpenAI API key required for photo analysis")
@@ -113,10 +118,14 @@ func readAllFromMultipartHeader(fh *multipart.FileHeader) ([]byte, error) {
 }
 
 func firstFormLocale(form *multipart.Form) string {
+	return firstFormValue(form, "locale")
+}
+
+func firstFormValue(form *multipart.Form, key string) string {
 	if form == nil {
 		return ""
 	}
-	vals := form.Value["locale"]
+	vals := form.Value[key]
 	if len(vals) == 0 {
 		return ""
 	}

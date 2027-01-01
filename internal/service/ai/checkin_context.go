@@ -326,6 +326,52 @@ func BuildSkinProfileContext(p *domain.SkinProfile) string {
 	return b.String()
 }
 
+func profileHasCoachMatchUserFields(p *domain.SkinProfile) bool {
+	if p == nil {
+		return false
+	}
+	if strings.TrimSpace(p.SkinType) != "" {
+		return true
+	}
+	if tags, _ := dto.DecodeStringSlice(p.Concerns); len(tags) > 0 {
+		return true
+	}
+	if len(p.OnboardingSnapshot) == 0 {
+		return false
+	}
+	var snap map[string]any
+	if err := json.Unmarshal(p.OnboardingSnapshot, &snap); err != nil || snap == nil {
+		return false
+	}
+	if g, ok := snap["goal"].(string); ok && strings.TrimSpace(g) != "" {
+		return true
+	}
+	if raw, ok := snap["body_concerns"].([]any); ok && len(raw) > 0 {
+		return true
+	}
+	return false
+}
+
+func coachUILocaleFromCheck(check *domain.SkinCheck) string {
+	if check == nil || len(check.ClimateContext) == 0 {
+		return "vi"
+	}
+	var m map[string]any
+	if err := json.Unmarshal(check.ClimateContext, &m); err != nil || m == nil {
+		return "vi"
+	}
+	v, ok := m["ui_locale"].(string)
+	if !ok {
+		return "vi"
+	}
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "en":
+		return "en"
+	default:
+		return "vi"
+	}
+}
+
 // coachUserInterfaceLocaleDirective reads climate_context.ui_locale from the client (e.g. next-intl route).
 // When set, the coach MUST write all JSON string fields in that language so the UI matches the user’s app language.
 func coachUserInterfaceLocaleDirective(check *domain.SkinCheck) string {
@@ -359,6 +405,9 @@ func BuildDailyCheckInCoachContext(check *domain.SkinCheck, profile *domain.Skin
 	}
 	out.WriteString("SKIN_PROFILE_CONTEXT (persistent — use to personalize tone, routineHints, and concern_alignment; if it conflicts with TODAY’s self-report, trust today and note the change gently):\n")
 	out.WriteString(BuildSkinProfileContext(profile))
+	if profileHasCoachMatchUserFields(profile) {
+		out.WriteString(FormatCoachPhotoVsUserSaidRulesBlock(coachUILocaleFromCheck(check)))
+	}
 	out.WriteString("\nTODAY_CHECK_IN (this session):\n")
 	out.WriteString(BuildCheckInContext(check))
 	return out.String()
