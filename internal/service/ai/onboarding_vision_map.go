@@ -10,9 +10,7 @@ import (
 
 // onboardingVisionRaw mirrors the OpenAI vision JSON schema for onboarding.
 type onboardingVisionRaw struct {
-	PhotoAssessment struct {
-		MakeupFilter json.RawMessage `json:"makeup_filter"`
-	} `json:"photo_assessment"`
+	PhotoAssessment json.RawMessage `json:"photo_assessment"`
 	SkinObservations     dto.OnboardingSkinObservations `json:"skin_observations"`
 	DetailedObservations string                         `json:"detailed_observations"`
 	MainConcerns         []string                       `json:"main_concerns"`
@@ -35,7 +33,7 @@ func mapOnboardingVisionRaw(raw onboardingVisionRaw, locale string) dto.Onboardi
 	concerns := mapOnboardingConcerns(raw.MainConcerns, obs)
 	sufficient, confidence, tips := mapOnboardingPhotoQuality(raw.PhotoQuality, locale)
 	limitedReason := ""
-	if parseMakeupFilterJSONValue(raw.PhotoAssessment.MakeupFilter) == MakeupFilterClear {
+	if parseMakeupFilterJSONValue(photoAssessmentMakeupFilterRaw(raw.PhotoAssessment)) == MakeupFilterClear {
 		sufficient = false
 		limitedReason = PhotoLimitedReasonMakeupFilter
 	}

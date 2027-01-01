@@ -82,7 +82,11 @@ func visionPhotoNotes(raw string) (limitations, uncertainty string, ok bool) {
 	if err := json.Unmarshal([]byte(trimmed), &payload); err != nil {
 		return "", "", false
 	}
-	return payload.PhotoAssessment.Limitations, payload.UncertaintyNote, true
+	lim := ""
+	if obj, ok := parsePhotoAssessmentObject(payload.PhotoAssessment); ok {
+		lim = obj.Limitations
+	}
+	return lim, payload.UncertaintyNote, true
 }
 
 func photoNoteHasProblemKeyword(limitations, uncertainty string) bool {
