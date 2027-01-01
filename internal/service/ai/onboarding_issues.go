@@ -137,23 +137,60 @@ func normalizeOnboardingIssueZones(raw []string) []string {
 		out = append(out, id)
 	}
 	for _, z := range raw {
-		if id := exactOnboardingIssueZoneID(z); id != "" {
+		for _, id := range issueZoneIDsFromLabel(z) {
 			add(id)
-			continue
-		}
-		for _, part := range splitIssueZoneParts(z) {
-			add(exactOnboardingIssueZoneID(part))
 		}
 	}
 	return out
 }
 
-func splitIssueZoneParts(label string) []string {
+func issueZoneIDsFromLabel(label string) []string {
+	label = strings.TrimSpace(label)
+	if label == "" {
+		return nil
+	}
+	if id := exactOnboardingIssueZoneID(label); id != "" {
+		return []string{id}
+	}
+	var out []string
+	for _, part := range splitIssueZonePrimaryParts(label) {
+		if id := exactOnboardingIssueZoneID(part); id != "" {
+			out = append(out, id)
+			continue
+		}
+		for _, sub := range splitIssueZoneSecondaryParts(part) {
+			if id := exactOnboardingIssueZoneID(sub); id != "" {
+				out = append(out, id)
+			}
+		}
+	}
+	return out
+}
+
+// splitIssueZonePrimaryParts splits combined region labels (before hyphen/chữ T compound parsing).
+func splitIssueZonePrimaryParts(label string) []string {
 	s := strings.TrimSpace(label)
 	if s == "" {
 		return nil
 	}
-	repl := strings.NewReplacer(" và ", "|", ",", "|", "/", "|", " & ", "|", "–", "|", "-", "|")
+	repl := strings.NewReplacer(" và ", "|", " and ", "|", ",", "|", "/", "|", " & ", "|")
+	s = repl.Replace(s)
+	var parts []string
+	for _, p := range strings.Split(s, "|") {
+		p = strings.TrimSpace(p)
+		if p != "" {
+			parts = append(parts, p)
+		}
+	}
+	return parts
+}
+
+func splitIssueZoneSecondaryParts(part string) []string {
+	s := strings.TrimSpace(part)
+	if s == "" {
+		return nil
+	}
+	repl := strings.NewReplacer("–", "|", "-", "|")
 	s = repl.Replace(s)
 	var parts []string
 	for _, p := range strings.Split(s, "|") {
@@ -259,12 +296,7 @@ func scrubBrandMentionsFromOnboardingLine(line, locale string, listItem bool) st
 		if listItem {
 			return ""
 		}
-		out := stripBrandsFromOnboardingProse(line, brands)
-		out = strings.TrimSpace(collapseSpaces(out))
-		if countWords(out) < 2 {
-			return ""
-		}
-		return out
+		return strings.TrimSpace(dropBrandSentencesFromProse(line, brands))
 	}
 	return line
 }
@@ -294,58 +326,38 @@ func onboardingLineContainsAnyBrand(line string, brands []string) bool {
 	return false
 }
 
-func stripBrandsFromOnboardingProse(line string, brands []string) string {
-	out := line
-	for _, brand := range brands {
-		if !containsWholeWordFold(out, brand) {
+func dropBrandSentencesFromProse(line string, brands []string) string {
+	var kept []string
+	for _, sent := range splitOnboardingSentences(line) {
+		if sent == "" {
 			continue
 		}
-		out = removeBrandWithDanglingFold(out, brand)
-	}
-	return out
-}
-
-func removeBrandWithDanglingFold(s, brand string) string {
-	out := s
-	for {
-		i := indexWholeWordFold(out, brand)
-		if i < 0 {
-			break
+		if onboardingLineContainsAnyBrand(sent, brands) {
+			continue
 		}
-		end, _ := atWholeWordFold(out, i, brand)
-		before := strings.TrimSpace(out[:i])
-		after := strings.TrimSpace(out[end:])
-		before = trimDanglingBrandGlue(before, true)
-		after = trimDanglingBrandGlue(after, false)
-		out = strings.TrimSpace(before + " " + after)
+		kept = append(kept, sent)
 	}
-	return collapseSpaces(out)
+	return strings.TrimSpace(strings.Join(kept, " "))
 }
 
-func trimDanglingBrandGlue(s string, trailing bool) string {
+func splitOnboardingSentences(s string) []string {
 	s = strings.TrimSpace(s)
 	if s == "" {
-		return ""
+		return nil
 	}
-	words := strings.Fields(s)
-	if len(words) == 0 {
-		return ""
-	}
-	glues := map[string]struct{}{
-		"của": {}, "from": {}, "by": {}, "hoặc": {}, "or": {}, "va": {}, "và": {},
-	}
-	if trailing {
-		last := strings.ToLower(words[len(words)-1])
-		if _, ok := glues[last]; ok {
-			words = words[:len(words)-1]
-		}
-	} else {
-		first := strings.ToLower(words[0])
-		if _, ok := glues[first]; ok {
-			words = words[1:]
+	var parts []string
+	var b strings.Builder
+	for _, r := range s {
+		b.WriteRune(r)
+		if r == '.' || r == '!' || r == '?' || r == '\n' {
+			parts = append(parts, strings.TrimSpace(b.String()))
+			b.Reset()
 		}
 	}
-	return strings.Join(words, " ")
+	if tail := strings.TrimSpace(b.String()); tail != "" {
+		parts = append(parts, tail)
+	}
+	return parts
 }
 
 func containsWholeWordFold(s, word string) bool {
@@ -612,6 +624,9 @@ func issueIDsMentionedInSummary(summary, locale string) map[string]struct{} {
 		if spanOverlapsUsed(used, sp.start, sp.width) {
 			continue
 		}
+		if summaryMatchNegated(tokens, sp.start, locale) {
+			continue
+		}
 		for k := sp.start; k < sp.start+sp.width; k++ {
 			used[k] = true
 		}
@@ -631,10 +646,63 @@ func issueIDsMentionedInSummary(summary, locale string) map[string]struct{} {
 			if id == "fine_lines" && tok == "outline" {
 				continue
 			}
+			if summaryMatchNegated(tokens, i, locale) {
+				continue
+			}
 			out[id] = struct{}{}
 		}
 	}
 	return out
+}
+
+func negationPhraseLists(locale string) [][]string {
+	if strings.EqualFold(locale, "en") {
+		return [][]string{
+			{"no"}, {"not"}, {"without"}, {"free", "of"},
+		}
+	}
+	return [][]string{
+		{"không", "có"}, {"không", "thấy"}, {"không", "bị"},
+		{"chưa", "thấy"}, {"chưa", "có"}, {"không", "còn"},
+	}
+}
+
+// summaryMatchNegated reports whether a keyword at matchStart is denied by a negation phrase up to ~3 tokens earlier.
+func summaryMatchNegated(tokens []string, matchStart int, locale string) bool {
+	if matchStart <= 0 {
+		return false
+	}
+	windowStart := matchStart - 3
+	if windowStart < 0 {
+		windowStart = 0
+	}
+	for _, phrase := range negationPhraseLists(locale) {
+		if len(phrase) == 0 || len(phrase) > matchStart-windowStart {
+			continue
+		}
+		for end := matchStart; end > windowStart; end-- {
+			start := end - len(phrase)
+			if start < 0 {
+				continue
+			}
+			if phraseTokensEqual(tokens[start:end], phrase, locale) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func phraseTokensEqual(tokens, phrase []string, locale string) bool {
+	if len(tokens) != len(phrase) {
+		return false
+	}
+	for i := range phrase {
+		if !summaryTokensEqual(tokens[i], phrase[i], locale) {
+			return false
+		}
+	}
+	return true
 }
 
 func summaryTokenIsDarkSpotMarker(tokens []string, i int) bool {
@@ -901,9 +969,15 @@ func scrubOnboardingResponseVoice(out *dto.OnboardingSkinAnalyzeResponse, locale
 	for i := range out.PhotoQuality.Tips {
 		out.PhotoQuality.Tips[i] = scrubOnboardingUserText(out.PhotoQuality.Tips[i], locale)
 	}
+	kept := make([]dto.OnboardingSkinIssue, 0, len(out.Issues))
 	for i := range out.Issues {
 		out.Issues[i].Why = scrubOnboardingUserText(out.Issues[i].Why, locale)
 		out.Issues[i].Use = scrubOnboardingIssueItems(out.Issues[i].Use, locale)
 		out.Issues[i].Avoid = scrubOnboardingIssueItems(out.Issues[i].Avoid, locale)
+		if strings.TrimSpace(out.Issues[i].Why) == "" {
+			continue
+		}
+		kept = append(kept, out.Issues[i])
 	}
+	out.Issues = kept
 }
