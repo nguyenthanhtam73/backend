@@ -52,9 +52,9 @@ func coachTurnChecklistForVoice(userContext string, hasVision bool, clientKind s
 	}
 	if hasVision {
 		if polite {
-			b.WriteString("- ≥4–5 photo details (region+cue+degree/count) — MUST open \"Mình thấy hôm nay…\" OR \"Hôm nay da bạn…\" OR \"Cái vùng … hôm nay…\" OR \"Trên ảnh mình thấy vùng …\" OR \"Có … nốt mụn/chấm thâm ở …\"; polite mình/bạn, NO tao/mày, NO profanity, NO lists/report tone.\n")
+			b.WriteString("- Photo details: " + coachPhotoDetailRuleEN + " MUST open \"Mình thấy hôm nay…\" OR \"Hôm nay da bạn…\" OR \"Cái vùng … hôm nay…\" OR \"Trên ảnh mình thấy vùng …\" OR \"Có … nốt mụn/chấm thâm ở …\"; polite mình/bạn, NO tao/mày, NO profanity, NO lists/report tone.\n")
 		} else {
-			b.WriteString("- ≥4–5 photo details (region+cue+degree/count) — open with something actually visible (\"Mày thấy hôm nay…\" OR \"Hôm nay vùng …\" OR \"Tao thấy …\" OR \"Có … nốt mụn/chấm thâm ở …\"). Warm tao/mày, mày at most 1–2 times. NO swearing, NO sarcasm, NO lists/report tone.\n")
+			b.WriteString("- Chi tiết ảnh: " + coachPhotoDetailRuleVI + " Mở bằng điều nhìn thấy (\"Mày thấy hôm nay…\" OR \"Hôm nay vùng …\" OR \"Tao thấy …\" OR \"Có … nốt mụn/chấm thâm ở …\"). Warm tao/mày, mày at most 1–2 times. NO swearing, NO sarcasm, NO lists/report tone.\n")
 		}
 		b.WriteString("- BAN ALL vague: \"da hỗn hợp\", \"da dễ nổi mụn\", \"dễ nổi mụn\", \"da hơi khô\", \"sản phẩm nhẹ nhàng\", \"chăm sóc nhẹ\".\n")
 	}
@@ -73,9 +73,9 @@ func coachTurnChecklistForVoice(userContext string, hasVision bool, clientKind s
 		}
 		b.WriteString("- TIPS: concrete step+region+role — NOT vague product advice.\n")
 		if MaxCoachValidationRetries > 0 {
-			b.WriteString(fmt.Sprintf("- Self-check: ≥4 vision specifics · zero banned phrases · validation will retry up to %d× if vague.\n", MaxCoachValidationRetries))
+			b.WriteString(fmt.Sprintf("- Self-check: tối đa 4 ý ảnh thật từ JSON · zero banned phrases · validation will retry up to %d× if vague.\n", MaxCoachValidationRetries))
 		} else {
-			b.WriteString("- Self-check BEFORE output (no second chance): ≥4 vision specifics · zero banned phrases · concrete tips.\n")
+			b.WriteString("- Self-check BEFORE output (no second chance): tối đa 4 ý ảnh thật từ JSON · zero banned phrases · concrete tips.\n")
 		}
 	}
 	if strings.Contains(userContext, "## Routine adherence") && !firstCheckIn {
@@ -99,16 +99,24 @@ func needsVisionDetailRetry(visionRaw string, out *CoachStructuredOutput) bool {
 	if strings.TrimSpace(visionRaw) == "" {
 		return false
 	}
-	if CountVisionDetailCitations(visionRaw, out) < MinVisionDetailCitations {
+	if !coachMeetsVisionDetailBar(visionRaw, out) {
 		return true
 	}
 	return needsNaturalToneRetry(out)
 }
 
+func coachMeetsVisionDetailBar(visionRaw string, out *CoachStructuredOutput) bool {
+	need := RequiredVisionDetailCitations(visionRaw)
+	if need == 0 {
+		return true
+	}
+	return CountVisionDetailCitations(visionRaw, out) >= need
+}
+
 // needsCoachOutputRetry validates vision specificity, history callback, tone, and tip concreteness.
 func needsCoachOutputRetry(visionRaw, userContext string, out *CoachStructuredOutput) bool {
 	if strings.TrimSpace(visionRaw) != "" {
-		if CountVisionDetailCitations(visionRaw, out) < MinVisionDetailCitations {
+		if !coachMeetsVisionDetailBar(visionRaw, out) {
 			return true
 		}
 		if !outputHasRequiredVisionOpener(out) {
@@ -133,7 +141,8 @@ func coachOutputRetryPromptForVoice(visionRaw, userContext string, attempt int, 
 	polite := IsAndroidCoachVoice(clientKind)
 	var b strings.Builder
 	b.WriteString(fmt.Sprintf("\n\nVALIDATION FAILED (attempt %d/%d): Regenerate the FULL JSON.\n", attempt, MaxCoachValidationRetries))
-	b.WriteString(fmt.Sprintf("- ≥%d photo-specific details with region+cue+degree (counts OK: \"2-3 nốt đỏ ở cằm\").\n", MinVisionDetailCitations))
+	need := RequiredVisionDetailCitations(visionRaw)
+	b.WriteString(fmt.Sprintf("- Match vision: cite at least %d photo-specific detail(s) from VISION_SUMMARY_JSON (region+cue+degree; counts OK: \"2-3 nốt đỏ ở cằm\"). Do not invent cues.\n", need))
 	if polite {
 		b.WriteString("- MUST open situation_analysis with \"Mình thấy hôm nay…\" OR \"Hôm nay da bạn…\" OR \"Cái vùng … hôm nay…\" OR \"Trên ảnh mình thấy vùng …\" OR \"Có … nốt mụn/chấm thâm ở …\". No tao/mày, no profanity.\n")
 	} else {

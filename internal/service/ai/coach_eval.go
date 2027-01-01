@@ -343,10 +343,37 @@ func CountVisionDetailCitations(visionJSON string, out *CoachStructuredOutput) i
 			matched++
 		}
 	}
-	if matched < MinVisionDetailCitations {
+	required := RequiredVisionDetailCitations(visionJSON)
+	if required > 0 && matched < required {
 		matched = countRegionCueDetails(text)
 	}
 	return matched
+}
+
+// RequiredVisionDetailCitations is how many distinct vision cues the coach must cite
+// (min(4, distinct cues in vision JSON), or 0 when vision has no cues).
+func RequiredVisionDetailCitations(visionJSON string) int {
+	n := countDistinctVisionCues(visionJSON)
+	if n == 0 {
+		return 0
+	}
+	if n > MinVisionDetailCitations {
+		return MinVisionDetailCitations
+	}
+	return n
+}
+
+func countDistinctVisionCues(visionJSON string) int {
+	phrases := extractVisionObservationPhrases(visionJSON)
+	seen := make(map[string]struct{}, len(phrases))
+	for _, phrase := range phrases {
+		p := strings.ToLower(strings.TrimSpace(phrase))
+		if p == "" || len([]rune(p)) < 4 {
+			continue
+		}
+		seen[p] = struct{}{}
+	}
+	return len(seen)
 }
 
 func extractVisionObservationPhrases(visionJSON string) []string {

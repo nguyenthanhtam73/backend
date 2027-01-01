@@ -234,11 +234,11 @@ func TestAndroidCoachPrompt_GoldenUnchanged(t *testing.T) {
 }
 
 const (
-	// SHA-256 of the android system prompt. coach_prompt_polite.go is unchanged.
+	// SHA-256 of the android system prompt (update when coach_prompt_polite.go vision-detail copy changes).
 	// The bytes differ from v32 because the everyday-words rule and the
 	// ingredient gloss in PublicFacingCopyBan are appended.
-	goldenAndroidIntermediateHash = "6b1171bc64dab201ae854022b86a48b7097f5887b09c909c26bb8a5014060e6c"
-	goldenAndroidBeginnerHash     = "5142ae49ce0d74109e99c397fcfbf59532e2f02d0ab6acec04c7480fc867166c"
+	goldenAndroidIntermediateHash = "0c6755d3bbe4362a3e7d715591990ccc6586b65ebf016f64bc7e9512bbdca1f6"
+	goldenAndroidBeginnerHash     = "e9e994bfc3ea54c5bbf5674f8155a9affc859233f75832f484fb9b65007e3ddc"
 )
 
 func androidPromptHash(skill string) string {

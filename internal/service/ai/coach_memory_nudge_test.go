@@ -1,7 +1,6 @@
 package ai
 
 import (
-	"fmt"
 	"testing"
 )
 
@@ -17,8 +16,8 @@ func TestCoachMemoryTurnChecklist(t *testing.T) {
 	visionOnly := coachTurnChecklist("USER_MEMORY\n(no saved memory yet)", true)
 	// The contract is the floor (MinVisionDetailCitations, which validation enforces);
 	// the upper bound in the copy is tuning, so asserting "≥4–6" only broke on rewording.
-	mustContain(t, visionOnly, "photo details")
-	mustContain(t, visionOnly, fmt.Sprintf("≥%d", MinVisionDetailCitations))
+	mustContain(t, visionOnly, "Chi tiết ảnh")
+	mustContain(t, visionOnly, "tối đa 4 ý ảnh thật")
 	mustContain(t, visionOnly, "da hỗn hợp")
 }
 
