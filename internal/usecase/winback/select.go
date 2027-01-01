@@ -9,29 +9,29 @@ const (
 	StepD7 Step = 7
 )
 
-// SelectNextStep picks the lowest pending step that is due, or false when none.
-// daysSinceSignup is whole VN civil days after the signup date (0 on signup day).
-// sent maps step -> true for completed steps.
+// SelectNextStep picks the latest due unsent step for daysSinceSignup in 1..7.
+// On day 5 with nothing sent, returns D3 (D1 is never sent later). days > 7 → none.
 func SelectNextStep(daysSinceSignup int, sent map[int]bool) (Step, bool) {
-	if daysSinceSignup < 1 {
+	if daysSinceSignup < 1 || daysSinceSignup > 7 {
 		return 0, false
 	}
-	order := []Step{StepD1, StepD3, StepD7}
-	for _, s := range order {
-		if sent[int(s)] {
-			continue
-		}
-		if daysSinceSignup >= int(s) {
-			return s, true
-		}
+	if sent == nil {
+		sent = map[int]bool{}
 	}
-	// After day 7, still deliver any missed step once.
-	if daysSinceSignup > 7 {
-		for _, s := range order {
-			if !sent[int(s)] {
-				return s, true
-			}
+	if daysSinceSignup >= 7 {
+		if !sent[7] {
+			return StepD7, true
 		}
+		return 0, false
+	}
+	if daysSinceSignup >= 3 {
+		if !sent[3] {
+			return StepD3, true
+		}
+		return 0, false
+	}
+	if !sent[1] {
+		return StepD1, true
 	}
 	return 0, false
 }

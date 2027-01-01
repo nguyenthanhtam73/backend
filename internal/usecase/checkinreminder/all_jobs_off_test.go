@@ -366,7 +366,7 @@ func runWinbackEmailMute(t *testing.T, ctx context.Context) {
 	users := repository.NewUserRepository(db)
 	c := seedMuteCohort(t, users, vnAt(2026, 10, 4, 9, 0))
 	repo := repository.NewWinbackEmailRepository(db)
-	rows, err := repo.ListCandidates(ctx, 100, nil)
+	rows, err := repo.ListCandidates(ctx, vnAt(2026, 10, 6, 19, 30), 100)
 	if err != nil {
 		t.Fatal(err)
 	}

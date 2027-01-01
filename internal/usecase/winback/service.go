@@ -102,7 +102,7 @@ func (s *Service) DeliverWinbackEmails(ctx context.Context) (DeliveryResult, err
 	since := today.UTC()
 
 	if !s.enabled {
-		cands, err := s.steps.ListCandidates(ctx, 5000, nil)
+		cands, err := s.steps.ListCandidates(ctx, today, 5000)
 		if err != nil {
 			return out, err
 		}
@@ -119,17 +119,12 @@ func (s *Service) DeliverWinbackEmails(ctx context.Context) (DeliveryResult, err
 		return out, nil
 	}
 
-	vol := &volumeAdapter{auth: s.authSends, daily: s.daily, winback: s.steps}
-	total, err := email.TotalSendsSince(ctx, vol, since, vnToday)
-	if err != nil {
+	if err := s.checkResendCeiling(ctx, since, vnToday); err != nil {
+		if errors.Is(err, ErrResendCeiling) {
+			slog.Warn("winback_email_job: stopped — near shared Resend quota before send")
+			return out, nil
+		}
 		return out, err
-	}
-	if total >= email.ReminderSendCeiling(s.authCap) {
-		slog.Warn("winback_email_job: stopped — near shared Resend quota",
-			"total_sends", total,
-			"ceiling", email.ReminderSendCeiling(s.authCap),
-		)
-		return out, nil
 	}
 
 	sentToday, err := s.steps.CountSentOnDate(ctx, vnToday)
@@ -141,13 +136,13 @@ func (s *Service) DeliverWinbackEmails(ctx context.Context) (DeliveryResult, err
 		return out, nil
 	}
 
-	users, err := s.steps.ListCandidates(ctx, 5000, nil)
+	users, err := s.steps.ListCandidates(ctx, today, 5000)
 	if err != nil {
 		return out, err
 	}
 	out.Candidates = len(users)
 
-	var stopQuota bool
+	var stopErr error
 	for i := range users {
 		if err := ctx.Err(); err != nil {
 			return out, err
@@ -155,7 +150,7 @@ func (s *Service) DeliverWinbackEmails(ctx context.Context) (DeliveryResult, err
 		if sentToday >= int64(s.dailyCap) {
 			break
 		}
-		if stopQuota {
+		if stopErr != nil {
 			break
 		}
 		u := &users[i]
@@ -169,9 +164,12 @@ func (s *Service) DeliverWinbackEmails(ctx context.Context) (DeliveryResult, err
 			continue
 		}
 
-		if sent, err := s.deliverOne(ctx, u, step, vnToday); err != nil {
-			if errors.Is(err, errStopWinbackRun) {
-				stopQuota = true
+		if sent, err := s.deliverOne(ctx, u, step, since, vnToday); err != nil {
+			if errors.Is(err, ErrResendCeiling) {
+				break
+			}
+			if errors.Is(err, ErrStopWinbackRun) {
+				stopErr = err
 				break
 			}
 			out.EmailFailed++
@@ -190,10 +188,14 @@ func (s *Service) DeliverWinbackEmails(ctx context.Context) (DeliveryResult, err
 		"email_skipped", out.EmailSkipped,
 		"email_failed", out.EmailFailed,
 	)
-	return out, nil
+	return out, stopErr
 }
 
-var errStopWinbackRun = errors.New("winback: stop run for provider quota")
+// ErrStopWinbackRun ends the evening pass early after a provider send failure.
+var ErrStopWinbackRun = errors.New("winback: stop run for provider fault")
+
+// ErrResendCeiling means the shared daily send budget is full (no provider error).
+var ErrResendCeiling = errors.New("winback: shared resend ceiling")
 
 func (s *Service) evaluateUser(ctx context.Context, u *domain.User, today time.Time) (Step, bool, bool) {
 	if reason := ExcludeUser(u, s.staff); reason != ExcludeNone {
@@ -240,7 +242,22 @@ func (s *Service) countDryRun(ctx context.Context, users []domain.User, today ti
 	return n
 }
 
-func (s *Service) deliverOne(ctx context.Context, u *domain.User, step Step, vnToday string) (bool, error) {
+func (s *Service) checkResendCeiling(ctx context.Context, since time.Time, vnToday string) error {
+	vol := &volumeAdapter{auth: s.authSends, daily: s.daily, winback: s.steps}
+	total, err := email.TotalSendsSince(ctx, vol, since, vnToday)
+	if err != nil {
+		return err
+	}
+	if total >= email.ReminderSendCeiling(s.authCap) {
+		return ErrResendCeiling
+	}
+	return nil
+}
+
+func (s *Service) deliverOne(ctx context.Context, u *domain.User, step Step, since time.Time, vnToday string) (bool, error) {
+	if err := s.checkResendCeiling(ctx, since, vnToday); err != nil {
+		return false, err
+	}
 	if s.daily != nil {
 		has, err := s.daily.HasSent(ctx, u.ID, vnToday)
 		if err != nil {
@@ -301,7 +318,7 @@ func (s *Service) deliverOne(ctx context.Context, u *domain.User, step Step, vnT
 				"step", int(step),
 				"err", err,
 			)
-			return false, fmt.Errorf("%w: %v", errStopWinbackRun, err)
+			return false, fmt.Errorf("%w: %v", ErrStopWinbackRun, err)
 		}
 		return false, err
 	}

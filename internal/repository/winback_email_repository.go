@@ -100,13 +100,25 @@ func (r *WinbackEmailRepository) CountSentOnDate(ctx context.Context, vnDate str
 	return n, err
 }
 
-// ListCandidates returns active users who still owe at least one win-back step
-// and have not checked in after their signup VN day. reminder.ExcludeMuted runs
-// inside the query for JobWinbackEmail.
+// SignupWindowBounds is the created_at range for signup VN dates
+// [today-7, today-1] inclusive (today is a VN civil date).
+func SignupWindowBounds(today time.Time) (startInclusive, endExclusive time.Time) {
+	today = streaktime.DateOf(today)
+	minD := today.AddDate(0, 0, -7)
+	maxD := today.AddDate(0, 0, -1)
+	startInclusive = time.Date(minD.Year(), minD.Month(), minD.Day(), 0, 0, 0, 0, streaktime.Location)
+	endExclusive = time.Date(maxD.Year(), maxD.Month(), maxD.Day(), 0, 0, 0, 0, streaktime.Location).
+		AddDate(0, 0, 1)
+	return startInclusive, endExclusive
+}
+
+// ListCandidates returns active users whose signup falls on a VN date between
+// today-7 and today-1 inclusive, newest signup first. reminder.ExcludeMuted runs
+// for JobWinbackEmail. Callers still filter returned check-ins in Go.
 func (r *WinbackEmailRepository) ListCandidates(
 	ctx context.Context,
+	today time.Time,
 	limit int,
-	excludeReturned func(db *gorm.DB) *gorm.DB,
 ) ([]domain.User, error) {
 	db, err := r.dbOrErr()
 	if err != nil {
@@ -115,17 +127,25 @@ func (r *WinbackEmailRepository) ListCandidates(
 	if limit <= 0 {
 		limit = 5000
 	}
+	minVN := streaktime.DateOf(today.AddDate(0, 0, -7)).Format("2006-01-02")
+	maxVN := streaktime.DateOf(today.AddDate(0, 0, -1)).Format("2006-01-02")
+	startUTC, endUTC := SignupWindowBounds(today)
+
 	q := db.WithContext(ctx).Model(&domain.User{}).
 		Where("users.is_active = ?", true).
 		Where("users.email_unsubscribed_at IS NULL").
 		Where("(users.email <> '' AND users.email IS NOT NULL)")
 	q = reminder.ExcludeMuted(ctx, q, "users.id", reminder.JobWinbackEmail)
-	if excludeReturned != nil {
-		q = excludeReturned(q)
+	if db.Dialector != nil && db.Dialector.Name() == "postgres" {
+		q = q.Where(
+			"(users.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date BETWEEN ? AND ?",
+			minVN, maxVN,
+		)
+	} else {
+		q = q.Where("users.created_at >= ? AND users.created_at < ?", startUTC.UTC(), endUTC.UTC())
 	}
-	// Incomplete sequence: fewer than three step rows.
 	q = q.Where(`(SELECT COUNT(*) FROM winback_email_steps w WHERE w.user_id = users.id) < 3`)
 	var rows []domain.User
-	err = q.Order("users.created_at ASC").Limit(limit).Find(&rows).Error
+	err = q.Order("users.created_at DESC").Limit(limit).Find(&rows).Error
 	return rows, err
 }
