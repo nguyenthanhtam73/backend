@@ -113,6 +113,28 @@ func signalKeys(m map[string]struct{}) []string {
 	return out
 }
 
+func TestAutofill_NotAndNamDiacriticRegression(t *testing.T) {
+	t.Parallel()
+	assertSignalSet(t, autofillMainConcernSignals("nốt đỏ"), "redness")
+	assertSignalSet(t, autofillMainConcernSignals("nốt sưng"), "acne")
+	assertSignalSet(t, autofillMainConcernSignals("nốt mụn ở cằm"), "acne")
+	assertSignalSet(t, autofillMainConcernSignals("không mịn đều"), "texture")
+	assertSignalSet(t, autofillMainConcernSignals("da dễ kích ứng"), "redness")
+	assertSignalSet(t, autofillMainConcernSignals("kích ứng"), "redness")
+	assertSignalSet(t, autofillMainConcernSignals("nám"), "dark_spots")
+	assertSignalSet(t, autofillMainConcernSignals("nam giới"))
+	assertSignalSet(t, autofillMainConcernSignals("nam giới có mụn"), "acne")
+}
+
+func TestAutofill_MainConcernSignalsRegression(t *testing.T) {
+	t.Parallel()
+	assertSignalSet(t, autofillMainConcernSignals("không có mụn"))
+	assertSignalSet(t, autofillMainConcernSignals("không đều màu"), "uneven_tone")
+	assertSignalSet(t, autofillMainConcernSignals("da hơi khô, không có mụn"), "dryness")
+	assertSignalSet(t, autofillMainConcernSignals("no acne"))
+	assertSignalSet(t, autofillMainConcernSignals("oily skin"), "oily")
+}
+
 func TestAutofill_MainConcernClauseProbeFixes(t *testing.T) {
 	t.Parallel()
 	assertSignalSet(t, autofillMainConcernSignals("thâm sau mụn"), "dark_spots")

@@ -3,47 +3,133 @@ package ai
 import (
 	"strings"
 	"unicode"
+
+	"golang.org/x/text/unicode/norm"
 )
 
-var autofillVietnameseAccentFold = strings.NewReplacer(
-	"à", "a", "á", "a", "ả", "a", "ã", "a", "ạ", "a",
-	"ă", "a", "ằ", "a", "ắ", "a", "ẳ", "a", "ẵ", "a", "ặ", "a",
-	"â", "a", "ầ", "a", "ấ", "a", "ẩ", "a", "ẫ", "a", "ậ", "a",
-	"è", "e", "é", "e", "ẻ", "e", "ẽ", "e", "ẹ", "e",
-	"ê", "e", "ề", "e", "ế", "e", "ể", "e", "ễ", "e", "ệ", "e",
-	"ì", "i", "í", "i", "ỉ", "i", "ĩ", "i", "ị", "i",
-	"ò", "o", "ó", "o", "ỏ", "o", "õ", "o", "ọ", "o",
-	"ô", "o", "ồ", "o", "ố", "o", "ổ", "o", "ỗ", "o", "ộ", "o",
-	"ơ", "o", "ờ", "o", "ớ", "o", "ở", "o", "ỡ", "o", "ợ", "o",
-	"ù", "u", "ú", "u", "ủ", "u", "ũ", "u", "ụ", "u",
-	"ư", "u", "ừ", "u", "ứ", "u", "ử", "u", "ữ", "u", "ự", "u",
-	"ỳ", "y", "ý", "y", "ỷ", "y", "ỹ", "y", "ỵ", "y",
-	"đ", "d",
-)
-
-func autofillFoldToken(s string) string {
-	s = normalizeConcernLabel(s)
-	return autofillVietnameseAccentFold.Replace(s)
-}
-
-// autofillNegationExceptionPhrases are main_concerns labels where «không» is part of the concern name, not negation.
-var autofillNegationExceptionPhrases = []struct {
-	norm    string
+// autofillNegationExceptionSubstrings are phrases where «không» is part of the concern name, not negation.
+var autofillNegationExceptionSubstrings = []struct {
+	sub     string
 	issueID string
 }{
-	{norm: "khong deu mau", issueID: "uneven_tone"},
-	{norm: "da khong deu mau", issueID: "uneven_tone"},
-	{norm: "uneven tone", issueID: "uneven_tone"},
-	{norm: "uneven_tone", issueID: "uneven_tone"},
+	{sub: "không đều màu", issueID: "uneven_tone"},
+	{sub: "da không đều màu", issueID: "uneven_tone"},
+	{sub: "không mịn đều", issueID: "texture"},
+	{sub: "da không mịn đều", issueID: "texture"},
+	{sub: "không mịn", issueID: "texture"},
+	{sub: "uneven tone", issueID: "uneven_tone"},
+	{sub: "uneven_tone", issueID: "uneven_tone"},
 }
 
-var autofillNegationTokenSeqs = [][]string{
-	{"khong", "co"},
-	{"chua", "thay"},
-	{"khong", "thay"},
+var autofillVINegationTokenSeqs = [][]string{
+	{"không", "có"},
+	{"chưa", "thấy"},
+	{"không", "thấy"},
 }
-var autofillNegationSingleTokens = map[string]struct{}{
-	"khong": {}, "chua": {}, "no": {}, "not": {}, "without": {},
+
+var autofillVINegationSingleTokens = map[string]struct{}{
+	"không": {}, "chưa": {},
+}
+
+var autofillEnglishNegationTokens = map[string]struct{}{
+	"no": {}, "not": {}, "without": {},
+}
+
+var autofillClauseConnectorTokens = map[string]struct{}{
+	"và": {}, "nhưng": {}, "and": {}, "but": {},
+}
+
+func autofillLowerNFC(s string) string {
+	s = strings.TrimSpace(s)
+	s = strings.ToLower(s)
+	return norm.NFC.String(s)
+}
+
+func autofillLabelHasVietnameseDiacritics(label string) bool {
+	for _, r := range label {
+		if r == 'đ' || r == 'Đ' {
+			return true
+		}
+		if r < 128 {
+			continue
+		}
+		if unicode.IsLetter(r) {
+			return true
+		}
+	}
+	return false
+}
+
+func tokenizeAutofillMainConcernLabel(label string) []string {
+	label = strings.TrimSpace(label)
+	if label == "" {
+		return nil
+	}
+	var tokens []string
+	var b strings.Builder
+	flush := func() {
+		if b.Len() == 0 {
+			return
+		}
+		t := autofillLowerNFC(b.String())
+		if t != "" {
+			tokens = append(tokens, t)
+		}
+		b.Reset()
+	}
+	for _, r := range label {
+		if unicode.IsLetter(r) || unicode.IsNumber(r) {
+			b.WriteRune(r)
+			continue
+		}
+		flush()
+	}
+	flush()
+	return tokens
+}
+
+func autofillExceptionIssueForClause(clause string) string {
+	low := autofillLowerNFC(clause)
+	if low == "" {
+		return ""
+	}
+	for _, ex := range autofillNegationExceptionSubstrings {
+		if strings.Contains(low, ex.sub) {
+			return ex.issueID
+		}
+	}
+	return ""
+}
+
+func autofillClauseIsNegated(clause string, tokens []string) bool {
+	if autofillExceptionIssueForClause(clause) != "" {
+		return false
+	}
+	for i := 0; i < len(tokens); i++ {
+		for _, seq := range autofillVINegationTokenSeqs {
+			if tokensMatchSeq(tokens, i, seq) {
+				return true
+			}
+		}
+		if _, ok := autofillVINegationSingleTokens[tokens[i]]; ok {
+			return true
+		}
+		if autofillTokenIsASCII(tokens[i]) {
+			if _, ok := autofillEnglishNegationTokens[tokens[i]]; ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func autofillTokenIsASCII(s string) bool {
+	for _, r := range s {
+		if r >= 128 {
+			return false
+		}
+	}
+	return true
 }
 
 func concernTypeEnumsFromRaw(raw []string) []string {
@@ -64,68 +150,6 @@ func concernTypeEnumsFromRaw(raw []string) []string {
 		out = append(out, id)
 	}
 	return out
-}
-
-func tokenizeAutofillMainConcernLabel(label string) []string {
-	label = strings.TrimSpace(label)
-	if label == "" {
-		return nil
-	}
-	var tokens []string
-	var b strings.Builder
-	flush := func() {
-		if b.Len() == 0 {
-			return
-		}
-		t := autofillFoldToken(b.String())
-		if t != "" {
-			tokens = append(tokens, t)
-		}
-		b.Reset()
-	}
-	for _, r := range label {
-		if unicode.IsLetter(r) || unicode.IsNumber(r) {
-			b.WriteRune(r)
-			continue
-		}
-		flush()
-	}
-	flush()
-	return tokens
-}
-
-func autofillExceptionIssueForLabel(label string) string {
-	norm := strings.Join(tokenizeAutofillMainConcernLabel(label), " ")
-	if norm == "" {
-		return ""
-	}
-	for _, ex := range autofillNegationExceptionPhrases {
-		if norm == ex.norm || strings.Contains(norm, ex.norm) {
-			return ex.issueID
-		}
-	}
-	return ""
-}
-
-func autofillMainConcernLabelIsNegated(label string) bool {
-	if id := autofillExceptionIssueForLabel(label); id != "" {
-		return false
-	}
-	tokens := tokenizeAutofillMainConcernLabel(label)
-	if len(tokens) == 0 {
-		return false
-	}
-	for i := 0; i < len(tokens); i++ {
-		for _, seq := range autofillNegationTokenSeqs {
-			if tokensMatchSeq(tokens, i, seq) {
-				return true
-			}
-		}
-		if _, ok := autofillNegationSingleTokens[tokens[i]]; ok {
-			return true
-		}
-	}
-	return false
 }
 
 func tokensMatchSeq(tokens []string, start int, seq []string) bool {
@@ -153,17 +177,13 @@ func tokensContainSeq(tokens []string, seq ...string) bool {
 }
 
 func tokensContainWord(tokens []string, word string) bool {
-	word = autofillFoldToken(word)
+	word = autofillLowerNFC(word)
 	for _, t := range tokens {
 		if t == word {
 			return true
 		}
 	}
 	return false
-}
-
-var autofillClauseConnectorTokens = map[string]struct{}{
-	"va": {}, "nhung": {}, "and": {}, "but": {},
 }
 
 func splitAutofillMainConcernClauses(label string) []string {
@@ -233,7 +253,7 @@ func splitAutofillMainConcernOnConnectorTokens(part string) []string {
 }
 
 func autofillClauseSignalsDarkSpotsOnly(tokens []string) bool {
-	if tokensContainWord(tokens, "tham") || tokensContainWord(tokens, "nam") {
+	if tokensContainWord(tokens, "thâm") || tokensContainWord(tokens, "nám") {
 		return true
 	}
 	if tokensContainSeq(tokens, "dark", "spots") || tokensContainSeq(tokens, "post", "acne", "marks") {
@@ -243,12 +263,12 @@ func autofillClauseSignalsDarkSpotsOnly(tokens []string) bool {
 }
 
 func autofillClauseSignalsTextureScarOnly(tokens []string) bool {
-	if tokensContainWord(tokens, "seo") {
-		if tokensContainWord(tokens, "ro") || tokensContainWord(tokens, "mun") {
+	if tokensContainWord(tokens, "sẹo") {
+		if tokensContainWord(tokens, "rỗ") || tokensContainWord(tokens, "mụn") {
 			return true
 		}
 	}
-	return tokensContainSeq(tokens, "seo", "ro")
+	return tokensContainSeq(tokens, "sẹo", "rỗ")
 }
 
 func mapAutofillMainConcernClauseSignals(clause string) map[string]struct{} {
@@ -257,14 +277,14 @@ func mapAutofillMainConcernClauseSignals(clause string) map[string]struct{} {
 	if clause == "" {
 		return out
 	}
-	if id := autofillExceptionIssueForLabel(clause); id != "" {
+	if id := autofillExceptionIssueForClause(clause); id != "" {
 		out[id] = struct{}{}
 		return out
 	}
-	if autofillMainConcernLabelIsNegated(clause) {
+	tokens := tokenizeAutofillMainConcernLabel(clause)
+	if autofillClauseIsNegated(clause, tokens) {
 		return out
 	}
-	tokens := tokenizeAutofillMainConcernLabel(clause)
 	if len(tokens) == 0 {
 		return out
 	}
@@ -283,34 +303,43 @@ func mapAutofillMainConcernClauseSignals(clause string) map[string]struct{} {
 			out[id] = struct{}{}
 		}
 	}
-	if tokensContainSeq(tokens, "bong", "dau") ||
-		tokensContainSeq(tokens, "da", "bong") ||
-		tokensContainSeq(tokens, "da", "dau") ||
+	if tokensContainSeq(tokens, "bóng", "dầu") ||
+		tokensContainSeq(tokens, "da", "bóng") ||
+		tokensContainSeq(tokens, "da", "dầu") ||
 		tokensContainWord(tokens, "oily") ||
 		tokensContainWord(tokens, "shiny") {
 		add("oily")
 	}
-	if tokensContainWord(tokens, "kho") {
+	if tokensContainWord(tokens, "khô") {
 		add("dryness")
 	}
-	if tokensContainWord(tokens, "mun") || tokensContainWord(tokens, "acne") {
+	if tokensContainWord(tokens, "mụn") ||
+		tokensContainSeq(tokens, "nốt", "mụn") ||
+		tokensContainSeq(tokens, "nốt", "sưng") ||
+		tokensContainWord(tokens, "acne") {
 		add("acne")
 	}
-	if tokensContainSeq(tokens, "deu", "mau") {
+	if tokensContainSeq(tokens, "đều", "màu") {
 		add("uneven_tone")
 	}
-	if tokensContainWord(tokens, "do") || tokensContainWord(tokens, "redness") {
+	if tokensContainWord(tokens, "đỏ") ||
+		tokensContainSeq(tokens, "nốt", "đỏ") ||
+		tokensContainSeq(tokens, "dễ", "kích", "ứng") ||
+		tokensContainSeq(tokens, "kích", "ứng") ||
+		tokensContainWord(tokens, "redness") {
 		add("redness")
 	}
-	if tokensContainSeq(tokens, "lo", "chan", "long") ||
-		tokensContainSeq(tokens, "chan", "long") ||
+	if tokensContainSeq(tokens, "lỗ", "chân", "lông") ||
+		tokensContainSeq(tokens, "chân", "lông") ||
 		tokensContainWord(tokens, "pores") {
 		add("large_pores")
 	}
-	if tokensContainWord(tokens, "san") || tokensContainWord(tokens, "texture") {
+	if tokensContainWord(tokens, "sần") || tokensContainWord(tokens, "texture") {
 		add("texture")
 	}
-	if tokensContainWord(tokens, "nhan") || tokensContainWord(tokens, "wrinkle") || tokensContainWord(tokens, "wrinkles") {
+	if tokensContainWord(tokens, "nhăn") ||
+		tokensContainWord(tokens, "wrinkle") ||
+		tokensContainWord(tokens, "wrinkles") {
 		add("fine_lines")
 	}
 	return out
