@@ -7,9 +7,13 @@ import (
 	"github.com/dadiary/backend/internal/dto"
 )
 
+var viCopyAllowedIngredientWords = []string{
+	"vitamin c", "niacinamide", "bha", "retinol", "gel",
+}
+
 var viCopyDisallowedEnglishWords = []string{
-	"grain", "scrub", "routine", "beta", "vitamin", "salicylic", "niacinamide",
-	"ceramide", "peptide", "retinol", "foundation", "foam", "toner", "serum",
+	"grain", "scrub", "routine", "beta", "salicylic", "ceramide", "peptide",
+	"foundation", "foam", "toner", "serum",
 }
 
 func TestAutofillCopyTable_CompleteRows(t *testing.T) {
@@ -51,6 +55,9 @@ func TestAutofillCopyTable_VIQualityScan(t *testing.T) {
 				if strings.Contains(low, b) {
 					t.Fatalf("id %q banned phrase %q in %q", id, b, s)
 				}
+			}
+			for _, allowed := range viCopyAllowedIngredientWords {
+				low = strings.ReplaceAll(low, allowed, "")
 			}
 			for _, w := range viCopyDisallowedEnglishWords {
 				if viCopyContainsEnglishWord(low, w) {

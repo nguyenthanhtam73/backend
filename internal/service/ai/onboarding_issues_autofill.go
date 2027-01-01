@@ -246,29 +246,73 @@ func capOnboardingIssuesPreservingAI(issues []dto.OnboardingSkinIssue) []dto.Onb
 }
 
 func dedupeOnboardingIssueListItemsAcrossTiles(issues []dto.OnboardingSkinIssue) {
-	seenUse := map[string]struct{}{}
-	seenAvoid := map[string]struct{}{}
+	var seenUse, seenAvoid []string
 	for i := range issues {
-		issues[i].Use = dedupeIssueItemsKeepingFirst(issues[i].Use, seenUse)
-		issues[i].Avoid = dedupeIssueItemsKeepingFirst(issues[i].Avoid, seenAvoid)
+		issues[i].Use, seenUse = dedupeOnboardingIssueItemsKeepingFirst(issues[i].Use, seenUse)
+		issues[i].Avoid, seenAvoid = dedupeOnboardingIssueItemsKeepingFirst(issues[i].Avoid, seenAvoid)
+		if issues[i].Use == nil {
+			issues[i].Use = []string{}
+		}
+		if issues[i].Avoid == nil {
+			issues[i].Avoid = []string{}
+		}
 	}
 }
 
-func dedupeIssueItemsKeepingFirst(items []string, seen map[string]struct{}) []string {
-	if len(items) == 0 {
-		return items
+func normalizeOnboardingIssueListItem(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	repl := strings.NewReplacer(",", " ", ".", " ", "(", " ", ")", " ", "–", " ", "-", " ", "—", " ")
+	s = repl.Replace(s)
+	return strings.Join(strings.Fields(s), " ")
+}
+
+func onboardingIssueListFirstWords(norm string, n int) string {
+	fields := strings.Fields(norm)
+	if len(fields) > n {
+		fields = fields[:n]
 	}
+	return strings.Join(fields, " ")
+}
+
+func onboardingIssueListItemsSemanticallyDuplicate(a, b string) bool {
+	na := normalizeOnboardingIssueListItem(a)
+	nb := normalizeOnboardingIssueListItem(b)
+	if na == "" || nb == "" {
+		return false
+	}
+	if na == nb {
+		return true
+	}
+	if strings.HasPrefix(nb, na) || strings.HasPrefix(na, nb) {
+		return true
+	}
+	if len(strings.Fields(na)) >= 4 && len(strings.Fields(nb)) >= 4 {
+		if onboardingIssueListFirstWords(na, 4) == onboardingIssueListFirstWords(nb, 4) {
+			return true
+		}
+	}
+	return false
+}
+
+func dedupeOnboardingIssueItemsKeepingFirst(items, seen []string) ([]string, []string) {
 	out := make([]string, 0, len(items))
 	for _, item := range items {
-		key := strings.ToLower(strings.TrimSpace(item))
-		if key == "" {
+		item = strings.TrimSpace(item)
+		if item == "" {
 			continue
 		}
-		if _, dup := seen[key]; dup {
+		dup := false
+		for _, prev := range seen {
+			if onboardingIssueListItemsSemanticallyDuplicate(item, prev) {
+				dup = true
+				break
+			}
+		}
+		if dup {
 			continue
 		}
-		seen[key] = struct{}{}
+		seen = append(seen, item)
 		out = append(out, item)
 	}
-	return out
+	return out, seen
 }
