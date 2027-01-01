@@ -67,8 +67,8 @@ func OnboardingSkinAnalyze(ctx context.Context, cfg *config.Config, httpClient *
 	if err != nil {
 		return nil, err
 	}
-	if unreadable != "" {
-		slog.Warn("onboarding_vision_unreadable", "reason", unreadable)
+	if unreadable.active() {
+		slog.Warn("onboarding_vision_unreadable", "reason", unreadable.Reason, "finish_reason", unreadable.FinishReason)
 	}
 	parsed.NonDiagnostic = normalizeOnboardingDisclaimer(parsed.NonDiagnostic, locale, imageCount)
 	if parsed.PhotoQuality.Sufficient {
@@ -82,7 +82,7 @@ func OnboardingSkinAnalyze(ctx context.Context, cfg *config.Config, httpClient *
 		parsed.ModelUsed = fmt.Sprintf("vision=%s|coach=%s", model, coachMeta)
 	} else {
 		parsed.CoachingNotes = ""
-		if unreadable != "" {
+		if unreadable.active() {
 			parsed.ModelUsed = fmt.Sprintf("vision=%s|unreadable", model)
 		} else {
 			parsed.ModelUsed = fmt.Sprintf("vision=%s|coach=skipped", model)
@@ -99,7 +99,7 @@ func onboardingVisionPass(
 	images []ImageBytes,
 	locale, model string,
 	answers OnboardingCoachUserAnswers,
-) (*dto.OnboardingSkinAnalyzeResponse, string, error) {
+) (*dto.OnboardingSkinAnalyzeResponse, onboardingVisionUnreadableMeta, error) {
 	langHead := "**Output locale: Vietnamese (vi).** Write detailed_observations and main_concerns only in plain everyday Vietnamese — no barrier/erythema/sebum/papules/hyperpigmentation/texture/T-zone jargon. Tiny under-skin bumps with little/no red → **mụn ẩn**; tiny bumps + clear pink redness → mụn ẩn + kích ứng/viêm nhẹ (BAN “chỉ mụn ẩn” / “không viêm”); include comedones (+ redness_irritation when red); BAN denying mụn ẩn when bumps are clear."
 	if locale == "en" {
 		langHead = "**Output locale: English (en).** Write detailed_observations and main_concerns only in plain everyday English — no clinical jargon or raw enum codes. Tiny under-skin bumps with little/no red → closed comedones; tiny bumps + clear pink redness → closed comedones PLUS mild irritation/inflammation (BAN “comedones only” / “no inflammation”); include concern_types comedones (+ redness_irritation when red)."
@@ -121,7 +121,7 @@ func onboardingVisionPass(
 		}
 		mime := http.DetectContentType(head)
 		if !strings.HasPrefix(mime, "image/") {
-			return nil, "", fmt.Errorf("onboarding skin: invalid image bytes")
+			return nil, onboardingVisionUnreadableMeta{}, fmt.Errorf("onboarding skin: invalid image bytes")
 		}
 		b64 := fmt.Sprintf("data:%s;base64,%s", mime, base64.StdEncoding.EncodeToString(im.Data))
 		parts = append(parts, map[string]any{
@@ -132,7 +132,7 @@ func onboardingVisionPass(
 		})
 	}
 	if len(parts) < 2 {
-		return nil, "", fmt.Errorf("onboarding skin: not enough valid images")
+		return nil, onboardingVisionUnreadableMeta{}, fmt.Errorf("onboarding skin: not enough valid images")
 	}
 
 	body := map[string]any{
@@ -152,7 +152,7 @@ func onboardingVisionPass(
 	}
 	payload, err := json.Marshal(body)
 	if err != nil {
-		return nil, "", err
+		return nil, onboardingVisionUnreadableMeta{}, err
 	}
 	headers := map[string]string{
 		"Authorization": "Bearer " + cfg.OpenAI.APIKey,
@@ -163,7 +163,7 @@ func onboardingVisionPass(
 		return httpx.PostJSON(ctx, httpClient, "openai onboarding vision", platformopenai.ChatCompletionsURL(), headers, payload)
 	})
 	if err != nil {
-		return nil, "", err
+		return nil, onboardingVisionUnreadableMeta{}, err
 	}
 	var apiOut struct {
 		Choices []struct {
@@ -175,31 +175,32 @@ func onboardingVisionPass(
 		} `json:"choices"`
 	}
 	if err := json.Unmarshal(b, &apiOut); err != nil {
-		return nil, "", err
+		return nil, onboardingVisionUnreadableMeta{}, err
 	}
 	if len(apiOut.Choices) == 0 {
 		out := buildOnboardingUnreadableVisionResponse(locale)
-		return out, "empty", nil
+		return out, onboardingVisionUnreadableMeta{Reason: "empty", FinishReason: ""}, nil
 	}
 	choice := apiOut.Choices[0]
-	if reason := classifyOnboardingVisionAPIResponse(choice.FinishReason, choice.Message.Refusal, choice.Message.Content); reason != "" {
+	finishReason := choice.FinishReason
+	if reason := classifyOnboardingVisionAPIResponse(finishReason, choice.Message.Refusal, choice.Message.Content); reason != "" {
 		out := buildOnboardingUnreadableVisionResponse(locale)
-		return out, reason, nil
+		return out, onboardingVisionUnreadableMeta{Reason: reason, FinishReason: finishReason}, nil
 	}
 	content := strings.TrimSpace(choice.Message.Content)
 	raw, err := ExtractJSONObject(content)
 	if err != nil {
 		out := buildOnboardingUnreadableVisionResponse(locale)
-		return out, "parse", nil
+		return out, onboardingVisionUnreadableMeta{Reason: "parse", FinishReason: finishReason}, nil
 	}
 	var visionRaw onboardingVisionRaw
 	if err := json.Unmarshal(raw, &visionRaw); err != nil {
 		out := buildOnboardingUnreadableVisionResponse(locale)
-		return out, "parse", nil
+		return out, onboardingVisionUnreadableMeta{Reason: "parse", FinishReason: finishReason}, nil
 	}
 	parsed := mapOnboardingVisionRaw(visionRaw, locale, answers)
 	parsed.CoachingNotes = ""
-	return &parsed, "", nil
+	return &parsed, onboardingVisionUnreadableMeta{}, nil
 }
 
 func onboardingCoachPass(

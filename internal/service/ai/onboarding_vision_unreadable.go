@@ -7,6 +7,16 @@ import (
 	"github.com/dadiary/backend/internal/dto"
 )
 
+// onboardingVisionUnreadableMeta is set when vision output cannot be parsed into skin JSON.
+type onboardingVisionUnreadableMeta struct {
+	Reason       string
+	FinishReason string
+}
+
+func (m onboardingVisionUnreadableMeta) active() bool {
+	return strings.TrimSpace(m.Reason) != ""
+}
+
 // PhotoLimitedReasonUnreadable marks vision responses that could not be parsed (refusal, filter, etc.).
 const PhotoLimitedReasonUnreadable = "unreadable"
 

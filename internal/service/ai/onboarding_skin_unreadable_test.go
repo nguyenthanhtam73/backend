@@ -1,9 +1,11 @@
 package ai
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -29,6 +31,27 @@ func TestOnboardingSkinAnalyze_VisionEmptyContent_InsufficientScrub(t *testing.T
 
 func TestOnboardingSkinAnalyze_VisionInvalidJSON_InsufficientScrub(t *testing.T) {
 	runOnboardingUnreadableVisionCase(t, onboardingOpenAIVisionHTTPBody(`{broken`, "", ""), "parse")
+}
+
+func TestOnboardingSkinAnalyze_VisionLengthTruncated_LogsFinishReason(t *testing.T) {
+	var buf bytes.Buffer
+	h := slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn})
+	old := slog.Default()
+	slog.SetDefault(slog.New(h))
+	t.Cleanup(func() { slog.SetDefault(old) })
+
+	truncated := `{"skin_observations":{"overall_skin_type":"oily"`
+	runOnboardingUnreadableVisionCase(t, onboardingOpenAIVisionHTTPBody(truncated, "", "length"), "parse")
+	logs := buf.String()
+	if !strings.Contains(logs, "onboarding_vision_unreadable") {
+		t.Fatalf("missing warn log: %s", logs)
+	}
+	if !strings.Contains(logs, "finish_reason=length") && !strings.Contains(logs, `"finish_reason":"length"`) {
+		t.Fatalf("finish_reason not logged: %s", logs)
+	}
+	if !strings.Contains(logs, "reason=parse") {
+		t.Fatalf("reason parse not logged: %s", logs)
+	}
 }
 
 func TestOnboardingSkinAnalyze_VisionContentFilter_InsufficientScrub(t *testing.T) {

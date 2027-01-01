@@ -770,10 +770,7 @@ func trimRunes(s string, max int) string {
 
 func alignOnboardingSummaryWithIssues(summary string, issues []dto.OnboardingSkinIssue, locale string, photoSufficient bool, insufficientPhotoTips []string) string {
 	if !photoSufficient {
-		if len(insufficientPhotoTips) > 0 && strings.TrimSpace(insufficientPhotoTips[0]) != "" {
-			return strings.TrimSpace(insufficientPhotoTips[0])
-		}
-		return insufficientPhotoOnboardingSummary(locale)
+		return insufficientPhotoOnboardingSummary(locale, insufficientPhotoTips)
 	}
 	summary = strings.TrimSpace(summary)
 	if summary == "" && len(issues) == 0 {
@@ -836,15 +833,33 @@ func neutralEmptyOnboardingSummary(locale string) string {
 	return "Bé Da chưa thấy vấn đề nổi bật trên ảnh này."
 }
 
-func insufficientPhotoOnboardingSummary(locale string) string {
-	tips := onboardingPhotoQualityTips(locale, true)
+func insufficientPhotoLeadSentence(locale string) string {
+	if strings.EqualFold(strings.TrimSpace(locale), "en") {
+		return "This photo isn't clear enough to read your skin."
+	}
+	return "Ảnh chưa đủ rõ để đọc da."
+}
+
+func firstInsufficientPhotoTip(locale string, tips []string) string {
 	if len(tips) > 0 {
-		return tips[0]
+		if tip := strings.TrimSpace(tips[0]); tip != "" {
+			return tip
+		}
 	}
-	if strings.EqualFold(locale, "en") {
-		return "The photo quality was too low to read skin concerns clearly."
+	fallback := onboardingPhotoQualityTips(locale, true)
+	if len(fallback) > 0 {
+		return strings.TrimSpace(fallback[0])
 	}
-	return "Ảnh chưa đủ rõ để đọc các vấn đề trên da."
+	return ""
+}
+
+func insufficientPhotoOnboardingSummary(locale string, photoTips []string) string {
+	lead := insufficientPhotoLeadSentence(locale)
+	tip := firstInsufficientPhotoTip(locale, photoTips)
+	if tip == "" {
+		return lead + "."
+	}
+	return lead + " " + tip
 }
 
 func insufficientPhotoOnboardingCoachingNotes(locale string, tips []string) string {

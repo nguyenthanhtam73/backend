@@ -367,8 +367,58 @@ func TestAlignSummary_EmptySummaryEmptyIssues_Neutral(t *testing.T) {
 		t.Fatalf("en: %q", got)
 	}
 	got = alignOnboardingSummaryWithIssues("", nil, "vi", false, nil)
-	if got != insufficientPhotoOnboardingSummary("vi") {
+	if got != insufficientPhotoOnboardingSummary("vi", nil) {
 		t.Fatalf("insufficient vi: %q", got)
+	}
+}
+
+func TestInsufficientPhotoOnboardingSummary_ViWithPoorTip(t *testing.T) {
+	t.Parallel()
+	tips := onboardingPhotoQualityTips("vi", true)
+	got := insufficientPhotoOnboardingSummary("vi", tips)
+	want := "Ảnh chưa đủ rõ để đọc da. " + tips[0]
+	if got != want {
+		t.Fatalf("got %q want %q", got, want)
+	}
+}
+
+func TestInsufficientPhotoOnboardingSummary_ViWithoutTipUsesDefaultPoor(t *testing.T) {
+	t.Parallel()
+	got := insufficientPhotoOnboardingSummary("vi", nil)
+	want := insufficientPhotoOnboardingSummary("vi", onboardingPhotoQualityTips("vi", true))
+	if got != want {
+		t.Fatalf("got %q want %q", got, want)
+	}
+	if !strings.HasPrefix(got, "Ảnh chưa đủ rõ để đọc da. ") {
+		t.Fatalf("lead missing: %q", got)
+	}
+}
+
+func TestInsufficientPhotoOnboardingSummary_EnWithTip(t *testing.T) {
+	t.Parallel()
+	tips := onboardingPhotoQualityTips("en", true)
+	got := insufficientPhotoOnboardingSummary("en", tips)
+	want := "This photo isn't clear enough to read your skin. " + tips[0]
+	if got != want {
+		t.Fatalf("got %q want %q", got, want)
+	}
+}
+
+func TestInsufficientPhotoOnboardingSummary_MakeupFilterTip(t *testing.T) {
+	t.Parallel()
+	tips := ClarifyRetakeTips(PhotoLimitedReasonMakeupFilter, "vi")
+	got := insufficientPhotoOnboardingSummary("vi", tips)
+	if !strings.HasPrefix(got, "Ảnh chưa đủ rõ để đọc da. ") || !strings.Contains(got, tips[0]) {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestInsufficientPhotoOnboardingSummary_UnreadableTip(t *testing.T) {
+	t.Parallel()
+	tips := onboardingUnreadablePhotoTips("en")
+	got := insufficientPhotoOnboardingSummary("en", tips)
+	if !strings.HasPrefix(got, "This photo isn't clear enough to read your skin. ") || !strings.Contains(got, tips[0]) {
+		t.Fatalf("got %q", got)
 	}
 }
 
@@ -686,7 +736,7 @@ func TestOnboardingAnalyzeFlow_EmptySummaryInsufficientPhoto(t *testing.T) {
 	}
 	out := mapOnboardingVisionRaw(raw, "vi", OnboardingCoachUserAnswers{})
 	applyOnboardingPostVisionScrubAndAlign(&out, "vi")
-	want := insufficientPhotoOnboardingSummary("vi")
+	want := insufficientPhotoOnboardingSummary("vi", out.PhotoQuality.Tips)
 	if out.Summary != want {
 		t.Fatalf("got %q want %q", out.Summary, want)
 	}
@@ -710,7 +760,7 @@ func TestApplyPostVisionScrub_InsufficientPhotoScrubsPraiseSummary(t *testing.T)
 	if out.Summary == aiSummary {
 		t.Fatalf("summary must be replaced, still %q", out.Summary)
 	}
-	if out.Summary != insufficientPhotoOnboardingSummary("vi") {
+	if out.Summary != insufficientPhotoOnboardingSummary("vi", tips) {
 		t.Fatalf("summary %q", out.Summary)
 	}
 	if len(out.Issues) != 0 {
@@ -740,13 +790,14 @@ func TestApplyPostVisionScrub_InsufficientPhotoClearsIssues(t *testing.T) {
 			{ID: "acne", Level: "mild", Why: "Nốt trên cằm."},
 		},
 	}
+	viPoorTips := onboardingPhotoQualityTips("vi", true)
 	out.PhotoQuality.Sufficient = false
-	out.PhotoQuality.Tips = onboardingPhotoQualityTips("vi", true)
+	out.PhotoQuality.Tips = viPoorTips
 	applyOnboardingPostVisionScrubAndAlign(out, "vi")
 	if len(out.Issues) != 0 {
 		t.Fatalf("issues %#v", out.Issues)
 	}
-	if out.Summary != insufficientPhotoOnboardingSummary("vi") {
+	if out.Summary != insufficientPhotoOnboardingSummary("vi", viPoorTips) {
 		t.Fatalf("summary %q", out.Summary)
 	}
 }
@@ -757,10 +808,11 @@ func TestApplyPostVisionScrub_InsufficientPhotoEnglish(t *testing.T) {
 		Summary:       "Your skin looks very smooth with no issues.",
 		CoachingNotes: "Your skin is in great shape and ready to go.",
 	}
+	enPoorTips := onboardingPhotoQualityTips("en", true)
 	out.PhotoQuality.Sufficient = false
-	out.PhotoQuality.Tips = onboardingPhotoQualityTips("en", true)
+	out.PhotoQuality.Tips = enPoorTips
 	applyOnboardingPostVisionScrubAndAlign(out, "en")
-	if out.Summary != insufficientPhotoOnboardingSummary("en") {
+	if out.Summary != insufficientPhotoOnboardingSummary("en", enPoorTips) {
 		t.Fatalf("summary %q", out.Summary)
 	}
 	if !strings.Contains(strings.ToLower(out.CoachingNotes), "clearer photo") {
@@ -817,7 +869,7 @@ func TestApplyPostVisionScrub_InsufficientClearsAllSkinReadFields(t *testing.T) 
 
 	applyOnboardingPostVisionScrubAndAlign(out, "vi")
 	assertInsufficientOnboardingReadFieldsScrubbed(t, out)
-	if out.Summary != insufficientPhotoOnboardingSummary("vi") {
+	if out.Summary != insufficientPhotoOnboardingSummary("vi", preservedTips) {
 		t.Fatalf("summary %q", out.Summary)
 	}
 	if out.NonDiagnostic != preservedNonDiag {
