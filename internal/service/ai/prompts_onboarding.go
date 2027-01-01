@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/dadiary/backend/internal/dto"
 )
 
 // OnboardingSkinVisionPrompt is the system prompt for DaDiary onboarding photo analysis (OpenAI vision).
@@ -125,6 +127,7 @@ skin_observations enums may stay technical. detailed_observations + main_concern
   "photo_assessment": {
     "face_count": <integer — count human faces visible>,
     "face_frontal_full": "yes" | "partial" | "no",
+    "face_in_frame": "full" | "cropped",
     "occlusion": "none" | "minor" | "major",
     "lighting": "ok" | "dim" | "backlit" | "overexposed" | "harsh",
     "sharpness": "ok" | "soft" | "blurry",
@@ -135,7 +138,8 @@ skin_observations enums may stay technical. detailed_observations + main_concern
 }
 photo_assessment — fill honestly from the image only:
 - face_count: human faces visible (0 if none).
-- face_frontal_full: "yes" only when the whole face is roughly frontal (forehead to chin, both cheeks in frame); "partial" for side angle or heavy crop; "no" when most of the face is missing.
+- face_frontal_full: ONLY head angle/pose — "yes" = roughly facing camera; "partial" = tilted head, side-ish angle, or low/high camera angle but the **whole face is still in frame**; "no" = face mostly turned away / profile so cheek skin cannot be read.
+- face_in_frame: "full" when forehead-to-chin and both cheeks are inside the photo; "cropped" when the edge of the photo cuts off forehead, chin, or a cheek / the shot is too tight to fit the full face.
 - occlusion: "major" for mask, hand, hair or heavy glasses/glare hiding cheek/forehead skin; "minor" for small stray hair/shadow.
 - lighting: backlit / overexposed / dim / harsh when clearly true; do not mark harsh alone as a reject on the server.
 - sharpness: "blurry" for motion blur or strong out-of-focus; "soft" for mild softness.
@@ -240,6 +244,13 @@ const OnboardingCoachJSONSchemaBlock = `Return ONE JSON object only (no markdown
   "coaching_notes": <string — mandatory 4-paragraph structure in plain everyday Vietnamese, **bạn** voice (CẤM mày/tao), confident on clear cues: (1) specific photo observations WITHOUT hard lesion counts, (2) overall assessment starting with "Tóm lại…", (3) short buddy comment, (4) brief actionable tips ideally starting "Hướng xử lý:" — NO English/medical jargon, NO hedge spam, NO graphic pus emphasis>
 }`
 
+func onboardingCoachAveragePhotoNoPraiseNote(locale string) string {
+	if strings.EqualFold(strings.TrimSpace(locale), "en") {
+		return `**Photo clarity (mandatory):** Vision marked photo_quality="average" with no issue tiles. The photo is not fully clear — Bé Da may miss things. Do NOT praise the skin in coaching_notes (no "very smooth", "flawless", "perfect", "no blemishes", "very healthy", etc.). Stay cautious and practical.`
+	}
+	return `**Độ rõ ảnh (bắt buộc):** Vision ghi photo_quality="average" và không có issue. Ảnh chưa thật rõ — Bé Da có thể bỏ sót. **CẤM** khen da trong coaching_notes (không «mịn màng», «không tì vết», «hoàn hảo», «rất khỏe»…). Giữ giọng thận trọng, thực tế.`
+}
+
 func onboardingCoachPhotoQualityRule(locale string) string {
 	if strings.EqualFold(strings.TrimSpace(locale), "en") {
 		return `- **photo_quality** (sufficient, tips, limited_reason): when sufficient=false and limited_reason="makeup_filter", paragraph 1 must say makeup, a beauty filter, or skin smoothing hides skin detail; paragraph 4 must match tips (wash off makeup, turn off filters, retake one front-facing photo). No side-light or extra-angle photo asks.`
@@ -250,6 +261,10 @@ func onboardingCoachPhotoQualityRule(locale string) string {
 // BuildOnboardingCoachUserMessage builds the user message for the text coach pass.
 // answers is optional pre-photo user picks (coach only); zero value preserves the legacy message.
 func BuildOnboardingCoachUserMessage(visionJSON []byte, locale string, answers OnboardingCoachUserAnswers) string {
+	return buildOnboardingCoachUserMessage(visionJSON, locale, answers, nil)
+}
+
+func buildOnboardingCoachUserMessage(visionJSON []byte, locale string, answers OnboardingCoachUserAnswers, vision *dto.OnboardingSkinAnalyzeResponse) string {
 	lang := "**Output locale: Vietnamese (vi).** Write coaching_notes only in natural Vietnamese. Voice: gọi người dùng **bạn** — CẤM mày/tao; confident on clear cues; ban hedge spam when data is enough."
 	plainLang := "**Plain language (mandatory):** No English/medical jargon in coaching_notes. Ban: barrier, erythema, sebum, papules, hyperpigmentation, inflammation, texture, T-zone, SPF, combo, guess, undertone, concern codes. Prefer: nốt đỏ, mụn viêm, mụn ẩn, thâm, da bóng, da khô, lỗ chân lông to, da dễ kích ứng, kem chống nắng, da hỗn hợp, tone ấm…"
 	if strings.EqualFold(strings.TrimSpace(locale), "en") {
@@ -283,6 +298,10 @@ Write coaching_notes (4 đoạn). Đoạn 1 mô tả ảnh trước khi nhận x
 		OnboardingCoachJSONSchemaBlock,
 	))
 	appendOnboardingCoachUserAnswersBlock(&tail, answers, locale)
+	if onboardingAveragePhotoNoIssues(vision) {
+		tail.WriteString("\n\n")
+		tail.WriteString(onboardingCoachAveragePhotoNoPraiseNote(locale))
+	}
 	return tail.String()
 }
 

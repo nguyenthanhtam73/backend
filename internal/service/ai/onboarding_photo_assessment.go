@@ -20,6 +20,7 @@ const (
 type onboardingPhotoAssessmentParsed struct {
 	faceCount       *int
 	faceFrontalFull string
+	faceInFrame     string
 	occlusion       string
 	lighting        string
 	sharpness       string
@@ -29,12 +30,13 @@ type onboardingPhotoAssessmentParsed struct {
 }
 
 func (p onboardingPhotoAssessmentParsed) toDTO() *dto.OnboardingPhotoQualityChecks {
-	if p.faceCount == nil && p.faceFrontalFull == "" && p.occlusion == "" && p.lighting == "" &&
+	if p.faceCount == nil && p.faceFrontalFull == "" && p.faceInFrame == "" && p.occlusion == "" && p.lighting == "" &&
 		p.sharpness == "" && p.compression == "" && p.filter == "" {
 		return nil
 	}
 	out := &dto.OnboardingPhotoQualityChecks{
 		FaceFrontalFull: p.faceFrontalFull,
+		FaceInFrame:     p.faceInFrame,
 		Occlusion:       p.occlusion,
 		Lighting:        p.lighting,
 		Sharpness:       p.sharpness,
@@ -56,6 +58,7 @@ func parseOnboardingPhotoAssessment(raw json.RawMessage) onboardingPhotoAssessme
 	var fields struct {
 		FaceCount       json.RawMessage `json:"face_count"`
 		FaceFrontalFull json.RawMessage `json:"face_frontal_full"`
+		FaceInFrame     json.RawMessage `json:"face_in_frame"`
 		Occlusion       json.RawMessage `json:"occlusion"`
 		Lighting        json.RawMessage `json:"lighting"`
 		Sharpness       json.RawMessage `json:"sharpness"`
@@ -68,6 +71,7 @@ func parseOnboardingPhotoAssessment(raw json.RawMessage) onboardingPhotoAssessme
 	}
 	out.faceCount = parsePhotoAssessmentInt(fields.FaceCount)
 	out.faceFrontalFull = parsePhotoAssessmentEnum(fields.FaceFrontalFull)
+	out.faceInFrame = parsePhotoAssessmentEnum(fields.FaceInFrame)
 	out.occlusion = parsePhotoAssessmentEnum(fields.Occlusion)
 	out.lighting = parsePhotoAssessmentEnum(fields.Lighting)
 	out.sharpness = parsePhotoAssessmentEnum(fields.Sharpness)
@@ -151,16 +155,20 @@ func gateOnboardingPhotoAssessment(parsed onboardingPhotoAssessmentParsed, local
 		{
 			reason: PhotoLimitedReasonFraming,
 			ok: func() bool {
-				switch parsed.faceFrontalFull {
-				case "no":
-					return true
-				case "partial":
-					return true
-				default:
-					return false
-				}
+				return parsed.faceFrontalFull == "no" || parsed.faceInFrame == "cropped"
 			},
-			tip: func() string { return onboardingPhotoGateTip(locale, "framing") },
+			tip: func() string {
+				if parsed.faceInFrame == "cropped" && parsed.faceFrontalFull != "no" {
+					return onboardingPhotoGateTip(locale, "framing_crop")
+				}
+				if parsed.faceFrontalFull == "no" {
+					return onboardingPhotoGateTip(locale, "framing")
+				}
+				if parsed.faceInFrame == "cropped" {
+					return onboardingPhotoGateTip(locale, "framing_crop")
+				}
+				return onboardingPhotoGateTip(locale, "framing")
+			},
 		},
 		{
 			reason: PhotoLimitedReasonMakeupFilter,
@@ -223,6 +231,11 @@ func onboardingPhotoGateTip(locale, key string) string {
 			return "Remove masks, glasses, or hair covering your face."
 		}
 		return "Bỏ khẩu trang, kính hoặc tóc che mặt."
+	case "framing_crop":
+		if en {
+			return "Fit your whole face in the frame."
+		}
+		return "Đưa cả khuôn mặt vào khung."
 	case "framing":
 		if en {
 			return "Fit your whole face in frame and look straight at the camera."
@@ -270,9 +283,22 @@ func averageOnboardingNoIssuesSummary(locale string) string {
 	return "Trên ảnh này Bé Da chưa thấy vấn đề nổi bật, nhưng ảnh chưa thật rõ nên có thể bỏ sót."
 }
 
-var onboardingVisualPraiseSubstrings = []string{
+var onboardingPhotoPraiseSubstrings = []string{
 	"mịn màng", "rất mịn", "khá mịn", "hoàn hảo", "không tì vết", "rất khỏe",
 	"very smooth", "flawless", "perfect skin", "very healthy",
+}
+
+func lineContainsOnboardingPhotoPraise(line string) bool {
+	low := strings.ToLower(strings.TrimSpace(line))
+	if low == "" {
+		return false
+	}
+	for _, sub := range onboardingPhotoPraiseSubstrings {
+		if strings.Contains(low, sub) {
+			return true
+		}
+	}
+	return false
 }
 
 func filterOnboardingPraiseVisualLines(lines []string) []string {
@@ -281,19 +307,111 @@ func filterOnboardingPraiseVisualLines(lines []string) []string {
 	}
 	out := make([]string, 0, len(lines))
 	for _, line := range lines {
-		low := strings.ToLower(line)
-		praise := false
-		for _, sub := range onboardingVisualPraiseSubstrings {
-			if strings.Contains(low, sub) {
-				praise = true
-				break
-			}
-		}
-		if !praise {
+		if !lineContainsOnboardingPhotoPraise(line) {
 			out = append(out, line)
 		}
 	}
 	return out
+}
+
+func onboardingAveragePhotoNoIssues(vision *dto.OnboardingSkinAnalyzeResponse) bool {
+	if vision == nil || !vision.PhotoQuality.Sufficient {
+		return false
+	}
+	if normLower(vision.PhotoQuality.ModelPhotoQuality) != "average" {
+		return false
+	}
+	return len(vision.Issues) == 0
+}
+
+func averageOnboardingCoachPraiseFallback(locale string) string {
+	if strings.EqualFold(strings.TrimSpace(locale), "en") {
+		return "The photo is not very clear, so Bé Da might miss something — try retaking it somewhere brighter so we can read your skin more closely."
+	}
+	return "Ảnh chưa thật rõ nên Bé Da có thể bỏ sót, bạn thử chụp lại nơi đủ sáng để Bé Da đọc kỹ hơn nhé."
+}
+
+func splitOnboardingCoachSentences(text string) []string {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return nil
+	}
+	var out []string
+	var buf strings.Builder
+	flush := func() {
+		s := strings.TrimSpace(buf.String())
+		buf.Reset()
+		if s != "" {
+			out = append(out, s)
+		}
+	}
+	for _, r := range text {
+		switch r {
+		case '\n':
+			flush()
+		default:
+			buf.WriteRune(r)
+			if r == '.' || r == '!' || r == '?' || r == '。' {
+				flush()
+			}
+		}
+	}
+	flush()
+	return out
+}
+
+func joinOnboardingCoachSentences(sents []string) string {
+	var b strings.Builder
+	for _, s := range sents {
+		s = strings.TrimSpace(s)
+		if s == "" {
+			continue
+		}
+		if b.Len() > 0 {
+			if !strings.HasSuffix(strings.TrimSpace(b.String()), "\n") {
+				b.WriteByte(' ')
+			}
+		}
+		b.WriteString(s)
+	}
+	return strings.TrimSpace(b.String())
+}
+
+func filterOnboardingPraiseCoachingNotes(notes, locale string) string {
+	notes = strings.TrimSpace(notes)
+	if notes == "" {
+		return averageOnboardingCoachPraiseFallback(locale)
+	}
+	paras := strings.Split(notes, "\n\n")
+	var keptParas []string
+	for _, p := range paras {
+		sents := splitOnboardingCoachSentences(p)
+		var kept []string
+		for _, s := range sents {
+			if !lineContainsOnboardingPhotoPraise(s) {
+				kept = append(kept, s)
+			}
+		}
+		if joined := joinOnboardingCoachSentences(kept); joined != "" {
+			keptParas = append(keptParas, joined)
+		}
+	}
+	if len(keptParas) == 0 {
+		return averageOnboardingCoachPraiseFallback(locale)
+	}
+	return strings.Join(keptParas, "\n\n")
+}
+
+func applyOnboardingAveragePhotoCoachSafetyNet(out *dto.OnboardingSkinAnalyzeResponse, locale string) {
+	if out == nil || !onboardingAveragePhotoNoIssues(out) {
+		return
+	}
+	if strings.TrimSpace(out.CoachingNotes) != "" {
+		out.CoachingNotes = filterOnboardingPraiseCoachingNotes(out.CoachingNotes, locale)
+	}
+	if lineContainsOnboardingPhotoPraise(out.Summary) {
+		out.Summary = averageOnboardingNoIssuesSummary(locale)
+	}
 }
 
 func applyAveragePhotoQualityCautiousCopy(out *dto.OnboardingSkinAnalyzeResponse, locale string) {
@@ -308,4 +426,5 @@ func applyAveragePhotoQualityCautiousCopy(out *dto.OnboardingSkinAnalyzeResponse
 	}
 	out.Summary = averageOnboardingNoIssuesSummary(locale)
 	out.VisualObservations = filterOnboardingPraiseVisualLines(out.VisualObservations)
+	applyOnboardingAveragePhotoCoachSafetyNet(out, locale)
 }

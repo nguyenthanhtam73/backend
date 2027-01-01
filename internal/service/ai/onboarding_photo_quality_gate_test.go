@@ -61,10 +61,22 @@ func TestGateOnboardingPhotoAssessment_Reasons(t *testing.T) {
 		},
 		{
 			name:           "framing_no",
-			assessment:     `{"face_count":1,"face_frontal_full":"no","occlusion":"none","lighting":"ok","sharpness":"ok","compression":"ok","filter":"none","makeup_filter":"none"}`,
+			assessment:     `{"face_count":1,"face_frontal_full":"no","face_in_frame":"full","occlusion":"none","lighting":"ok","sharpness":"ok","compression":"ok","filter":"none","makeup_filter":"none"}`,
 			wantReason:     PhotoLimitedReasonFraming,
 			wantTipSub:     "thẳng camera",
 			wantSufficient: false,
+		},
+		{
+			name:           "framing_cropped",
+			assessment:     `{"face_count":1,"face_frontal_full":"yes","face_in_frame":"cropped","occlusion":"none","lighting":"ok","sharpness":"ok","compression":"ok","filter":"none","makeup_filter":"none"}`,
+			wantReason:     PhotoLimitedReasonFraming,
+			wantTipSub:     "vào khung",
+			wantSufficient: false,
+		},
+		{
+			name:           "framing_partial_angle_ok",
+			assessment:     `{"face_count":1,"face_frontal_full":"partial","face_in_frame":"full","occlusion":"none","lighting":"ok","sharpness":"ok","compression":"ok","filter":"none","makeup_filter":"none"}`,
+			wantSufficient: true,
 		},
 		{
 			name:           "lighting_backlit",
@@ -138,11 +150,21 @@ func TestGateOnboardingPhotoAssessment_Reasons(t *testing.T) {
 
 func TestGateOnboardingPhotoAssessment_Priority(t *testing.T) {
 	t.Parallel()
-	assessment := `{"face_count":2,"face_frontal_full":"no","occlusion":"major","lighting":"backlit","sharpness":"blurry","compression":"heavy","filter":"heavy","makeup_filter":"clear"}`
+	assessment := `{"face_count":2,"face_frontal_full":"no","face_in_frame":"full","occlusion":"major","lighting":"backlit","sharpness":"blurry","compression":"heavy","filter":"heavy","makeup_filter":"clear"}`
 	raw := onboardingVisionRawJSON(assessment, "good", "")
 	out := mapOnboardingVisionRaw(raw, "vi", OnboardingCoachUserAnswers{})
 	if out.PhotoQuality.LimitedReason != PhotoLimitedReasonFaceCount {
 		t.Fatalf("priority: got %q", out.PhotoQuality.LimitedReason)
+	}
+}
+
+func TestGateOnboardingPhotoAssessment_MissingFaceInFrameNoReject(t *testing.T) {
+	t.Parallel()
+	assessment := `{"face_count":1,"face_frontal_full":"partial","occlusion":"none","lighting":"ok","sharpness":"ok","compression":"ok","filter":"none","makeup_filter":"none"}`
+	raw := onboardingVisionRawJSON(assessment, "good", "")
+	out := mapOnboardingVisionRaw(raw, "vi", OnboardingCoachUserAnswers{})
+	if !out.PhotoQuality.Sufficient {
+		t.Fatalf("missing face_in_frame must not reject: reason=%q", out.PhotoQuality.LimitedReason)
 	}
 }
 

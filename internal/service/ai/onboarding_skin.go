@@ -221,7 +221,7 @@ func onboardingCoachPass(
 	if err != nil {
 		return "", "", err
 	}
-	userMsg := BuildOnboardingCoachUserMessage(visionJSON, locale, answers)
+	userMsg := buildOnboardingCoachUserMessage(visionJSON, locale, answers, vision)
 	result, err := TextCoachCompletion(ctx, cfg, httpClient, "onboarding-skin", OnboardingCoachSystemPrompt(), userMsg)
 	if err != nil {
 		return "", "", err

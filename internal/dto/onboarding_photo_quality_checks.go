@@ -4,6 +4,7 @@ package dto
 type OnboardingPhotoQualityChecks struct {
 	FaceCount       *int   `json:"face_count,omitempty"`
 	FaceFrontalFull string `json:"face_frontal_full,omitempty"`
+	FaceInFrame     string `json:"face_in_frame,omitempty"`
 	Occlusion       string `json:"occlusion,omitempty"`
 	Lighting        string `json:"lighting,omitempty"`
 	Sharpness       string `json:"sharpness,omitempty"`
