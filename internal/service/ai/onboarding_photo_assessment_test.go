@@ -113,4 +113,3 @@ func TestOnboardingVisionRaw_MalformedPhotoAssessmentObject(t *testing.T) {
 		t.Fatalf("reason=%q", out.PhotoQuality.LimitedReason)
 	}
 }
-
