@@ -45,3 +45,24 @@ func (h *AdminStatsHandler) RegistrationsBySource(c *fiber.Ctx) error {
 	}
 	return response.JSON(c, fiber.StatusOK, out)
 }
+
+// NewUserFunnel handles GET /api/v1/admin/stats/new-user-funnel.
+// Query: days=14 or 30 (required).
+func (h *AdminStatsHandler) NewUserFunnel(c *fiber.Ctx) error {
+	if h == nil || h.svc == nil {
+		return response.Error(c, fiber.StatusServiceUnavailable, "service_unavailable", "admin registration stats unavailable")
+	}
+	days := c.QueryInt("days", 0)
+	out, err := h.svc.NewUserFunnel(c.UserContext(), days)
+	if err != nil {
+		switch {
+		case errors.Is(err, adminstatsuc.ErrUnavailable):
+			return response.Error(c, fiber.StatusServiceUnavailable, "service_unavailable", err.Error())
+		case errors.Is(err, adminstatsuc.ErrInvalidFunnelDays):
+			return response.Error(c, fiber.StatusBadRequest, "invalid_days", "days must be 14 or 30")
+		default:
+			return response.Error(c, fiber.StatusInternalServerError, "new_user_funnel_error", "could not load new user funnel")
+		}
+	}
+	return response.JSON(c, fiber.StatusOK, out)
+}

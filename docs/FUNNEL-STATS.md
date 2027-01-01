@@ -214,6 +214,24 @@ Frontend page (this repo's companion):
   (`n / eligible`), paid 7d, paywall views 1d/7d
 - Nav: admin header chip + links from `/admin/activity` and `/admin/payments`
 
+## New-user funnel (`GET /api/v1/admin/stats/new-user-funnel?days=14|30`)
+
+Admin JWT only. Counts only. Cohort = non-deleted signups in the last `days`
+calendar window, excluding test accounts (`internal/testaccount`) and staff
+(`DADIARY_ADMIN_EMAILS` / `DADIARY_SKIN_REVIEW_EMAILS`, same as retention).
+
+Steps (overall and by source `facebook`, `tiktok`, `threads`, `other`, `none` —
+same rules as `registrations-by-source`):
+
+1. **signed_up** — in cohort  
+2. **onboarding_complete** — `skin_profiles.onboarding_snapshot` non-empty  
+3. **first_checkin** — ≥1 distinct `skin_checks.check_date`  
+4. **second_checkin** — ≥2 distinct check dates  
+
+Also returns `onboarding_skipped` (users with `users.onboarding_skipped`) and
+`matured_for_second` (cohort users who signed up more than 2 Vietnam civil days
+ago, for interpreting step 4).
+
 ## Retention (`GET /api/v1/admin/retention-stats?weeks=12`)
 
 Admin JWT only, same gate as above. Read only, aggregates only. `weeks`

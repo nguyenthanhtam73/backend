@@ -38,7 +38,7 @@ func newRegistrationStatsApp(t *testing.T) (*fiber.App, *gorm.DB, *token.Service
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&domain.User{}); err != nil {
+	if err := db.AutoMigrate(&domain.User{}, &domain.SkinProfile{}, &domain.SkinCheck{}); err != nil {
 		t.Fatal(err)
 	}
 	tok, err := token.NewService(config.JWTConfig{
@@ -239,6 +239,35 @@ func TestRegistrationsBySource_GroupsAndOmitsPII(t *testing.T) {
 	}
 
 	assertNoPII(t, raw, admin.ID, tt.ID, ttUTM.ID, both.ID, fb.ID, ig.ID, other.ID, none.ID, deleted.ID)
+}
+
+func TestNewUserFunnel_RequiresAdmin(t *testing.T) {
+	app, db, tok := newRegistrationStatsApp(t)
+	day := time.Date(2026, 10, 15, 4, 0, 0, 0, time.UTC)
+	admin := seedStatsUser(t, db, adminEmail, "adminuser", day, nil, nil, nil)
+	member := seedStatsUser(t, db, "member@example.com", "member", day, nil, nil, nil)
+	call := func(auth string) int {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/stats/new-user-funnel?days=14", nil)
+		if auth != "" {
+			req.Header.Set("Authorization", auth)
+		}
+		res, err := app.Test(req, -1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		return res.StatusCode
+	}
+	if call("") != http.StatusUnauthorized {
+		t.Fatal("expected 401 without token")
+	}
+	if call(bearer(t, tok, member.ID)) != http.StatusForbidden {
+		t.Fatal("expected 403 for member")
+	}
+	if call(bearer(t, tok, admin.ID)) != http.StatusOK {
+		t.Fatal("expected 200 for admin")
+	}
 }
 
 func TestRegistrationsBySource_RejectsBadQuery(t *testing.T) {
