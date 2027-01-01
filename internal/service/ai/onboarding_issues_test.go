@@ -480,6 +480,7 @@ func TestAlignSummaryAfterScrub_PronounThenAgreement(t *testing.T) {
 		Issues:  issues,
 		Summary: "Má mày có vài nốt đỏ nhỏ.",
 	}
+	out.PhotoQuality.Sufficient = true
 	applyOnboardingPostVisionScrubAndAlign(out, "vi")
 	if strings.Contains(strings.ToLower(out.Summary), "mày") {
 		t.Fatalf("scrubbed %q", out.Summary)
@@ -688,6 +689,102 @@ func TestOnboardingAnalyzeFlow_EmptySummaryInsufficientPhoto(t *testing.T) {
 	want := insufficientPhotoOnboardingSummary("vi")
 	if out.Summary != want {
 		t.Fatalf("got %q want %q", out.Summary, want)
+	}
+}
+
+func TestApplyPostVisionScrub_InsufficientPhotoScrubsPraiseSummary(t *testing.T) {
+	t.Parallel()
+	aiSummary := "Da bạn hiện tại rất mịn màng và không có dấu hiệu mụn hay kích ứng."
+	tips := onboardingPhotoQualityTips("vi", true)
+	out := &dto.OnboardingSkinAnalyzeResponse{
+		Summary:              aiSummary,
+		Issues:               []dto.OnboardingSkinIssue{},
+		CoachingNotes:        "da bạn hiện tại đang ở trạng thái rất tốt và đã sẵn sàng",
+		VisualObservations:   []string{"Da bạn trông mịn màng, khỏe"},
+		DetailedObservations: "Không có vấn đề rõ trên ảnh.",
+	}
+	out.PhotoQuality.Sufficient = false
+	out.PhotoQuality.LimitedReason = PhotoLimitedReasonMakeupFilter
+	out.PhotoQuality.Tips = tips
+	applyOnboardingPostVisionScrubAndAlign(out, "vi")
+	if out.Summary == aiSummary {
+		t.Fatalf("summary must be replaced, still %q", out.Summary)
+	}
+	if out.Summary != insufficientPhotoOnboardingSummary("vi") {
+		t.Fatalf("summary %q", out.Summary)
+	}
+	if len(out.Issues) != 0 {
+		t.Fatalf("issues %#v", out.Issues)
+	}
+	for _, banned := range []string{"mịn màng", "rất tốt", "sẵn sàng", "khỏe", "ổn định", "không có vấn đề"} {
+		if strings.Contains(strings.ToLower(out.CoachingNotes), banned) {
+			t.Fatalf("coaching still praises %q in %q", banned, out.CoachingNotes)
+		}
+	}
+	if !strings.Contains(out.CoachingNotes, "bạn") {
+		t.Fatalf("coaching %q", out.CoachingNotes)
+	}
+	if !strings.Contains(out.CoachingNotes, tips[0]) {
+		t.Fatalf("coaching should include tip %q in %q", tips[0], out.CoachingNotes)
+	}
+	if len(out.VisualObservations) != 0 || out.DetailedObservations != "" {
+		t.Fatalf("visual=%v detailed=%q", out.VisualObservations, out.DetailedObservations)
+	}
+}
+
+func TestApplyPostVisionScrub_InsufficientPhotoClearsIssues(t *testing.T) {
+	t.Parallel()
+	out := &dto.OnboardingSkinAnalyzeResponse{
+		Summary: "Da bạn rất khỏe.",
+		Issues: []dto.OnboardingSkinIssue{
+			{ID: "acne", Level: "mild", Why: "Nốt trên cằm."},
+		},
+	}
+	out.PhotoQuality.Sufficient = false
+	out.PhotoQuality.Tips = onboardingPhotoQualityTips("vi", true)
+	applyOnboardingPostVisionScrubAndAlign(out, "vi")
+	if len(out.Issues) != 0 {
+		t.Fatalf("issues %#v", out.Issues)
+	}
+	if out.Summary != insufficientPhotoOnboardingSummary("vi") {
+		t.Fatalf("summary %q", out.Summary)
+	}
+}
+
+func TestApplyPostVisionScrub_InsufficientPhotoEnglish(t *testing.T) {
+	t.Parallel()
+	out := &dto.OnboardingSkinAnalyzeResponse{
+		Summary:       "Your skin looks very smooth with no issues.",
+		CoachingNotes: "Your skin is in great shape and ready to go.",
+	}
+	out.PhotoQuality.Sufficient = false
+	out.PhotoQuality.Tips = onboardingPhotoQualityTips("en", true)
+	applyOnboardingPostVisionScrubAndAlign(out, "en")
+	if out.Summary != insufficientPhotoOnboardingSummary("en") {
+		t.Fatalf("summary %q", out.Summary)
+	}
+	if !strings.Contains(strings.ToLower(out.CoachingNotes), "clearer photo") {
+		t.Fatalf("coaching %q", out.CoachingNotes)
+	}
+}
+
+func TestApplyPostVisionScrub_SufficientEmptyIssuesKeepsAISummary(t *testing.T) {
+	t.Parallel()
+	aiSummary := "Da bạn hiện tại rất mịn màng và không có dấu hiệu mụn hay kích ứng."
+	out := &dto.OnboardingSkinAnalyzeResponse{
+		Summary:              aiSummary,
+		Issues:               []dto.OnboardingSkinIssue{},
+		CoachingNotes:        "da bạn đã sẵn sàng",
+		VisualObservations:   []string{"Da mịn"},
+		DetailedObservations: "Ổn định.",
+	}
+	out.PhotoQuality.Sufficient = true
+	applyOnboardingPostVisionScrubAndAlign(out, "vi")
+	if out.Summary != aiSummary {
+		t.Fatalf("sufficient photo keeps AI summary: got %q", out.Summary)
+	}
+	if out.CoachingNotes == "" {
+		t.Fatal("coaching unchanged path")
 	}
 }
 

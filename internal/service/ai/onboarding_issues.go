@@ -769,11 +769,11 @@ func trimRunes(s string, max int) string {
 }
 
 func alignOnboardingSummaryWithIssues(summary string, issues []dto.OnboardingSkinIssue, locale string, photoSufficient bool) string {
+	if !photoSufficient {
+		return insufficientPhotoOnboardingSummary(locale)
+	}
 	summary = strings.TrimSpace(summary)
 	if summary == "" && len(issues) == 0 {
-		if !photoSufficient {
-			return insufficientPhotoOnboardingSummary(locale)
-		}
 		return neutralEmptyOnboardingSummary(locale)
 	}
 	if len(issues) == 0 {
@@ -842,6 +842,41 @@ func insufficientPhotoOnboardingSummary(locale string) string {
 		return "The photo quality was too low to read skin concerns clearly."
 	}
 	return "Ảnh chưa đủ rõ để đọc các vấn đề trên da."
+}
+
+func insufficientPhotoOnboardingCoachingNotes(locale string, tips []string) string {
+	tip := ""
+	if len(tips) > 0 {
+		tip = strings.TrimSpace(tips[0])
+	}
+	if tip == "" {
+		fallback := onboardingPhotoQualityTips(locale, true)
+		if len(fallback) > 0 {
+			tip = fallback[0]
+		}
+	}
+	if strings.EqualFold(locale, "en") {
+		line := "This photo is not clear enough for Bé Da to read your skin."
+		if tip != "" {
+			line += " " + tip
+		}
+		return line + " Once you share a clearer photo, Bé Da can suggest gentle next steps."
+	}
+	line := "Ảnh này chưa đủ rõ để Bé Da đọc da của bạn."
+	if tip != "" {
+		line += " " + tip
+	}
+	return line + " Khi bạn gửi ảnh rõ hơn, Bé Da sẽ gợi ý hướng chăm sóc phù hợp."
+}
+
+func scrubInsufficientOnboardingAnalyzeResponse(out *dto.OnboardingSkinAnalyzeResponse, locale string) {
+	if out == nil {
+		return
+	}
+	out.Issues = []dto.OnboardingSkinIssue{}
+	out.VisualObservations = []string{}
+	out.DetailedObservations = ""
+	out.CoachingNotes = insufficientPhotoOnboardingCoachingNotes(locale, out.PhotoQuality.Tips)
 }
 
 func onboardingSummaryMatchesIssues(summary string, issues []dto.OnboardingSkinIssue, locale string) bool {
@@ -1332,6 +1367,9 @@ func applyOnboardingPostVisionScrubAndAlign(out *dto.OnboardingSkinAnalyzeRespon
 		return
 	}
 	scrubOnboardingResponseVoice(out, locale)
+	if !out.PhotoQuality.Sufficient {
+		scrubInsufficientOnboardingAnalyzeResponse(out, locale)
+	}
 	out.Summary = alignOnboardingSummaryWithIssues(out.Summary, out.Issues, locale, out.PhotoQuality.Sufficient)
 	EnsureOnboardingSkinAnalyzeSlices(out)
 }
