@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -762,4 +763,59 @@ func (r *GormUserRepository) ListRegistrationAttributionSince(ctx context.Contex
 		Order("created_at ASC").
 		Find(&rows).Error
 	return rows, err
+}
+
+// NewUserFunnelRow is one signup in the funnel cohort window (before test/staff filters).
+type NewUserFunnelRow struct {
+	UserID             uuid.UUID       `gorm:"column:user_id"`
+	Email              string          `gorm:"column:email"`
+	CreatedAt          time.Time       `gorm:"column:created_at"`
+	OnboardingSkipped  bool            `gorm:"column:onboarding_skipped"`
+	UTMSource          *string         `gorm:"column:utm_source"`
+	UTMMedium          *string         `gorm:"column:utm_medium"`
+	FBCLID             *string         `gorm:"column:fbclid"`
+	TTCLID             *string         `gorm:"column:ttclid"`
+	OnboardingSnapshot json.RawMessage `gorm:"column:onboarding_snapshot"`
+	DistinctCheckDays  int             `gorm:"column:distinct_check_days"`
+}
+
+// ListNewUserFunnelRows returns cohort members created since with funnel signals.
+func (r *GormUserRepository) ListNewUserFunnelRows(ctx context.Context, since time.Time) ([]NewUserFunnelRow, error) {
+	db, err := r.dbOrErr()
+	if err != nil {
+		return nil, err
+	}
+	var rows []NewUserFunnelRow
+	// One row per user: onboarding_snapshot from the latest non-deleted profile only (no join fan-out).
+	err = db.WithContext(ctx).Raw(`
+SELECT
+	u.id AS user_id,
+	u.email,
+	u.created_at,
+	u.onboarding_skipped,
+	u.utm_source,
+	u.utm_medium,
+	u.fbclid,
+	u.ttclid,
+	(
+		SELECT sp.onboarding_snapshot
+		FROM skin_profiles sp
+		WHERE sp.user_id = u.id AND sp.deleted_at IS NULL
+		ORDER BY sp.updated_at DESC
+		LIMIT 1
+	) AS onboarding_snapshot,
+	COALESCE(ch.distinct_check_days, 0) AS distinct_check_days
+FROM users u
+LEFT JOIN (
+	SELECT user_id, COUNT(DISTINCT check_date) AS distinct_check_days
+	FROM skin_checks
+	WHERE deleted_at IS NULL
+	GROUP BY user_id
+) ch ON ch.user_id = u.id
+WHERE u.deleted_at IS NULL
+  AND u.created_at >= ?`, since.UTC()).Scan(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("new user funnel rows: %w", err)
+	}
+	return rows, nil
 }

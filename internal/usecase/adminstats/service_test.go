@@ -26,7 +26,7 @@ func setupStatsDB(t *testing.T) (*gorm.DB, *Service) {
 	if err := db.AutoMigrate(&domain.User{}); err != nil {
 		t.Fatal(err)
 	}
-	return db, NewService(repository.NewUserRepository(db))
+	return db, NewService(repository.NewUserRepository(db), nil)
 }
 
 func strPtr(s string) *string { return &s }
@@ -196,7 +196,7 @@ func TestRegistrationsBySource_RejectsBadQuery(t *testing.T) {
 	if _, err := svc.RegistrationsBySource(context.Background(), "2026-10-01", "Local"); err == nil {
 		t.Fatal("expected Local to be rejected")
 	}
-	if _, err := NewService(nil).RegistrationsBySource(context.Background(), "2026-10-01", ""); err == nil {
+	if _, err := NewService(nil, nil).RegistrationsBySource(context.Background(), "2026-10-01", ""); err == nil {
 		t.Fatal("expected unavailable")
 	}
 }

@@ -568,8 +568,9 @@ func Router(app *fiber.App, cfg *config.Config, db *gorm.DB, tok *token.Service,
 		// Daily signup counts from users.utm_source / utm_medium / fbclid / ttclid
 		// (tiktok, facebook, threads, organic subsets, other, none).
 		// Same admin gate as funnel-stats. Response is counts only.
-		adminStatsH := NewAdminStatsHandler(adminstatsuc.NewService(userRepo))
+		adminStatsH := NewAdminStatsHandler(adminstatsuc.NewService(userRepo, cfg))
 		api.Get("/admin/stats/registrations-by-source", jwt, admin, adminStatsH.RegistrationsBySource)
+		api.Get("/admin/stats/new-user-funnel", jwt, admin, adminStatsH.NewUserFunnel)
 		// Stored coach prose, counts only. SELECT. Emails ending @example.com
 		// are left out. days defaults to 7.
 		api.Get("/admin/coach-copy-audit", jwt, admin, NewAdminCoachCopyHandler(coachcopyaudituc.NewService(db)).Get)
