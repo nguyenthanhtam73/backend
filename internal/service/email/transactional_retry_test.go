@@ -23,7 +23,10 @@ func TestTransactionalSendRetryAfter(t *testing.T) {
 		t.Fatal("quota should open breaker")
 	}
 	if OpensAuthCodeProviderBreaker(&Failure{Status: 422, Body: `{"name":"validation_error"}`}) {
-		t.Fatal("422 should not open breaker")
+		t.Fatal("unknown 422 should not open breaker")
+	}
+	if !OpensAuthCodeProviderBreaker(&Failure{Status: 422, Body: `{"name":"invalid_from_address","message":"x"}`}) {
+		t.Fatal("invalid_from_address should open breaker")
 	}
 	if !OpensAuthCodeProviderBreaker(&Failure{Status: 500}) {
 		t.Fatal("5xx should open breaker")
