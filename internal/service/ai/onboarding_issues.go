@@ -768,8 +768,11 @@ func trimRunes(s string, max int) string {
 	return s
 }
 
-func alignOnboardingSummaryWithIssues(summary string, issues []dto.OnboardingSkinIssue, locale string, photoSufficient bool) string {
+func alignOnboardingSummaryWithIssues(summary string, issues []dto.OnboardingSkinIssue, locale string, photoSufficient bool, insufficientPhotoTips []string) string {
 	if !photoSufficient {
+		if len(insufficientPhotoTips) > 0 && strings.TrimSpace(insufficientPhotoTips[0]) != "" {
+			return strings.TrimSpace(insufficientPhotoTips[0])
+		}
 		return insufficientPhotoOnboardingSummary(locale)
 	}
 	summary = strings.TrimSpace(summary)
@@ -1395,7 +1398,7 @@ func applyOnboardingPostVisionScrubAndAlign(out *dto.OnboardingSkinAnalyzeRespon
 	if !out.PhotoQuality.Sufficient {
 		scrubInsufficientOnboardingAnalyzeResponse(out, locale)
 	}
-	out.Summary = alignOnboardingSummaryWithIssues(out.Summary, out.Issues, locale, out.PhotoQuality.Sufficient)
+	out.Summary = alignOnboardingSummaryWithIssues(out.Summary, out.Issues, locale, out.PhotoQuality.Sufficient, out.PhotoQuality.Tips)
 	EnsureOnboardingSkinAnalyzeSlices(out)
 }
 
