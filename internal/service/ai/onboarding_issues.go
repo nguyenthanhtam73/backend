@@ -50,6 +50,7 @@ var concernTypeToOnboardingIssueID = map[string]string{
 
 type onboardingIssueRaw struct {
 	ID    string   `json:"id"`
+	Kind  string   `json:"kind"`
 	Level string   `json:"level"`
 	Zones []string `json:"zones"`
 	Why   string   `json:"why"`
@@ -255,6 +256,9 @@ func normalizeOnboardingIssuesFromModel(raw []onboardingIssueRaw, locale string)
 			Use:   scrubOnboardingIssueItems(r.Use, locale),
 			Avoid: scrubOnboardingIssueItems(r.Avoid, locale),
 		}
+		if id == "dark_spots" {
+			applyDarkSpotsKindToIssue(&item, r.Kind, locale)
+		}
 		out = append(out, item)
 	}
 	return out
@@ -412,6 +416,7 @@ func scrubOnboardingText(s, locale string, listItem bool) string {
 	s = replaceOnboardingPronouns(s)
 	if strings.EqualFold(locale, "vi") {
 		s = replaceWholeWordFold(s, "routine", "các bước chăm da")
+		s = scrubOnboardingMiliaTerm(s, locale)
 	}
 	return strings.TrimSpace(s)
 }
@@ -1435,6 +1440,7 @@ func applyOnboardingPostVisionScrubAndAlign(out *dto.OnboardingSkinAnalyzeRespon
 	} else {
 		applyAveragePhotoQualityCautiousCopy(out, locale)
 	}
+	postProcessOnboardingIssues(&out.Issues, &out.Summary, locale)
 	out.Summary = alignOnboardingSummaryWithIssues(out.Summary, out.Issues, locale, out.PhotoQuality.Sufficient, out.PhotoQuality.Tips)
 	EnsureOnboardingSkinAnalyzeSlices(out)
 }

@@ -95,7 +95,9 @@ func mapOnboardingVisionRaw(raw onboardingVisionRaw, locale string, answers Onbo
 			ModelOrder:      modelOrder,
 		})
 		logOnboardingIssuesAutofilled(autofilledIDs, oilyRaised)
+		applyAutofillDarkSpotsKindFromMainConcerns(&out.Issues, raw.MainConcerns, locale)
 	}
+	postProcessOnboardingIssues(&out.Issues, &out.Summary, locale)
 	if out.PhotoQuality.Sufficient {
 		guidance, suggestions := BuildOnboardingProductGuidance(
 			out.Phase,
