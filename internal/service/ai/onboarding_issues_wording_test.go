@@ -21,9 +21,10 @@ func TestReplaceTham_SkipsProtectedPhrases(t *testing.T) {
 	cases := []struct{ in, label, wantSub string }{
 		{"Thâm sau mụn ở má.", "đốm nâu do nắng", "thâm sau mụn"},
 		{"Quầng thâm mắt nhẹ.", "tàn nhang", "quầng thâm"},
+		{"Thâm quầng dưới mắt.", "tàn nhang", "thâm quầng"},
 	}
 	for _, tc := range cases {
-		got := replaceStandaloneOnboardingThamPhrasesOnce(tc.in, tc.label)
+		got := replaceStandaloneOnboardingThamPhrases(tc.in, tc.label)
 		if got != tc.in {
 			t.Fatalf("%q → %q want unchanged", tc.in, got)
 		}
@@ -118,12 +119,24 @@ func TestMergeOnboardingIssueZonesFromWhy_AddsCheeks(t *testing.T) {
 func TestDropOnboardingDarkCircleOnlyIssues(t *testing.T) {
 	t.Parallel()
 	in := []dto.OnboardingSkinIssue{
-		{ID: "dark_spots", Level: "mild", Why: "Quầng thâm mắt nhẹ.", Label: ""},
-		{ID: "dryness", Level: "mild", Why: "Da khô ở má."},
-		{ID: "dark_spots", Level: "mild", Why: "Thâm sau mụn ở hai má, kèm quầng thâm mắt nhẹ.", Label: "thâm sau mụn"},
+		{ID: "dark_spots", Level: "mild", Why: "Quầng thâm mắt nhẹ.", Zones: []string{}},
+		{ID: "texture", Level: "mild", Why: "Da hơi sần, kèm quầng thâm mắt nhẹ."},
+		{ID: "dark_spots", Level: "mild", Why: "Thâm và quầng thâm mắt.", Zones: []string{"cheeks"}, Label: "thâm sau mụn"},
 	}
 	got := dropOnboardingDarkCircleOnlyIssues(in)
 	if len(got) != 2 {
+		t.Fatalf("got=%v", got)
+	}
+	var haveTexture, haveCheekDark bool
+	for _, iss := range got {
+		if iss.ID == "texture" {
+			haveTexture = true
+		}
+		if iss.ID == "dark_spots" && len(iss.Zones) == 1 && iss.Zones[0] == "cheeks" {
+			haveCheekDark = true
+		}
+	}
+	if !haveTexture || !haveCheekDark {
 		t.Fatalf("got=%v", got)
 	}
 }
