@@ -327,37 +327,98 @@ func onboardingLineContainsAnyBrand(line string, brands []string) bool {
 }
 
 func dropBrandSentencesFromProse(line string, brands []string) string {
-	var kept []string
-	for _, sent := range splitOnboardingSentences(line) {
-		if sent == "" {
+	var b strings.Builder
+	for _, sp := range splitOnboardingSentenceSpans(line) {
+		chunk := line[sp[0]:sp[1]]
+		if strings.TrimSpace(chunk) == "" {
 			continue
 		}
-		if onboardingLineContainsAnyBrand(sent, brands) {
+		if onboardingLineContainsAnyBrand(chunk, brands) {
 			continue
 		}
-		kept = append(kept, sent)
+		b.WriteString(chunk)
 	}
-	return strings.TrimSpace(strings.Join(kept, " "))
+	return strings.TrimSpace(b.String())
 }
 
-func splitOnboardingSentences(s string) []string {
-	s = strings.TrimSpace(s)
-	if s == "" {
+// splitOnboardingSentenceSpans returns [start,end) byte spans in s (original spacing preserved).
+func splitOnboardingSentenceSpans(s string) [][2]int {
+	if strings.TrimSpace(s) == "" {
 		return nil
 	}
-	var parts []string
-	var b strings.Builder
-	for _, r := range s {
-		b.WriteRune(r)
-		if r == '.' || r == '!' || r == '?' || r == '\n' {
-			parts = append(parts, strings.TrimSpace(b.String()))
-			b.Reset()
+	var spans [][2]int
+	start := 0
+	for i := 0; i < len(s); {
+		switch s[i] {
+		case ';':
+			spans = append(spans, [2]int{start, i + 1})
+			i++
+			start = i
+			continue
+		case '!', '?', '\n':
+			spans = append(spans, [2]int{start, i + 1})
+			i++
+			start = i
+			continue
+		case '.':
+			if isDecimalPointAt(s, i) || inEllipsisRun(s, i) || isDotInVVAbbrevAt(s, i) {
+				i++
+				continue
+			}
+			spans = append(spans, [2]int{start, i + 1})
+			i++
+			start = i
+			continue
 		}
+		_, sz := utf8.DecodeRuneInString(s[i:])
+		i += sz
 	}
-	if tail := strings.TrimSpace(b.String()); tail != "" {
-		parts = append(parts, tail)
+	if start < len(s) {
+		spans = append(spans, [2]int{start, len(s)})
 	}
-	return parts
+	return spans
+}
+
+func isDecimalPointAt(s string, dotIdx int) bool {
+	if dotIdx <= 0 || !isASCIIDigit(s[dotIdx-1]) {
+		return false
+	}
+	j := dotIdx + 1
+	for j < len(s) && isASCIIDigit(s[j]) {
+		j++
+	}
+	return j > dotIdx+1
+}
+
+func isASCIIDigit(b byte) bool {
+	return b >= '0' && b <= '9'
+}
+
+func inEllipsisRun(s string, dotIdx int) bool {
+	if s[dotIdx] != '.' {
+		return false
+	}
+	start := dotIdx
+	for start > 0 && s[start-1] == '.' {
+		start--
+	}
+	end := dotIdx
+	for end+1 < len(s) && s[end+1] == '.' {
+		end++
+	}
+	return end-start+1 >= 3
+}
+
+func isDotInVVAbbrevAt(s string, dotIdx int) bool {
+	if dotIdx <= 0 || dotIdx+1 >= len(s) {
+		return false
+	}
+	lo := strings.ToLower(s)
+	// Only the first dot in "v.v." — the closing dot ends the sentence span.
+	if lo[dotIdx-1] == 'v' && lo[dotIdx] == '.' && lo[dotIdx+1] == 'v' {
+		return true
+	}
+	return false
 }
 
 func containsWholeWordFold(s, word string) bool {
@@ -529,15 +590,42 @@ func trimRunes(s string, max int) string {
 	return s
 }
 
-func alignOnboardingSummaryWithIssues(summary string, issues []dto.OnboardingSkinIssue, locale string) string {
+func alignOnboardingSummaryWithIssues(summary string, issues []dto.OnboardingSkinIssue, locale string, photoSufficient bool) string {
 	summary = strings.TrimSpace(summary)
+	if summary == "" && len(issues) == 0 {
+		if !photoSufficient {
+			return insufficientPhotoOnboardingSummary(locale)
+		}
+		return neutralEmptyOnboardingSummary(locale)
+	}
 	if len(issues) == 0 {
 		return summary
+	}
+	if summary == "" {
+		return deterministicOnboardingSummaryFromIssues(issues, locale)
 	}
 	if onboardingSummaryMatchesIssues(summary, issues, locale) {
 		return summary
 	}
 	return deterministicOnboardingSummaryFromIssues(issues, locale)
+}
+
+func neutralEmptyOnboardingSummary(locale string) string {
+	if strings.EqualFold(locale, "en") {
+		return "No clear concern stood out on this photo."
+	}
+	return "Bé Da chưa thấy vấn đề nổi bật trên ảnh này."
+}
+
+func insufficientPhotoOnboardingSummary(locale string) string {
+	tips := onboardingPhotoQualityTips(locale, true)
+	if len(tips) > 0 {
+		return tips[0]
+	}
+	if strings.EqualFold(locale, "en") {
+		return "The photo quality was too low to read skin concerns clearly."
+	}
+	return "Ảnh chưa đủ rõ để đọc các vấn đề trên da."
 }
 
 func onboardingSummaryMatchesIssues(summary string, issues []dto.OnboardingSkinIssue, locale string) bool {
@@ -602,7 +690,7 @@ type phraseTokenSpan struct {
 }
 
 func issueIDsMentionedInSummary(summary, locale string) map[string]struct{} {
-	tokens := tokenizeForSummaryMatch(summary)
+	tokens, offsets := tokenizeForSummaryMatchWithOffsets(summary)
 	if len(tokens) == 0 {
 		return map[string]struct{}{}
 	}
@@ -624,7 +712,7 @@ func issueIDsMentionedInSummary(summary, locale string) map[string]struct{} {
 		if spanOverlapsUsed(used, sp.start, sp.width) {
 			continue
 		}
-		if summaryMatchNegated(tokens, sp.start, locale) {
+		if summaryMatchNegated(tokens, offsets, sp.start, locale, summary) {
 			continue
 		}
 		for k := sp.start; k < sp.start+sp.width; k++ {
@@ -646,7 +734,7 @@ func issueIDsMentionedInSummary(summary, locale string) map[string]struct{} {
 			if id == "fine_lines" && tok == "outline" {
 				continue
 			}
-			if summaryMatchNegated(tokens, i, locale) {
+			if summaryMatchNegated(tokens, offsets, i, locale, summary) {
 				continue
 			}
 			out[id] = struct{}{}
@@ -667,14 +755,15 @@ func negationPhraseLists(locale string) [][]string {
 	}
 }
 
-// summaryMatchNegated reports whether a keyword at matchStart is denied by a negation phrase up to ~3 tokens earlier.
-func summaryMatchNegated(tokens []string, matchStart int, locale string) bool {
+// summaryMatchNegated reports whether a keyword at matchStart is denied by a negation phrase up to ~3 tokens earlier in the same clause.
+func summaryMatchNegated(tokens []string, tokenOffsets []int, matchStart int, locale, summary string) bool {
 	if matchStart <= 0 {
 		return false
 	}
+	clauseTok := clauseTokenIndex(tokens, tokenOffsets, summary, matchStart)
 	windowStart := matchStart - 3
-	if windowStart < 0 {
-		windowStart = 0
+	if windowStart < clauseTok {
+		windowStart = clauseTok
 	}
 	for _, phrase := range negationPhraseLists(locale) {
 		if len(phrase) == 0 || len(phrase) > matchStart-windowStart {
@@ -682,7 +771,7 @@ func summaryMatchNegated(tokens []string, matchStart int, locale string) bool {
 		}
 		for end := matchStart; end > windowStart; end-- {
 			start := end - len(phrase)
-			if start < 0 {
+			if start < clauseTok {
 				continue
 			}
 			if phraseTokensEqual(tokens[start:end], phrase, locale) {
@@ -691,6 +780,39 @@ func summaryMatchNegated(tokens []string, matchStart int, locale string) bool {
 		}
 	}
 	return false
+}
+
+func clauseTokenIndex(tokens []string, tokenOffsets []int, summary string, matchStart int) int {
+	if matchStart >= len(tokenOffsets) {
+		return 0
+	}
+	clauseByte := findClauseByteStart(summary, tokenOffsets[matchStart])
+	for i := 0; i < matchStart; i++ {
+		if tokenOffsets[i] >= clauseByte {
+			return i
+		}
+	}
+	return 0
+}
+
+func findClauseByteStart(summary string, bytePos int) int {
+	if bytePos <= 0 {
+		return 0
+	}
+	for i := bytePos - 1; i >= 0; i-- {
+		switch summary[i] {
+		case ',', ';', ':':
+			return i + 1
+		case '!', '?', '\n':
+			return i + 1
+		case '.':
+			if isDecimalPointAt(summary, i) || inEllipsisRun(summary, i) || isDotInVVAbbrevAt(summary, i) {
+				continue
+			}
+			return i + 1
+		}
+	}
+	return 0
 }
 
 func phraseTokensEqual(tokens, phrase []string, locale string) bool {
@@ -868,24 +990,40 @@ var issuePhraseRulesEN = []issuePhraseRule{
 }
 
 func tokenizeForSummaryMatch(s string) []string {
-	s = strings.ToLower(strings.TrimSpace(s))
+	tokens, _ := tokenizeForSummaryMatchWithOffsets(s)
+	return tokens
+}
+
+func tokenizeForSummaryMatchWithOffsets(s string) ([]string, []int) {
+	lower := strings.ToLower(s)
 	var tokens []string
+	var offsets []int
 	var b strings.Builder
+	tokenStart := -1
 	flush := func() {
-		if b.Len() > 0 {
-			tokens = append(tokens, b.String())
-			b.Reset()
+		if b.Len() == 0 {
+			return
 		}
+		tokens = append(tokens, b.String())
+		offsets = append(offsets, tokenStart)
+		b.Reset()
+		tokenStart = -1
 	}
-	for _, r := range s {
+	byteIdx := 0
+	for byteIdx < len(lower) {
+		r, sz := utf8.DecodeRuneInString(lower[byteIdx:])
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			if tokenStart < 0 {
+				tokenStart = byteIdx
+			}
 			b.WriteRune(r)
 		} else {
 			flush()
 		}
+		byteIdx += sz
 	}
 	flush()
-	return tokens
+	return tokens, offsets
 }
 
 func deterministicOnboardingSummaryFromIssues(issues []dto.OnboardingSkinIssue, locale string) string {

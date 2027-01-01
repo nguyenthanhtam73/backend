@@ -110,7 +110,7 @@ func TestAlignSummary_KeepsModelSummaryFixtures(t *testing.T) {
 	}
 	for _, tc := range cases {
 		issues := []dto.OnboardingSkinIssue{{ID: tc.id, Level: "mild", Why: "x"}}
-		got := alignOnboardingSummaryWithIssues(tc.summary, issues, "vi")
+		got := alignOnboardingSummaryWithIssues(tc.summary, issues, "vi", true)
 		if got != tc.summary {
 			t.Fatalf("id=%s keep %q got %q", tc.id, tc.summary, got)
 		}
@@ -121,13 +121,13 @@ func TestAlignSummary_KhoDoesNotMatchKhong(t *testing.T) {
 	t.Parallel()
 	issues := []dto.OnboardingSkinIssue{{ID: "uneven_tone", Level: "mild", Why: "x"}}
 	summary := "Da không đều màu ở hai má."
-	got := alignOnboardingSummaryWithIssues(summary, issues, "vi")
+	got := alignOnboardingSummaryWithIssues(summary, issues, "vi", true)
 	if got != summary {
 		t.Fatalf("got %q", got)
 	}
 	// dryness keyword "khô" alone must not stick if only uneven_tone in list
 	badDry := "Da bạn hơi khô."
-	got2 := alignOnboardingSummaryWithIssues(badDry, issues, "vi")
+	got2 := alignOnboardingSummaryWithIssues(badDry, issues, "vi", true)
 	if strings.Contains(strings.ToLower(got2), "khô") && !strings.Contains(strings.ToLower(got2), "không đều") {
 		t.Fatalf("fallback should follow uneven_tone: %q", got2)
 	}
@@ -140,7 +140,7 @@ func TestAlignSummary_RequiresTopIssueNotSecondOnly(t *testing.T) {
 		{ID: "dark_spots", Level: "mild", Why: "y"},
 	}
 	onlySecond := "Có vài vùng thâm sẫm ở má."
-	got := alignOnboardingSummaryWithIssues(onlySecond, issues, "vi")
+	got := alignOnboardingSummaryWithIssues(onlySecond, issues, "vi", true)
 	if got == onlySecond {
 		t.Fatal("summary must mention top issue acne")
 	}
@@ -155,7 +155,7 @@ func TestAlignSummary_FallbackWhenPhantomIssue(t *testing.T) {
 		{ID: "acne", Level: "mild", Why: "Nốt đỏ trên cằm."},
 	}
 	bad := "Da bạn đang khô và bong tróc nhiều."
-	got := alignOnboardingSummaryWithIssues(bad, issues, "vi")
+	got := alignOnboardingSummaryWithIssues(bad, issues, "vi", true)
 	if strings.Contains(strings.ToLower(got), "khô") {
 		t.Fatalf("fallback should track issues only: %q", got)
 	}
@@ -167,7 +167,7 @@ func TestAlignSummary_FallbackWhenPhantomIssue(t *testing.T) {
 func TestSummaryPhrases_LineNotOutlineEN(t *testing.T) {
 	t.Parallel()
 	issues := []dto.OnboardingSkinIssue{{ID: "acne", Level: "mild", Why: "x"}}
-	got := alignOnboardingSummaryWithIssues("The outline looks smooth overall.", issues, "en")
+	got := alignOnboardingSummaryWithIssues("The outline looks smooth overall.", issues, "en", true)
 	if got == "The outline looks smooth overall." {
 		t.Fatal("bare word line inside outline must not count as fine_lines")
 	}
@@ -275,7 +275,7 @@ func TestDropBrandSentencesFromProse(t *testing.T) {
 	if one != "" {
 		t.Fatalf("got %q", one)
 	}
-	got := alignOnboardingSummaryWithIssues(one, issues, "vi")
+	got := alignOnboardingSummaryWithIssues(one, issues, "vi", true)
 	if got == "" || got == one {
 		t.Fatalf("expected deterministic summary, got %q", got)
 	}
@@ -292,6 +292,60 @@ func TestDropBrandSentencesFromProse(t *testing.T) {
 	}
 }
 
+func TestSplitBrandSentences_DecimalEllipsisVVSemicolon(t *testing.T) {
+	t.Parallel()
+	brands := onboardingBrandNamesForLocale("vi")
+	cases := []struct{ in, want string }{
+		{"Da khô khoảng 2.5 vùng. Dùng CeraVe nhé.", "Da khô khoảng 2.5 vùng."},
+		{"Da khô ở má, dùng kem 2.5% của CeraVe. Trán ổn.", "Trán ổn."},
+		{"Da khô ở má v.v. Dùng kem CeraVe.", "Da khô ở má v.v."},
+		{"Da khô ở má... trán ổn. Dùng CeraVe.", "Da khô ở má... trán ổn."},
+		{"Da khô; dùng CeraVe; má ổn.", "Da khô; má ổn."},
+	}
+	for i, tc := range cases {
+		got := strings.TrimSpace(dropBrandSentencesFromProse(tc.in, brands))
+		if got != tc.want {
+			t.Fatalf("%d: got %q want %q", i, got, tc.want)
+		}
+	}
+}
+
+func TestAlignSummary_NegationClauseBoundaries(t *testing.T) {
+	t.Parallel()
+	keep := []struct {
+		locale string
+		id     string
+		s      string
+	}{
+		{"vi", "acne", "Chưa có thâm, có mụn ở cằm."},
+		{"en", "dryness", "Without redness, slightly dry cheeks."},
+		{"en", "acne", "There is no doubt: small breakouts on the chin."},
+	}
+	for _, tc := range keep {
+		issues := []dto.OnboardingSkinIssue{{ID: tc.id, Level: "mild", Why: "x"}}
+		got := alignOnboardingSummaryWithIssues(tc.s, issues, tc.locale, true)
+		if got != tc.s {
+			t.Fatalf("keep %q got %q", tc.s, got)
+		}
+	}
+}
+
+func TestAlignSummary_EmptySummaryEmptyIssues_Neutral(t *testing.T) {
+	t.Parallel()
+	got := alignOnboardingSummaryWithIssues("", nil, "vi", true)
+	if got != neutralEmptyOnboardingSummary("vi") {
+		t.Fatalf("vi: %q", got)
+	}
+	got = alignOnboardingSummaryWithIssues("", nil, "en", true)
+	if got != neutralEmptyOnboardingSummary("en") {
+		t.Fatalf("en: %q", got)
+	}
+	got = alignOnboardingSummaryWithIssues("", nil, "vi", false)
+	if got != insufficientPhotoOnboardingSummary("vi") {
+		t.Fatalf("insufficient vi: %q", got)
+	}
+}
+
 func TestAlignSummary_NegationAwareness(t *testing.T) {
 	t.Parallel()
 	keep := []struct {
@@ -304,7 +358,7 @@ func TestAlignSummary_NegationAwareness(t *testing.T) {
 	}
 	for _, tc := range keep {
 		issues := []dto.OnboardingSkinIssue{{ID: tc.id, Level: "mild", Why: "x"}}
-		got := alignOnboardingSummaryWithIssues(tc.s, issues, tc.locale)
+		got := alignOnboardingSummaryWithIssues(tc.s, issues, tc.locale, true)
 		if got != tc.s {
 			t.Fatalf("keep %q got %q", tc.s, got)
 		}
@@ -322,7 +376,7 @@ func TestAlignSummary_NegationAwareness(t *testing.T) {
 		for i, id := range tc.ids {
 			issues[i] = dto.OnboardingSkinIssue{ID: id, Level: "mild", Why: "x"}
 		}
-		got := alignOnboardingSummaryWithIssues(tc.s, issues, tc.locale)
+		got := alignOnboardingSummaryWithIssues(tc.s, issues, tc.locale, true)
 		if got == tc.s {
 			t.Fatalf("must replace %q", tc.s)
 		}
@@ -357,7 +411,7 @@ func TestAlignSummary_ENKeepsNaturalWording(t *testing.T) {
 	}
 	for _, tc := range cases {
 		issues := []dto.OnboardingSkinIssue{{ID: tc.id, Level: "mild", Why: "x"}}
-		got := alignOnboardingSummaryWithIssues(tc.summary, issues, "en")
+		got := alignOnboardingSummaryWithIssues(tc.summary, issues, "en", true)
 		if got != tc.summary {
 			t.Fatalf("%s: keep %q got %q", tc.id, tc.summary, got)
 		}
@@ -377,7 +431,7 @@ func TestAlignSummary_VIKeepsRound2Fixtures(t *testing.T) {
 	}
 	for _, tc := range cases {
 		issues := []dto.OnboardingSkinIssue{{ID: tc.id, Level: "mild", Why: "x"}}
-		got := alignOnboardingSummaryWithIssues(tc.summary, issues, "vi")
+		got := alignOnboardingSummaryWithIssues(tc.summary, issues, "vi", true)
 		if got != tc.summary {
 			t.Fatalf("%s: keep %q got %q", tc.id, tc.summary, got)
 		}
@@ -405,7 +459,7 @@ func TestAlignSummary_TableKeepAndReplace(t *testing.T) {
 	}
 	for _, tc := range keep {
 		issues := []dto.OnboardingSkinIssue{{ID: tc.id, Level: "mild", Why: "x"}}
-		got := alignOnboardingSummaryWithIssues(tc.s, issues, tc.locale)
+		got := alignOnboardingSummaryWithIssues(tc.s, issues, tc.locale, true)
 		if got != tc.s {
 			t.Fatalf("keep [%s] %q -> %q", tc.id, tc.s, got)
 		}
@@ -423,7 +477,7 @@ func TestAlignSummary_TableKeepAndReplace(t *testing.T) {
 	}
 	for _, tc := range replace {
 		issues := []dto.OnboardingSkinIssue{{ID: tc.id, Level: "mild", Why: "x"}}
-		got := alignOnboardingSummaryWithIssues(tc.s, issues, tc.locale)
+		got := alignOnboardingSummaryWithIssues(tc.s, issues, tc.locale, true)
 		if got == tc.s {
 			t.Fatalf("must replace [%s] %q", tc.id, tc.s)
 		}
@@ -438,7 +492,7 @@ func TestAlignSummaryAfterScrub_PronounThenAgreement(t *testing.T) {
 		Summary: "Má mày có vài nốt đỏ nhỏ.",
 	}
 	scrubOnboardingResponseVoice(out, "vi")
-	out.Summary = alignOnboardingSummaryWithIssues(out.Summary, out.Issues, "vi")
+	out.Summary = alignOnboardingSummaryWithIssues(out.Summary, out.Issues, "vi", true)
 	if strings.Contains(strings.ToLower(out.Summary), "mày") {
 		t.Fatalf("scrubbed %q", out.Summary)
 	}
