@@ -177,7 +177,7 @@ func writeCoachPhotoVsUserSaidRules(b *strings.Builder, locale string, dailyChec
 		b.WriteString(`- When the photo matches what they said: open with «Just like you said, …» then add one specific sign you see in the photo.
 - When the photo differs (e.g. they feel dry skin but the photo shows a shiny forehead): respond gently, NEVER deny or argue with the user. Example: «You feel your skin is dry, but in the photo your forehead looks a bit shiny — cheeks can be dry while the forehead is oilier. Try lightly touching your forehead around midday and notice how it feels.»
 - Do not change the user's goal. If the photo suggests something else matters more, offer it as one optional sentence — do not replace their goal.
-- Voice: address the user with polite "you" / equivalent warmth; never "mày". Do not use: barrier fence metaphor, "conflict" pairing jargon, the English loanword for daily steps list, or Beta.
+- Do not use: barrier fence metaphor, "conflict" pairing jargon, the English loanword for daily steps list, or Beta.
 `)
 		return
 	}
@@ -190,6 +190,6 @@ func writeCoachPhotoVsUserSaidRules(b *strings.Builder, locale string, dailyChec
 	b.WriteString(`- Ảnh và câu trả lời giống nhau: nói «Đúng như bạn nói, …» rồi thêm 1 dấu hiệu cụ thể thấy trên ảnh.
 - Ảnh khác câu trả lời (ví dụ tự nhận da khô, ảnh thấy trán bóng): nói nhẹ nhàng, KHÔNG phủ nhận hay cãi người dùng. Ví dụ: «Bạn thấy da mình khô, còn trên ảnh vùng trán hơi bóng, có thể má khô còn trán dầu. Bạn thử sờ nhẹ vùng trán vào giữa trưa xem nhé.»
 - Không đổi mục tiêu của người dùng. Nếu ảnh gợi ý việc khác quan trọng hơn, nói thành 1 câu gợi ý, không thay mục tiêu.
-- Xưng hô: chỉ «bạn», không «mày». Không dùng các từ: hàng rào, kỵ nhau, routine, Beta.
+- Không dùng các từ: hàng rào, kỵ nhau, routine, Beta.
 `)
 }

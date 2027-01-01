@@ -50,6 +50,9 @@ func TestBuildOnboardingCoachUserMessage_WithAnswersVI(t *testing.T) {
 	if strings.Contains(msg, "Ở check-in hằng ngày:") || strings.Contains(msg, "In daily check-ins:") {
 		t.Fatal("onboarding coach must not include daily check-in-only rule")
 	}
+	viRules := rulesSuffix(msg, true)
+	assertMatchRulesNoVoiceInstruction(t, viRules)
+	assertMatchRulesHasBannedWordsBullet(t, viRules, true)
 }
 
 func TestBuildOnboardingCoachUserMessage_WithAnswersEN(t *testing.T) {

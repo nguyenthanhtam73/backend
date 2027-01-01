@@ -25,6 +25,9 @@ func TestBuildDailyCheckInCoachContext_MatchRulesWithProfile(t *testing.T) {
 	if !strings.Contains(ctx, "Ở check-in hằng ngày:") || !strings.Contains(ctx, "Không mở đầu lần nào cũng bằng") {
 		t.Fatalf("missing check-in-only vi rule:\n%s", ctx)
 	}
+	viRules := rulesSuffix(ctx, true)
+	assertMatchRulesNoVoiceInstruction(t, viRules)
+	assertMatchRulesHasBannedWordsBullet(t, viRules, true)
 }
 
 func TestBuildDailyCheckInCoachContext_NoMatchRulesWithoutProfileFields(t *testing.T) {
@@ -50,4 +53,7 @@ func TestBuildDailyCheckInCoachContext_MatchRulesEN(t *testing.T) {
 	if !strings.Contains(ctx, "In daily check-ins:") || !strings.Contains(ctx, "Do not open every time with") {
 		t.Fatalf("missing check-in-only en rule: %s", ctx)
 	}
+	enRules := rulesSuffix(ctx, false)
+	assertMatchRulesNoVoiceInstruction(t, enRules)
+	assertMatchRulesHasBannedWordsBullet(t, enRules, false)
 }
