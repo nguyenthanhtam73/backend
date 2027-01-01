@@ -100,25 +100,30 @@ func TestParsePhotoAssessmentInt_StringFaceCountGate(t *testing.T) {
 	}
 }
 
-func TestShouldDropOnboardingPraiseSentence_NegationKeeps(t *testing.T) {
+func TestShouldDropOnboardingPraiseSentence_StrictNegationExact(t *testing.T) {
 	t.Parallel()
-	keep := []string{
-		"Da chưa thật mịn màng nên cần theo dõi.",
-		"Da không hoàn hảo nhưng ổn.",
-		"Skin isn't very smooth in this light.",
+	type tc struct {
+		s    string
+		drop bool
 	}
-	for _, s := range keep {
-		if shouldDropOnboardingPraiseSentence(s) {
-			t.Fatalf("should keep: %q", s)
-		}
+	cases := []tc{
+		{s: "Da không bị khô, rất mịn màng.", drop: true},
+		{s: "Da chưa thật mịn màng.", drop: false},
+		{s: "Da không hoàn hảo.", drop: false},
+		{s: "Da không bị khô và rất mịn màng.", drop: true},
+		{s: "Làn da không tì vết.", drop: true},
+		{s: "Skin is not very smooth.", drop: false},
+		{s: "Skin isn't dry, it's very smooth.", drop: true},
+		{s: "Da chưa thật mịn màng nên cần theo dõi.", drop: false},
+		{s: "Da không hoàn hảo nhưng ổn.", drop: false},
+		{s: "Skin isn't very smooth in this light.", drop: false},
+		{s: "Da rất mịn màng.", drop: true},
+		{s: "Không tì vết luôn nhé.", drop: true},
 	}
-	drop := []string{
-		"Da rất mịn màng.",
-		"Không tì vết luôn nhé.",
-	}
-	for _, s := range drop {
-		if !shouldDropOnboardingPraiseSentence(s) {
-			t.Fatalf("should drop: %q", s)
+	for _, c := range cases {
+		got := shouldDropOnboardingPraiseSentence(c.s)
+		if got != c.drop {
+			t.Fatalf("sentence %q: drop=%v want %v", c.s, got, c.drop)
 		}
 	}
 }

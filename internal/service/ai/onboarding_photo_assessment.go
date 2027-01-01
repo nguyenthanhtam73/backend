@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/dadiary/backend/internal/dto"
 )
@@ -306,8 +308,8 @@ var onboardingPhotoPraiseSubstrings = []string{
 	"very smooth", "flawless", "perfect skin", "very healthy",
 }
 
-var onboardingPraiseNegationFragments = []string{
-	"chưa thật", "không còn", "no longer", "isn't", "aren't", "chưa", "chẳng", "không", " not ", "not ",
+var onboardingPraiseNegationPhrases = []string{
+	"chưa thật", "không còn", "no longer", "isn't", "aren't", "chưa", "chẳng", "không", "not",
 }
 
 func shouldDropOnboardingPraiseSentence(sentence string) bool {
@@ -317,45 +319,133 @@ func shouldDropOnboardingPraiseSentence(sentence string) bool {
 	}
 	low := strings.ToLower(sentence)
 	for _, sub := range onboardingPhotoPraiseSubstrings {
-		idx := strings.Index(low, sub)
-		for idx >= 0 {
+		offset := 0
+		chunk := low
+		for {
+			idx := strings.Index(chunk, sub)
+			if idx < 0 {
+				break
+			}
+			absStart := offset + idx
 			if sub == "không tì vết" {
 				return true
 			}
-			before := low[:idx]
-			if !onboardingPraiseNegatedBefore(before) {
+			if !onboardingPraiseOccurrenceNegated(low, absStart) {
 				return true
 			}
-			rest := low[idx+len(sub):]
-			low = rest
-			idx = strings.Index(low, sub)
+			step := idx + len(sub)
+			offset += step
+			chunk = low[offset:]
 		}
 	}
 	return false
 }
 
-func onboardingPraiseNegatedBefore(before string) bool {
-	before = strings.TrimSpace(strings.ToLower(before))
-	if before == "" {
+func onboardingPraiseOccurrenceNegated(low string, praiseByteStart int) bool {
+	negEnd, ok := closestNegationEndBefore(low, praiseByteStart)
+	if !ok {
 		return false
 	}
-	tail := before
-	const maxTail = 80
-	if len(tail) > maxTail {
-		tail = tail[len(tail)-maxTail:]
+	between := low[negEnd:praiseByteStart]
+	if onboardingPraiseClauseBreakInBetween(between) {
+		return false
 	}
-	for _, neg := range onboardingPraiseNegationFragments {
-		if neg == "not " {
-			if strings.HasSuffix(tail, "not") || strings.Contains(tail, " not ") || strings.HasPrefix(tail, "not ") {
-				return true
+	if onboardingPraiseWordCountBetween(between) > 2 {
+		return false
+	}
+	return true
+}
+
+func closestNegationEndBefore(low string, beforeByte int) (int, bool) {
+	if beforeByte <= 0 {
+		return 0, false
+	}
+	region := low[:beforeByte]
+	bestEnd := -1
+	for _, phrase := range onboardingPraiseNegationPhrases {
+		start := 0
+		for {
+			idx := strings.Index(region[start:], phrase)
+			if idx < 0 {
+				break
 			}
-			continue
+			abs := start + idx
+			end := abs + len(phrase)
+			if end > beforeByte {
+				break
+			}
+			if negationWholeWordAt(low, abs, end) {
+				if end > bestEnd {
+					bestEnd = end
+				}
+			}
+			start = abs + 1
+			if start >= len(region) {
+				break
+			}
 		}
-		if strings.Contains(tail, neg) {
+	}
+	if bestEnd < 0 {
+		return 0, false
+	}
+	return bestEnd, true
+}
+
+func negationWholeWordAt(low string, start, end int) bool {
+	if start < 0 || end > len(low) || start >= end {
+		return false
+	}
+	if start > 0 && praiseWordChar(low, start-1) {
+		return false
+	}
+	if end < len(low) && praiseWordChar(low, end) {
+		return false
+	}
+	return true
+}
+
+func praiseWordChar(s string, byteIdx int) bool {
+	if byteIdx < 0 || byteIdx >= len(s) {
+		return false
+	}
+	r, _ := utf8.DecodeRuneInString(s[byteIdx:])
+	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '\'' // isn't
+}
+
+func onboardingPraiseClauseBreakInBetween(between string) bool {
+	between = strings.TrimSpace(between)
+	if between == "" {
+		return false
+	}
+	if strings.ContainsAny(between, ",;:–—") {
+		return true
+	}
+	if strings.Contains(between, "-") {
+		if strings.Contains(between, " - ") || strings.HasPrefix(between, "-") || strings.HasSuffix(between, "-") {
+			return true
+		}
+	}
+	lower := strings.ToLower(between)
+	for _, w := range []string{"nhưng", "và", "but", "and"} {
+		if praiseContainsWholeWord(lower, w) {
 			return true
 		}
 	}
 	return false
+}
+
+func praiseContainsWholeWord(text, word string) bool {
+	pad := " " + strings.ToLower(strings.TrimSpace(text)) + " "
+	w := " " + strings.ToLower(word) + " "
+	return strings.Contains(pad, w)
+}
+
+func onboardingPraiseWordCountBetween(between string) int {
+	between = strings.TrimSpace(between)
+	if between == "" {
+		return 0
+	}
+	return len(strings.Fields(between))
 }
 
 func textHasUnnegatedOnboardingPraise(text string) bool {
