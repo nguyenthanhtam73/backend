@@ -241,12 +241,7 @@ func replaceCaseInsensitive(haystack, needle, replacement string) string {
 // SanitizeCheckInVisionJSON re-marshals from this struct, so any schema key missing here
 // would be silently dropped before the coach ever sees it.
 type checkInVisionPayload struct {
-	PhotoAssessment struct {
-		Lighting     string          `json:"lighting"`
-		AngleClarity string          `json:"angle_clarity"`
-		Limitations  string          `json:"limitations"`
-		MakeupFilter json.RawMessage `json:"makeup_filter"`
-	} `json:"photo_assessment"`
+	PhotoAssessment json.RawMessage `json:"photo_assessment"`
 	VisibleObservations []string                 `json:"visible_observations"`
 	ZoneObservations    []checkInZoneObservation `json:"zone_observations,omitempty"`
 	TextureAndOilCues   string                   `json:"texture_and_oil_cues"`
@@ -272,9 +267,17 @@ func rewriteVisionVietnamese(p *checkInVisionPayload) bool {
 		}
 		return next
 	}
-	p.PhotoAssessment.Lighting = clean(p.PhotoAssessment.Lighting)
-	p.PhotoAssessment.AngleClarity = clean(p.PhotoAssessment.AngleClarity)
-	p.PhotoAssessment.Limitations = clean(p.PhotoAssessment.Limitations)
+	if obj, ok := parsePhotoAssessmentObject(p.PhotoAssessment); ok {
+		nextLighting := clean(obj.Lighting)
+		nextAngle := clean(obj.AngleClarity)
+		nextLim := clean(obj.Limitations)
+		if nextLighting != obj.Lighting || nextAngle != obj.AngleClarity || nextLim != obj.Limitations {
+			obj.Lighting = nextLighting
+			obj.AngleClarity = nextAngle
+			obj.Limitations = nextLim
+			p.PhotoAssessment = marshalPhotoAssessmentObject(obj)
+		}
+	}
 	for i, b := range p.VisibleObservations {
 		p.VisibleObservations[i] = clean(b)
 	}
@@ -367,7 +370,10 @@ func CheckInVisionPhotoLimited(raw string) (limited bool, note string) {
 	if err := json.Unmarshal([]byte(trimmed), &payload); err != nil {
 		return false, ""
 	}
-	lim := strings.TrimSpace(payload.PhotoAssessment.Limitations)
+	lim := ""
+	if obj, ok := parsePhotoAssessmentObject(payload.PhotoAssessment); ok {
+		lim = strings.TrimSpace(obj.Limitations)
+	}
 	unc := strings.TrimSpace(payload.UncertaintyNote)
 	note = lim
 	if note == "" {
@@ -405,7 +411,7 @@ func visionMakeupFilter(raw string) string {
 	if err := json.Unmarshal([]byte(trimmed), &payload); err != nil {
 		return ""
 	}
-	return parseMakeupFilterJSONValue(payload.PhotoAssessment.MakeupFilter)
+	return parseMakeupFilterJSONValue(photoAssessmentMakeupFilterRaw(payload.PhotoAssessment))
 }
 
 // ClarifyRetakeLine is the single user-facing retake ask for clarify_questions (max 1).
