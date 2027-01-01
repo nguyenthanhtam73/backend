@@ -162,54 +162,178 @@ func tokensContainWord(tokens []string, word string) bool {
 	return false
 }
 
-// mapAutofillMainConcernLabel maps one vision main_concerns entry to an onboarding issue id for autofill only.
-func mapAutofillMainConcernLabel(label string) string {
-	if strings.TrimSpace(label) == "" {
-		return ""
+var autofillClauseConnectorTokens = map[string]struct{}{
+	"va": {}, "nhung": {}, "and": {}, "but": {},
+}
+
+func splitAutofillMainConcernClauses(label string) []string {
+	label = strings.TrimSpace(label)
+	if label == "" {
+		return nil
 	}
-	if id := autofillExceptionIssueForLabel(label); id != "" {
-		return id
+	var punctParts []string
+	var b strings.Builder
+	flushPunct := func() {
+		if b.Len() == 0 {
+			return
+		}
+		punctParts = append(punctParts, strings.TrimSpace(b.String()))
+		b.Reset()
 	}
-	if autofillMainConcernLabelIsNegated(label) {
-		return ""
+	for _, r := range label {
+		if r == ',' || r == ';' || r == ':' || r == '.' {
+			flushPunct()
+			continue
+		}
+		b.WriteRune(r)
 	}
-	tokens := tokenizeAutofillMainConcernLabel(label)
+	flushPunct()
+	if len(punctParts) == 0 {
+		punctParts = []string{label}
+	}
+	var clauses []string
+	for _, part := range punctParts {
+		clauses = append(clauses, splitAutofillMainConcernOnConnectorTokens(part)...)
+	}
+	return clauses
+}
+
+func splitAutofillMainConcernOnConnectorTokens(part string) []string {
+	part = strings.TrimSpace(part)
+	if part == "" {
+		return nil
+	}
+	tokens := tokenizeAutofillMainConcernLabel(part)
 	if len(tokens) == 0 {
-		return ""
+		return []string{part}
+	}
+	var segments [][]string
+	var cur []string
+	for _, t := range tokens {
+		if _, ok := autofillClauseConnectorTokens[t]; ok {
+			if len(cur) > 0 {
+				segments = append(segments, cur)
+				cur = nil
+			}
+			continue
+		}
+		cur = append(cur, t)
+	}
+	if len(cur) > 0 {
+		segments = append(segments, cur)
+	}
+	if len(segments) == 0 {
+		return []string{part}
+	}
+	out := make([]string, 0, len(segments))
+	for _, seg := range segments {
+		out = append(out, strings.Join(seg, " "))
+	}
+	return out
+}
+
+func autofillClauseSignalsDarkSpotsOnly(tokens []string) bool {
+	if tokensContainWord(tokens, "tham") || tokensContainWord(tokens, "nam") {
+		return true
+	}
+	if tokensContainSeq(tokens, "dark", "spots") || tokensContainSeq(tokens, "post", "acne", "marks") {
+		return true
+	}
+	return false
+}
+
+func autofillClauseSignalsTextureScarOnly(tokens []string) bool {
+	if tokensContainWord(tokens, "seo") {
+		if tokensContainWord(tokens, "ro") || tokensContainWord(tokens, "mun") {
+			return true
+		}
+	}
+	return tokensContainSeq(tokens, "seo", "ro")
+}
+
+func mapAutofillMainConcernClauseSignals(clause string) map[string]struct{} {
+	out := map[string]struct{}{}
+	clause = strings.TrimSpace(clause)
+	if clause == "" {
+		return out
+	}
+	if id := autofillExceptionIssueForLabel(clause); id != "" {
+		out[id] = struct{}{}
+		return out
+	}
+	if autofillMainConcernLabelIsNegated(clause) {
+		return out
+	}
+	tokens := tokenizeAutofillMainConcernLabel(clause)
+	if len(tokens) == 0 {
+		return out
 	}
 
+	if autofillClauseSignalsTextureScarOnly(tokens) {
+		out["texture"] = struct{}{}
+		return out
+	}
+	if autofillClauseSignalsDarkSpotsOnly(tokens) {
+		out["dark_spots"] = struct{}{}
+		return out
+	}
+
+	add := func(id string) {
+		if id != "" {
+			out[id] = struct{}{}
+		}
+	}
 	if tokensContainSeq(tokens, "bong", "dau") ||
 		tokensContainSeq(tokens, "da", "bong") ||
 		tokensContainSeq(tokens, "da", "dau") ||
 		tokensContainWord(tokens, "oily") ||
 		tokensContainWord(tokens, "shiny") {
-		return "oily"
+		add("oily")
 	}
 	if tokensContainWord(tokens, "kho") {
-		return "dryness"
+		add("dryness")
 	}
 	if tokensContainWord(tokens, "mun") || tokensContainWord(tokens, "acne") {
-		return "acne"
-	}
-	if tokensContainWord(tokens, "tham") || tokensContainWord(tokens, "nam") {
-		return "dark_spots"
+		add("acne")
 	}
 	if tokensContainSeq(tokens, "deu", "mau") {
-		return "uneven_tone"
+		add("uneven_tone")
 	}
 	if tokensContainWord(tokens, "do") || tokensContainWord(tokens, "redness") {
-		return "redness"
+		add("redness")
 	}
 	if tokensContainSeq(tokens, "lo", "chan", "long") ||
 		tokensContainSeq(tokens, "chan", "long") ||
 		tokensContainWord(tokens, "pores") {
-		return "large_pores"
+		add("large_pores")
 	}
 	if tokensContainWord(tokens, "san") || tokensContainWord(tokens, "texture") {
-		return "texture"
+		add("texture")
 	}
 	if tokensContainWord(tokens, "nhan") || tokensContainWord(tokens, "wrinkle") || tokensContainWord(tokens, "wrinkles") {
-		return "fine_lines"
+		add("fine_lines")
+	}
+	return out
+}
+
+func mapAutofillMainConcernLabelSignals(label string) map[string]struct{} {
+	want := map[string]struct{}{}
+	for _, clause := range splitAutofillMainConcernClauses(label) {
+		for id := range mapAutofillMainConcernClauseSignals(clause) {
+			want[id] = struct{}{}
+		}
+	}
+	return want
+}
+
+// mapAutofillMainConcernLabel maps one vision main_concerns entry to an issue id when it implies exactly one signal.
+func mapAutofillMainConcernLabel(label string) string {
+	sigs := mapAutofillMainConcernLabelSignals(label)
+	if len(sigs) != 1 {
+		return ""
+	}
+	for id := range sigs {
+		return id
 	}
 	return ""
 }
@@ -217,7 +341,7 @@ func mapAutofillMainConcernLabel(label string) string {
 func autofillIssueSignalsFromRawMainConcerns(rawMain []string) map[string]struct{} {
 	want := map[string]struct{}{}
 	for _, label := range rawMain {
-		if id := mapAutofillMainConcernLabel(label); id != "" {
+		for id := range mapAutofillMainConcernLabelSignals(label) {
 			want[id] = struct{}{}
 		}
 	}

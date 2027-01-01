@@ -89,6 +89,41 @@ func TestAutofill_OilyMainConcernPhrases(t *testing.T) {
 	}
 }
 
+func autofillMainConcernSignals(labels ...string) map[string]struct{} {
+	return collectVisionAutofillIssueSignals(nil, labels, dto.OnboardingSkinObservations{AcneStatus: "few_whiteheads"})
+}
+
+func assertSignalSet(t *testing.T, got map[string]struct{}, want ...string) {
+	t.Helper()
+	if len(got) != len(want) {
+		t.Fatalf("signals=%v want %v", signalKeys(got), want)
+	}
+	for _, id := range want {
+		if _, ok := got[id]; !ok {
+			t.Fatalf("signals=%v missing %q", signalKeys(got), id)
+		}
+	}
+}
+
+func signalKeys(m map[string]struct{}) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	return out
+}
+
+func TestAutofill_MainConcernClauseProbeFixes(t *testing.T) {
+	t.Parallel()
+	assertSignalSet(t, autofillMainConcernSignals("thâm sau mụn"), "dark_spots")
+	assertSignalSet(t, autofillMainConcernSignals("da hơi khô, không có mụn"), "dryness")
+	assertSignalSet(t, autofillMainConcernSignals("da đỏ, không có mụn"), "redness")
+	assertSignalSet(t, autofillMainConcernSignals("vết thâm mụn ở má"), "dark_spots")
+	assertSignalSet(t, autofillMainConcernSignals("sẹo rỗ"), "texture")
+	assertSignalSet(t, autofillMainConcernSignals("mụn viêm, thâm nhẹ"), "acne", "dark_spots")
+	assertSignalSet(t, autofillMainConcernSignals("không có mụn và không có thâm"))
+}
+
 func TestAutofill_SignalsFromConcernTypesEnumOnly(t *testing.T) {
 	t.Parallel()
 	want := collectVisionAutofillIssueSignals(
