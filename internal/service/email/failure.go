@@ -102,8 +102,15 @@ var (
 )
 
 type resendErrorBody struct {
-	Name    string `json:"name"`
-	Message string `json:"message"`
+	Name       string `json:"name"`
+	Message    string `json:"message"`
+	StatusCode int    `json:"statusCode"`
+}
+
+var resendSenderConfigNames = map[string]struct{}{
+	"invalid_from_address": {},
+	"restricted_api_key":     {},
+	"invalid_access":         {},
 }
 
 func parseResendBody(body string) (name, message string) {
@@ -131,6 +138,64 @@ func recipientAddressRejected(body string) bool {
 		return true
 	}
 	return invalidRecipientField.MatchString(msg)
+}
+
+// ResendSenderConfigFailure reports Resend 4xx caused by our sender, domain, or
+// API credentials rather than the recipient mailbox.
+func ResendSenderConfigFailure(err error) bool {
+	var f *Failure
+	if !errors.As(err, &f) || f == nil {
+		return false
+	}
+	if f.Status == http.StatusUnauthorized || f.Status == http.StatusForbidden {
+		return true
+	}
+	if f.Status < 400 || f.Status >= 500 {
+		return false
+	}
+	name, message := parseResendBody(f.Body)
+	name = strings.ToLower(name)
+	if _, ok := resendSenderConfigNames[name]; ok {
+		return true
+	}
+	msg := strings.ToLower(message)
+	if invalidSenderField.MatchString(msg) {
+		return true
+	}
+	if name == "validation_error" && senderDomainNotVerified(msg) {
+		return true
+	}
+	return false
+}
+
+func senderDomainNotVerified(message string) bool {
+	if strings.Contains(message, "not verified") && strings.Contains(message, "domain") {
+		return true
+	}
+	blamesFrom := strings.Contains(message, "`from`") ||
+		strings.Contains(message, "from field") ||
+		strings.Contains(message, "from address")
+	if blamesFrom && strings.Contains(message, "domain") &&
+		(strings.Contains(message, "verif") || strings.Contains(message, "verify")) {
+		return true
+	}
+	return false
+}
+
+// AuthCodeSendFailureRecipient is true when the failure is clearly about the
+// recipient address (not a provider/config error).
+func AuthCodeSendFailureRecipient(err error) bool {
+	if err == nil || OpensAuthCodeProviderBreaker(err) {
+		return false
+	}
+	if Classify(err) == FailurePermanent {
+		return true
+	}
+	var f *Failure
+	if errors.As(err, &f) && f != nil && recipientAddressRejected(f.Body) {
+		return true
+	}
+	return false
 }
 
 // ResendName is the `name` field from a Resend error body, or empty.

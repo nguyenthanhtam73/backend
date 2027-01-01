@@ -16,6 +16,9 @@ const (
 
 // OpensAuthCodeProviderBreaker reports whether a send error should open the shared
 // auth-code outage window (provider-side failures only).
+//
+// Recipient 4xx stays closed. Unknown Resend 4xx also stays closed (safe default);
+// those are logged at Warn from the auth email-code path.
 func OpensAuthCodeProviderBreaker(err error) bool {
 	if err == nil {
 		return false
@@ -26,9 +29,8 @@ func OpensAuthCodeProviderBreaker(err error) bool {
 	switch Classify(err) {
 	case FailureTransient:
 		return true
-	default:
-		return false
 	}
+	return ResendSenderConfigFailure(err)
 }
 
 // ProviderBreakerRetryAfter picks how long the auth-code outage window stays open.
