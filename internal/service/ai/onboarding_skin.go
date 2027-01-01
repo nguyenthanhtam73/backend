@@ -77,6 +77,7 @@ func OnboardingSkinAnalyze(ctx context.Context, cfg *config.Config, httpClient *
 	parsed.CoachingNotes = strings.TrimSpace(coachNotes)
 	parsed.ModelUsed = fmt.Sprintf("vision=%s|coach=%s", model, coachMeta)
 	scrubOnboardingResponseVoice(parsed, locale)
+	parsed.Summary = alignOnboardingSummaryWithIssues(parsed.Summary, parsed.Issues, locale)
 	return parsed, nil
 }
 

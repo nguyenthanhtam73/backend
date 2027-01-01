@@ -76,8 +76,7 @@ func mapOnboardingVisionRaw(raw onboardingVisionRaw, locale string) dto.Onboardi
 	// Reconcile labels with the prose BEFORE product guidance is derived — guidance keys
 	// off phase/concerns, so a wrong group here becomes wrong routine advice.
 	alignOnboardingMorphology(&out, locale)
-	out.Issues = finalizeOnboardingIssues(raw.Issues, out.ConcernTypes, out.SeverityLevel, locale)
-	out.Summary = alignOnboardingSummaryWithIssues(out.Summary, out.Issues, locale)
+	out.Issues = finalizeOnboardingIssues(raw.Issues, out.PhotoQuality.Sufficient, locale)
 	guidance, suggestions := BuildOnboardingProductGuidance(
 		out.Phase,
 		out.SeverityLevel,
@@ -204,7 +203,7 @@ func mapOnboardingConcerns(main []string, obs dto.OnboardingSkinObservations) []
 		collector.add(mapOnboardingConcernLabel(label))
 	}
 	inferConcernsFromObservations(collector, obs)
-	return collector.ids()
+	return stripOilyFromLegacyOnboardingConcerns(collector.ids())
 }
 
 type concernCollector struct {
@@ -355,7 +354,7 @@ func inferOnboardingSuggestedGoal(concerns []string) string {
 	case "acne":
 		return "clear_acne"
 	case "hyperpigmentation":
-		return "even_tone"
+		return "glow"
 	case "oily":
 		return "glow"
 	case "dryness", "dehydration", "weak_barrier", "redness":

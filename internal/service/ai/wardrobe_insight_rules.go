@@ -183,6 +183,8 @@ func wardrobeGoalLabel(raw string) string {
 		return "Da bớt kích ứng"
 	case "anti_aging":
 		return "Da săn hơn theo thời gian"
+	case "even_tone":
+		return "Đều màu da"
 	default:
 		return strings.TrimSpace(raw)
 	}

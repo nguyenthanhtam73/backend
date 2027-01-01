@@ -210,6 +210,8 @@ func onboardingConcernNeedles(goal string, bodyConcerns []string) []string {
 		needles = append(needles, "dull", "dehydrated")
 	case "anti_aging":
 		needles = append(needles, "hyperpigmentation", "dull")
+	case "even_tone":
+		needles = append(needles, "hyperpigmentation", "pih", "uneven_tone", "thâm", "đều màu")
 	}
 	for _, c := range bodyConcerns {
 		c = strings.ToLower(strings.TrimSpace(c))

@@ -12,8 +12,10 @@ import (
 // User-facing strings (detailed_observations, main_concerns) must stay plain Vietnamese
 // for non-skincare readers. Morphology lives in VisionMorphologyRules() — same source
 // as Admin Skin Review. Enum keys in skin_observations may stay technical.
+const onboardingMorphologyVoiceOverride = "Trong onboarding, thay mọi ví dụ «mày» ở trên bằng «bạn»; luôn xưng «bạn»."
+
 func OnboardingSkinVisionPrompt() string {
-	return onboardingSkinVisionLead + "\n\n" + VisionMorphologyRules() + "\n\n" + OnboardingMorphologyJSONMap() + plainWordsUserRule
+	return onboardingSkinVisionLead + "\n\n" + VisionMorphologyRules() + "\n\n" + onboardingMorphologyVoiceOverride + "\n\n" + OnboardingMorphologyJSONMap() + plainWordsUserRule
 }
 
 const onboardingSkinVisionLeadPart1 = `Bạn quan sát ảnh da mặt cho DaDiary onboarding: giọng ấm, quan tâm, rõ, tự tin trên dấu hiệu rõ. Gọi người dùng là **bạn** — CẤM **mày** / **tao** trong mọi chuỗi user-facing. Không phải bác sĩ, không báo cáo lâm sàng, không brochure, không mỉa mai.

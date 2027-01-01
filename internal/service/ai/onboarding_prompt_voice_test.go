@@ -8,6 +8,17 @@ import (
 	"github.com/dadiary/backend/internal/dto"
 )
 
+func TestOnboardingSkinVisionPrompt_HasMorphologyVoiceOverride(t *testing.T) {
+	t.Parallel()
+	p := OnboardingSkinVisionPrompt()
+	if !strings.Contains(p, onboardingMorphologyVoiceOverride) {
+		t.Fatal("missing onboarding morphology voice override")
+	}
+	if !strings.Contains(p, "mày") {
+		t.Fatal("shared morphology examples should still appear in full prompt")
+	}
+}
+
 func TestOnboardingOwnedPromptLeads_NoMayTaoExamples(t *testing.T) {
 	t.Parallel()
 	// Onboarding-owned blocks only (shared VisionMorphologyRules may still mention mày for check-in parity).
@@ -61,6 +72,7 @@ func TestOnboardingVisionMap_NoMayInScrubbedOutput(t *testing.T) {
 	}
 	out := mapOnboardingVisionRaw(raw, "vi")
 	scrubOnboardingResponseVoice(&out, "vi")
+	out.Summary = alignOnboardingSummaryWithIssues(out.Summary, out.Issues, "vi")
 	for _, s := range []string{out.Summary, out.DetailedObservations, out.Issues[0].Why} {
 		if strings.Contains(strings.ToLower(s), "mày") || strings.Contains(strings.ToLower(s), "tao") {
 			t.Fatalf("still contains banned pronoun: %q", s)

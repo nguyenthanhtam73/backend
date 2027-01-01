@@ -44,7 +44,7 @@ type OnboardingSkinAnalyzeResponse struct {
 	Summary        string   `json:"summary"`         // photo-specific; must not downplay dense flares
 
 	// Issues is the per-issue result list for the new onboarding UI (max 6, most important first).
-	Issues []OnboardingSkinIssue `json:"issues,omitempty"`
+	Issues []OnboardingSkinIssue `json:"issues"`
 
 	// Morphology verdict from the Go classifier (see service/ai/morphology_classify.go).
 	// MorphologyGroup is the group care advice must follow; NeedsMoreInfo means the photo
