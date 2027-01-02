@@ -12,7 +12,7 @@ func TestDedupeOnboardingIssueItems_GelCleanserPrefix(t *testing.T) {
 		{ID: "acne", Why: "x", Use: []string{"Sữa rửa mặt dạng gel dịu nhẹ"}, Avoid: []string{}},
 		{ID: "oily", Why: "y", AutoFilled: true, Use: []string{"Sữa rửa mặt dạng gel dịu nhẹ, ít bọt"}, Avoid: []string{}},
 	}
-	polishOnboardingIssuesUseAvoidLists(&issues, "vi")
+	polishIssues(&issues, "vi")
 	if len(issues[0].Use) < 1 || len(issues[1].Use) < minOnboardingIssueListItems {
 		t.Fatalf("issues=%+v", issues)
 	}
@@ -32,7 +32,7 @@ func TestDedupeOnboardingIssueItems_ExactAndPunctuation(t *testing.T) {
 		{ID: "dark_spots", Why: "x", Use: []string{"Kem chống nắng hàng ngày"}, Avoid: []string{"x"}},
 		{ID: "uneven_tone", Why: "y", AutoFilled: true, Use: []string{"kem chống nắng hàng ngày."}, Avoid: []string{"y"}},
 	}
-	polishOnboardingIssuesUseAvoidLists(&issues, "vi")
+	polishIssues(&issues, "vi")
 	if len(issues[0].Use) < 1 {
 		t.Fatalf("first tile: %+v", issues)
 	}

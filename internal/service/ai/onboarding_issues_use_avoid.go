@@ -1,7 +1,6 @@
 package ai
 
 import (
-	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -10,30 +9,81 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-var (
-	onboardingSkinTypeVIOilyLean   = regexp.MustCompile(`(?i)da\s+hỗn\s+hợp\s+thiên\s+dầu`)
-	onboardingSkinTypeVIDryLean    = regexp.MustCompile(`(?i)da\s+hỗn\s+hợp\s+thiên\s+khô`)
-	onboardingSkinTypeVIOverallOil = regexp.MustCompile(`(?i)(là|thuộc|loại)(\s+)da(\s+)dầu\b`)
-	onboardingSkinTypeENOverallOil = regexp.MustCompile(`(?i)\b(you have|your skin type is)(\s+)oily(\s+skin)\b`)
-	onboardingSkinTypeENOilyLean1  = regexp.MustCompile(`(?i)\boily-leaning\s+combination\s+skin\b`)
-	onboardingSkinTypeENOilyLean2  = regexp.MustCompile(`(?i)\bcombination\s+skin\s+leaning\s+oily\b`)
-	onboardingSkinTypeENDryLean1   = regexp.MustCompile(`(?i)\bdry-leaning\s+combination\s+skin\b`)
-	onboardingSkinTypeENDryLean2   = regexp.MustCompile(`(?i)\bcombination\s+skin\s+leaning\s+dry\b`)
-)
+const minOnboardingIssueListTableCandidates = 4
 
-func polishOnboardingIssuesUseAvoidLists(issues *[]dto.OnboardingSkinIssue, locale string) {
+type onboardingUseAvoidPolishParams struct {
+	Locale        string
+	SkinType      string
+	SensitiveSkin bool
+}
+
+func onboardingUseAvoidPolishParamsFromIssues(issues []dto.OnboardingSkinIssue, locale string) onboardingUseAvoidPolishParams {
+	p := onboardingUseAvoidPolishParams{Locale: locale}
+	for _, iss := range issues {
+		if iss.ID == "redness" {
+			p.SensitiveSkin = true
+			break
+		}
+	}
+	return p
+}
+
+func onboardingUseAvoidPolishParamsFromResponse(out *dto.OnboardingSkinAnalyzeResponse, locale string) onboardingUseAvoidPolishParams {
+	p := onboardingUseAvoidPolishParams{Locale: locale}
+	if out == nil {
+		return p
+	}
+	p.SkinType = out.SkinTypeGuess
+	if normLower(out.SkinTypeGuess) == "sensitive" {
+		p.SensitiveSkin = true
+	}
+	for _, iss := range out.Issues {
+		if iss.ID == "redness" {
+			p.SensitiveSkin = true
+			break
+		}
+	}
+	return p
+}
+
+func polishOnboardingIssuesUseAvoidLists(issues *[]dto.OnboardingSkinIssue, p onboardingUseAvoidPolishParams) {
 	if issues == nil || len(*issues) == 0 {
 		return
 	}
+	locale := p.Locale
 	for i := range *issues {
 		(*issues)[i].Use = stripBannedOnboardingIssueItems((*issues)[i].Use, locale)
 		(*issues)[i].Avoid = stripBannedOnboardingIssueItems((*issues)[i].Avoid, locale)
 	}
 	dedupeOnboardingIssueListItemsAcrossTiles(*issues, locale)
 	for i := range *issues {
+		(*issues)[i].Use = applyOnboardingUseListSafety((*issues)[i].Use, p)
 		(*issues)[i].Use = normalizeOnboardingIssueListItemCasing((*issues)[i].Use)
 		(*issues)[i].Avoid = normalizeOnboardingIssueListItemCasing((*issues)[i].Avoid)
+		(*issues)[i].Use = ensureOnboardingIssueListCount((*issues)[i].ID, (*issues)[i].Use, true, p)
+		(*issues)[i].Avoid = ensureOnboardingIssueListCount((*issues)[i].ID, (*issues)[i].Avoid, false, p)
 	}
+}
+
+func ensureOnboardingIssueListCount(issueID string, items []string, isUse bool, p onboardingUseAvoidPolishParams) []string {
+	if len(items) > maxOnboardingIssueListItems {
+		items = items[:maxOnboardingIssueListItems]
+	}
+	for len(items) < minOnboardingIssueListItems {
+		prev := len(items)
+		items = topUpOnboardingIssueListFiltered(issueID, items, nil, isUse, p, nil)
+		if len(items) == prev {
+			break
+		}
+	}
+	if len(items) > maxOnboardingIssueListItems {
+		items = items[:maxOnboardingIssueListItems]
+	}
+	return items
+}
+
+func topUpOnboardingIssueListFiltered(issueID string, items, removed []string, isUse bool, p onboardingUseAvoidPolishParams, seen []string) []string {
+	return topUpOnboardingIssueListWithRemoved(issueID, items, removed, isUse, p.Locale, seen, p.SensitiveSkin && isUse)
 }
 
 func normalizeOnboardingIssueListItemCasing(items []string) []string {
@@ -75,12 +125,19 @@ func stripBannedOnboardingIssueItems(items []string, locale string) []string {
 }
 
 func topUpOnboardingIssueList(issueID string, items []string, isUse bool, locale string, seen []string) []string {
+	return topUpOnboardingIssueListWithRemoved(issueID, items, nil, isUse, locale, seen, false)
+}
+
+func topUpOnboardingIssueListWithRemoved(issueID string, items, removed []string, isUse bool, locale string, seen []string, sensitiveUseOnly bool) []string {
 	items = append([]string(nil), items...)
 	for len(items) < maxOnboardingIssueListItems {
 		added := false
 		for _, cand := range onboardingIssueUseAvoidCandidates(issueID, isUse, locale) {
 			cand = scrubOnboardingListItemText(cand, locale)
 			if cand == "" || onboardingIssueListItemIsBanned(cand, locale) {
+				continue
+			}
+			if sensitiveUseOnly && onboardingIssueListItemIsStrongActive(cand, locale) {
 				continue
 			}
 			if itemSeenOrDuplicate(cand, append(seen, items...)) {
@@ -92,6 +149,18 @@ func topUpOnboardingIssueList(issueID string, items []string, isUse bool, locale
 				break
 			}
 		}
+		if added {
+			continue
+		}
+		for len(removed) > 0 && len(items) < maxOnboardingIssueListItems {
+			cand := removed[0]
+			removed = removed[1:]
+			if itemInList(cand, items) {
+				continue
+			}
+			items = append(items, cand)
+			added = true
+		}
 		if !added {
 			break
 		}
@@ -100,6 +169,15 @@ func topUpOnboardingIssueList(issueID string, items []string, isUse bool, locale
 		items = items[:maxOnboardingIssueListItems]
 	}
 	return items
+}
+
+func itemInList(item string, list []string) bool {
+	for _, x := range list {
+		if strings.EqualFold(strings.TrimSpace(x), strings.TrimSpace(item)) {
+			return true
+		}
+	}
+	return false
 }
 
 func itemSeenOrDuplicate(item string, seen []string) bool {
@@ -175,62 +253,55 @@ func onboardingIssueListItemDedupeKey(s string) string {
 	if strings.Contains(n, "kem chong nang") {
 		return "kem_chong_nang"
 	}
-	if strings.Contains(n, "san pham") && strings.Contains(n, "con") {
-		return "san_pham_con"
+	if onboardingIssueListMatchKeyIsAlcohol(n) {
+		return "alcohol_ref"
 	}
-	if strings.Contains(n, "alcohol") && strings.Contains(n, "product") {
-		return "alcohol_products"
-	}
-	if strings.Contains(n, "gel") && strings.Contains(n, "rua") {
+	if onboardingIssueListItemLooksLikeCleanser(n) && strings.Contains(n, "gel") {
 		return "gel_cleanser"
 	}
 	return n
 }
 
-func scrubOnboardingCoachingNotesSkinType(notes, skinType, locale string) string {
-	notes = strings.TrimSpace(notes)
-	if notes == "" {
-		return notes
+func onboardingIssueListMatchKeyIsAlcohol(n string) bool {
+	if n == "co con" || n == "chua con" || strings.Contains(n, "con manh") {
+		return true
 	}
-	st := normLower(skinType)
-	if stringsEqualFoldLocale(locale, "en") {
-		switch st {
-		case "oily":
-			notes = onboardingSkinTypeENOilyLean1.ReplaceAllString(notes, "oily skin")
-			notes = onboardingSkinTypeENOilyLean2.ReplaceAllString(notes, "oily skin")
-			notes = replaceOnboardingPhraseCasePreserving(notes, "combination skin", "oily skin")
-		case "dry":
-			notes = onboardingSkinTypeENDryLean1.ReplaceAllString(notes, "dry skin")
-			notes = onboardingSkinTypeENDryLean2.ReplaceAllString(notes, "dry skin")
-			notes = replaceOnboardingPhraseCasePreserving(notes, "combination skin", "dry skin")
-		case "combo", "combination":
-			notes = onboardingSkinTypeENOverallOil.ReplaceAllStringFunc(notes, func(m string) string {
-				sub := onboardingSkinTypeENOverallOil.FindStringSubmatch(m)
-				if len(sub) < 4 {
-					return m
-				}
-				return sub[1] + sub[2] + "combination" + sub[3]
-			})
+	if strings.Contains(n, "alcohol") {
+		if strings.Contains(n, "free") || strings.Contains(n, "without") {
+			return false
 		}
-		return notes
+		return strings.Contains(n, "product") || strings.Contains(n, "toner") ||
+			strings.Contains(n, "with alcohol") || strings.Contains(n, "strong alcohol") || n == "alcohol"
 	}
-	switch st {
-	case "oily":
-		notes = onboardingSkinTypeVIOilyLean.ReplaceAllString(notes, "da dầu")
-		notes = replaceOnboardingPhraseCasePreserving(notes, "da hỗn hợp", "da dầu")
-	case "dry":
-		notes = onboardingSkinTypeVIDryLean.ReplaceAllString(notes, "da khô")
-		notes = replaceOnboardingPhraseCasePreserving(notes, "da hỗn hợp", "da khô")
-	case "combo", "combination":
-		notes = onboardingSkinTypeVIOverallOil.ReplaceAllStringFunc(notes, func(m string) string {
-			sub := onboardingSkinTypeVIOverallOil.FindStringSubmatch(m)
-			if len(sub) < 4 {
-				return m
-			}
-			return sub[1] + sub[2] + "da" + sub[3] + "hỗn hợp"
-		})
+	return strings.Contains(n, "san pham") && strings.Contains(n, "con")
+}
+
+func onboardingIssueListItemLooksLikeCleanser(n string) bool {
+	return strings.Contains(n, "rua mat") || strings.Contains(n, "sua rua") ||
+		strings.Contains(n, "cleanser") || strings.Contains(n, "face wash") ||
+		strings.Contains(n, "rửa mặt")
+}
+
+func onboardingIssueListItemsSemanticallyDuplicate(a, b string) bool {
+	ka := onboardingIssueListItemDedupeKey(a)
+	kb := onboardingIssueListItemDedupeKey(b)
+	if ka != "" && kb != "" && ka == kb {
+		if ka == "gel_cleanser" {
+			na := onboardingIssueListMatchKey(a)
+			nb := onboardingIssueListMatchKey(b)
+			return onboardingIssueListItemLooksLikeCleanser(na) && onboardingIssueListItemLooksLikeCleanser(nb)
+		}
+		return true
 	}
-	return notes
+	na := normalizeOnboardingIssueListItemNFC(a)
+	nb := normalizeOnboardingIssueListItemNFC(b)
+	if na == "" || nb == "" {
+		return false
+	}
+	if na == nb {
+		return true
+	}
+	return strings.HasPrefix(nb, na) || strings.HasPrefix(na, nb)
 }
 
 func replaceOnboardingPhraseCasePreserving(s, old, new string) string {

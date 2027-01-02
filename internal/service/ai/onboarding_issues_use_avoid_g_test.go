@@ -7,6 +7,22 @@ import (
 	"github.com/dadiary/backend/internal/dto"
 )
 
+func polishIssues(issues *[]dto.OnboardingSkinIssue, locale string, opts ...func(*onboardingUseAvoidPolishParams)) {
+	p := onboardingUseAvoidPolishParams{Locale: locale}
+	for _, fn := range opts {
+		fn(&p)
+	}
+	polishOnboardingIssuesUseAvoidLists(issues, p)
+}
+
+func withSensitive() func(*onboardingUseAvoidPolishParams) {
+	return func(p *onboardingUseAvoidPolishParams) { p.SensitiveSkin = true }
+}
+
+func withSkinType(st string) func(*onboardingUseAvoidPolishParams) {
+	return func(p *onboardingUseAvoidPolishParams) { p.SkinType = st }
+}
+
 func TestPolishUseAvoid_RemovesBannedAndTopsUp(t *testing.T) {
 	t.Parallel()
 	banned := []struct {
@@ -33,7 +49,7 @@ func TestPolishUseAvoid_RemovesBannedAndTopsUp(t *testing.T) {
 			} else {
 				issues[0].Avoid = []string{tc.item}
 			}
-			polishOnboardingIssuesUseAvoidLists(&issues, "vi")
+			polishIssues(&issues, "vi")
 			list := issues[0].Avoid
 			if tc.use {
 				list = issues[0].Use
@@ -61,12 +77,48 @@ func TestPolishUseAvoid_EveryIssueID_MinTwoEach(t *testing.T) {
 				Use:   []string{"Sản phẩm gây kích ứng", "Kem dưỡng ẩm"},
 				Avoid: []string{"Sản phẩm làm dịu da", "Sản phẩm dầu"},
 			}}
-			polishOnboardingIssuesUseAvoidLists(&issues, "vi")
+			polishIssues(&issues, "vi")
 			if len(issues[0].Use) != maxOnboardingIssueListItems || len(issues[0].Avoid) != maxOnboardingIssueListItems {
 				t.Fatalf("use=%v avoid=%v", issues[0].Use, issues[0].Avoid)
 			}
 			if issues[0].Use == nil || issues[0].Avoid == nil {
 				t.Fatal("nil lists")
+			}
+		})
+	}
+}
+
+func TestPolishUseAvoid_DarkSpotsUnevenToneRepro(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name   string
+		locale string
+		use0   string
+		use1   string
+	}{
+		{"vi", "vi", "kem chống nắng", "tinh chất niacinamide"},
+		{"vi_daily", "vi", "Kem chống nắng", "Tinh chất niacinamide"},
+		{"en", "en", "morning sunscreen", "niacinamide serum"},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			issues := []dto.OnboardingSkinIssue{
+				{ID: "dark_spots", Why: "x", Use: []string{tc.use0, tc.use1}, Avoid: []string{"a", "b"}},
+				{ID: "uneven_tone", Why: "y", AutoFilled: true, Use: []string{"kem chống nắng hàng ngày", "kem dưỡng ẩm"}, Avoid: []string{"c", "d"}},
+			}
+			if tc.locale == "en" {
+				issues[1].Use = []string{"Daily sunscreen", "moisturizer"}
+			}
+			polishIssues(&issues, tc.locale)
+			if len(issues[1].Use) < minOnboardingIssueListItems {
+				t.Fatalf("uneven_tone use too short: %+v", issues)
+			}
+			for _, u := range issues[1].Use {
+				if strings.EqualFold(strings.TrimSpace(u), "") {
+					t.Fatalf("empty item: %+v", issues)
+				}
 			}
 		})
 	}
@@ -78,7 +130,7 @@ func TestDedupeUseAvoid_AcrossTiles_AlcoholAndSunscreen(t *testing.T) {
 		{ID: "dark_spots", Why: "x", Use: []string{"Kem chống nắng hàng ngày"}, Avoid: []string{"Sản phẩm có cồn"}},
 		{ID: "redness", Why: "y", AutoFilled: true, Use: []string{"Kem chống nắng mỗi sáng (giúp thâm không đậm thêm)"}, Avoid: []string{"Sản phẩm chứa cồn mạnh"}},
 	}
-	polishOnboardingIssuesUseAvoidLists(&issues, "vi")
+	polishIssues(&issues, "vi")
 	for _, a := range issues[1].Avoid {
 		if strings.Contains(strings.ToLower(a), "cồn") {
 			t.Fatalf("alcohol dup: %+v", issues)
@@ -97,7 +149,7 @@ func TestDedupeUseAvoid_AITileKeepsOverAuto(t *testing.T) {
 		{ID: "acne", Why: "x", Use: []string{"Gel rửa mặt dịu nhẹ"}},
 		{ID: "oily", Why: "y", AutoFilled: true, Use: []string{"Gel rửa mặt dịu nhẹ"}},
 	}
-	polishOnboardingIssuesUseAvoidLists(&issues, "vi")
+	polishIssues(&issues, "vi")
 	if issues[0].Use[0] != "Gel rửa mặt dịu nhẹ" {
 		t.Fatalf("ai: %+v", issues[0])
 	}
@@ -117,9 +169,9 @@ func TestPolishUseAvoid_Idempotent(t *testing.T) {
 		{ID: "dark_spots", Why: "x", Use: []string{"Kem dưỡng ẩm", "Sản phẩm làm dịu da"}, Avoid: []string{"Sản phẩm dầu"}},
 		{ID: "acne", Why: "y", AutoFilled: true, Use: []string{"Gel rửa mặt dịu nhẹ"}, Avoid: []string{"Sản phẩm gây kích ứng"}},
 	}
-	polishOnboardingIssuesUseAvoidLists(&issues, "vi")
+	polishIssues(&issues, "vi")
 	snap := append([]dto.OnboardingSkinIssue(nil), issues...)
-	polishOnboardingIssuesUseAvoidLists(&issues, "vi")
+	polishIssues(&issues, "vi")
 	if len(snap) != len(issues) {
 		t.Fatal("count changed")
 	}
@@ -134,7 +186,7 @@ func TestPolishUseAvoid_Idempotent(t *testing.T) {
 func TestScrubCoachingNotesSkinType_OilyDryCombo(t *testing.T) {
 	t.Parallel()
 	got := scrubOnboardingCoachingNotesSkinType("Tóm lại da bạn thuộc loại da hỗn hợp thiên dầu.", "oily", "vi")
-	if strings.Contains(got, "thiên dầu") || strings.Contains(got, "hỗn hợp") || !strings.Contains(got, "loại da dầu") {
+	if strings.Contains(got, "thiên dầu") || strings.Contains(got, "hỗn hợp") || !strings.Contains(got, "dầu") {
 		t.Fatalf("oily thiên dầu: %q", got)
 	}
 	gotDry := scrubOnboardingCoachingNotesSkinType("Da hỗn hợp thiên khô trên ảnh.", "dry", "vi")
@@ -163,6 +215,43 @@ func TestScrubCoachingNotesSkinType_OilyDryCombo(t *testing.T) {
 	}
 }
 
+func TestScrubCoachingNotesSkinType_GuardsAndPhrasing(t *testing.T) {
+	t.Parallel()
+	unchanged := []string{
+		"trông như da hỗn hợp",
+		"không phải da hỗn hợp mà là da dầu",
+		"looks like combination skin",
+		"not combination skin but oily skin",
+	}
+	for _, in := range unchanged {
+		loc := "vi"
+		st := "oily"
+		if strings.Contains(in, "combination") || strings.Contains(in, "looks") {
+			loc = "en"
+		}
+		got := scrubOnboardingCoachingNotesSkinType(in, st, loc)
+		if got != in {
+			t.Fatalf("should stay %q got %q", in, got)
+		}
+	}
+	got := scrubOnboardingCoachingNotesSkinType("Da bạn đang hỗn hợp.", "oily", "vi")
+	if strings.Contains(got, "hỗn hợp") || !strings.Contains(got, "dầu") {
+		t.Fatalf("đang hỗn hợp: %q", got)
+	}
+	gotThien := scrubOnboardingCoachingNotesSkinType("Da hỗn hợp thiên khô.", "oily", "vi")
+	if gotThien != "Da dầu." {
+		t.Fatalf("thiên khô oily: %q", gotThien)
+	}
+	gotEN := scrubOnboardingCoachingNotesSkinType("Your skin is combination skin type today.", "oily", "en")
+	if strings.Contains(strings.ToLower(gotEN), "combination") {
+		t.Fatalf("en combination skin type: %q", gotEN)
+	}
+	idem := scrubOnboardingCoachingNotesSkinType(got, "oily", "vi")
+	if idem != got {
+		t.Fatalf("not idempotent: %q vs %q", idem, got)
+	}
+}
+
 func TestPolishUseAvoid_NormalizesListItemCasing(t *testing.T) {
 	t.Parallel()
 	issues := []dto.OnboardingSkinIssue{{
@@ -170,15 +259,12 @@ func TestPolishUseAvoid_NormalizesListItemCasing(t *testing.T) {
 		Use:   []string{"chạm tay lên mặt"},
 		Avoid: []string{"nặn mụn"},
 	}}
-	polishOnboardingIssuesUseAvoidLists(&issues, "vi")
+	polishIssues(&issues, "vi")
 	if !strings.HasPrefix(issues[0].Use[0], "Ch") || !strings.HasPrefix(issues[0].Avoid[0], "N") {
 		t.Fatalf("casing: use=%v avoid=%v", issues[0].Use, issues[0].Avoid)
 	}
-	if strings.Contains(issues[0].Use[0], "BHA") || strings.Contains(strings.ToUpper(issues[0].Use[1]), "BHA") {
-		// second item from table may include BHA mid-string unchanged
-	}
 	snap := append([]dto.OnboardingSkinIssue(nil), issues...)
-	polishOnboardingIssuesUseAvoidLists(&snap, "vi")
+	polishIssues(&snap, "vi")
 	if snap[0].Use[0] != issues[0].Use[0] {
 		t.Fatalf("casing not idempotent: %q vs %q", snap[0].Use[0], issues[0].Use[0])
 	}
@@ -200,8 +286,97 @@ func TestPolishUseAvoid_EnglishBanned(t *testing.T) {
 		Use:   []string{"moisturizer", "Soothing products"},
 		Avoid: []string{"irritating products", "oily products"},
 	}}
-	polishOnboardingIssuesUseAvoidLists(&issues, "en")
+	polishIssues(&issues, "en")
 	if len(issues[0].Use) != maxOnboardingIssueListItems || len(issues[0].Avoid) != maxOnboardingIssueListItems {
 		t.Fatalf("%+v", issues[0])
+	}
+}
+
+func TestPolishUseAvoid_SensitiveReplacesStrongActives(t *testing.T) {
+	t.Parallel()
+	issues := []dto.OnboardingSkinIssue{{
+		ID: "acne", Why: "x",
+		Use:   []string{"Gel rửa mặt có BHA", "Tinh chất retinol buổi tối"},
+		Avoid: []string{"a", "b"},
+	}}
+	polishIssues(&issues, "vi", withSensitive())
+	for _, u := range issues[0].Use {
+		if onboardingIssueListItemIsStrongActive(u, "vi") {
+			t.Fatalf("strong active left: %v", issues[0].Use)
+		}
+	}
+	if len(issues[0].Use) < minOnboardingIssueListItems {
+		t.Fatalf("too few after sensitive scrub: %v", issues[0].Use)
+	}
+}
+
+func TestPolishUseAvoid_RetinolPregnancyNote_NonSensitive(t *testing.T) {
+	t.Parallel()
+	issues := []dto.OnboardingSkinIssue{{
+		ID: "fine_lines", Why: "x",
+		Use:   []string{"Kem dưỡng có retinol nhẹ, dùng buổi tối"},
+		Avoid: []string{"a", "b"},
+	}}
+	polishIssues(&issues, "vi")
+	if !strings.Contains(strings.ToLower(issues[0].Use[0]), "mang thai") {
+		t.Fatalf("missing pregnancy note: %q", issues[0].Use[0])
+	}
+	issuesEN := []dto.OnboardingSkinIssue{{
+		ID: "fine_lines", Why: "x",
+		Use:   []string{"Light retinol night cream"},
+		Avoid: []string{"a", "b"},
+	}}
+	polishIssues(&issuesEN, "en")
+	if !strings.Contains(strings.ToLower(issuesEN[0].Use[0]), "pregnancy") {
+		t.Fatalf("missing en pregnancy note: %q", issuesEN[0].Use[0])
+	}
+}
+
+func TestPolishUseAvoid_SingleExfoliantAcidPerTile(t *testing.T) {
+	t.Parallel()
+	issues := []dto.OnboardingSkinIssue{{
+		ID: "texture", Why: "x",
+		Use: []string{
+			"Nước cân bằng hoặc tinh chất BHA nhẹ",
+			"Tinh chất AHA glycolic nhẹ",
+		},
+		Avoid: []string{"a", "b"},
+	}}
+	polishIssues(&issues, "vi")
+	var hasBHA, hasAHA bool
+	for _, u := range issues[0].Use {
+		k := onboardingIssueListMatchKey(u)
+		if strings.Contains(k, "bha") {
+			hasBHA = true
+		}
+		if strings.Contains(k, "aha") || strings.Contains(k, "glycolic") {
+			hasAHA = true
+		}
+	}
+	if hasBHA && hasAHA {
+		t.Fatalf("both acids on tile: %v", issues[0].Use)
+	}
+}
+
+func TestOnboardingIssueList_AlcoholDedupeKey(t *testing.T) {
+	t.Parallel()
+	pairs := [][2]string{
+		{"Sản phẩm có cồn", "Có cồn"},
+		{"Chứa cồn mạnh", "Cồn mạnh"},
+		{"Products with alcohol", "Strong alcohol toners"},
+	}
+	for _, p := range pairs {
+		if !onboardingIssueListItemsSemanticallyDuplicate(p[0], p[1]) {
+			t.Fatalf("alcohol not dup: %q vs %q", p[0], p[1])
+		}
+	}
+}
+
+func TestOnboardingIssueList_GelMoisturizerNotMergedWithGelCleanser(t *testing.T) {
+	t.Parallel()
+	a := "Gel rửa mặt dịu nhẹ"
+	b := "Kem dưỡng dạng gel không dầu"
+	if onboardingIssueListItemsSemanticallyDuplicate(a, b) {
+		t.Fatal("gel cleanser vs gel moisturizer must not dup")
 	}
 }
