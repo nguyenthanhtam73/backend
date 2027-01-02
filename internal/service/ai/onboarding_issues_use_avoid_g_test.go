@@ -38,7 +38,7 @@ func TestPolishUseAvoid_RemovesBannedAndTopsUp(t *testing.T) {
 			if tc.use {
 				list = issues[0].Use
 			}
-			if len(list) < minOnboardingIssueListItems {
+			if len(list) != maxOnboardingIssueListItems {
 				t.Fatalf("list=%v", list)
 			}
 			for _, s := range list {
@@ -58,11 +58,11 @@ func TestPolishUseAvoid_EveryIssueID_MinTwoEach(t *testing.T) {
 			t.Parallel()
 			issues := []dto.OnboardingSkinIssue{{
 				ID: id, Level: "mild", Why: "Ảnh có dấu hiệu.",
-				Use: []string{"Sản phẩm gây kích ứng", "Kem dưỡng ẩm"},
+				Use:   []string{"Sản phẩm gây kích ứng", "Kem dưỡng ẩm"},
 				Avoid: []string{"Sản phẩm làm dịu da", "Sản phẩm dầu"},
 			}}
 			polishOnboardingIssuesUseAvoidLists(&issues, "vi")
-			if len(issues[0].Use) < minOnboardingIssueListItems || len(issues[0].Avoid) < minOnboardingIssueListItems {
+			if len(issues[0].Use) != maxOnboardingIssueListItems || len(issues[0].Avoid) != maxOnboardingIssueListItems {
 				t.Fatalf("use=%v avoid=%v", issues[0].Use, issues[0].Avoid)
 			}
 			if issues[0].Use == nil || issues[0].Avoid == nil {
@@ -133,22 +133,54 @@ func TestPolishUseAvoid_Idempotent(t *testing.T) {
 
 func TestScrubCoachingNotesSkinType_OilyDryCombo(t *testing.T) {
 	t.Parallel()
-	got := scrubOnboardingCoachingNotesSkinType("Tóm lại da hỗn hợp — trán bóng.", "oily", "vi")
-	if strings.Contains(got, "hỗn hợp") || !strings.Contains(got, "da dầu") {
-		t.Fatalf("oily: %q", got)
+	got := scrubOnboardingCoachingNotesSkinType("Tóm lại da bạn thuộc loại da hỗn hợp thiên dầu.", "oily", "vi")
+	if strings.Contains(got, "thiên dầu") || strings.Contains(got, "hỗn hợp") || !strings.Contains(got, "loại da dầu") {
+		t.Fatalf("oily thiên dầu: %q", got)
 	}
-	gotDry := scrubOnboardingCoachingNotesSkinType("Da hỗn hợp, má khô.", "dry", "vi")
-	if strings.Contains(gotDry, "hỗn hợp") {
-		t.Fatalf("dry: %q", gotDry)
+	gotDry := scrubOnboardingCoachingNotesSkinType("Da hỗn hợp thiên khô trên ảnh.", "dry", "vi")
+	if strings.Contains(gotDry, "hỗn hợp") || strings.Contains(gotDry, "thiên") {
+		t.Fatalf("dry thiên khô: %q", gotDry)
 	}
-	zone := "vùng chữ T dầu, má khô"
-	gotZone := scrubOnboardingCoachingNotesSkinType("Tóm lại da dầu; "+zone+".", "combo", "vi")
-	if !strings.Contains(gotZone, zone) || !strings.Contains(gotZone, "hỗn hợp") {
-		t.Fatalf("combo zone: %q", gotZone)
+	gotZone := scrubOnboardingCoachingNotesSkinType("Vùng chữ T da dầu, má khô.", "combo", "vi")
+	if gotZone != "Vùng chữ T da dầu, má khô." {
+		t.Fatalf("combo zone unchanged: %q", gotZone)
 	}
-	gotEN := scrubOnboardingCoachingNotesSkinType("Overall combination skin with shine.", "oily", "en")
-	if strings.Contains(strings.ToLower(gotEN), "combination") {
-		t.Fatalf("en oily: %q", gotEN)
+	gotOverall := scrubOnboardingCoachingNotesSkinType("Da bạn là da dầu.", "combo", "vi")
+	if gotOverall != "Da bạn là da hỗn hợp." {
+		t.Fatalf("combo overall: %q", gotOverall)
+	}
+	gotIDEM := scrubOnboardingCoachingNotesSkinType(gotOverall, "combo", "vi")
+	if gotIDEM != gotOverall {
+		t.Fatalf("not idempotent: %q", gotIDEM)
+	}
+	gotEN := scrubOnboardingCoachingNotesSkinType("You have oily skin on the forehead.", "combo", "en")
+	if !strings.Contains(strings.ToLower(gotEN), "combination") {
+		t.Fatalf("en combo overall: %q", gotEN)
+	}
+	gotENOily := scrubOnboardingCoachingNotesSkinType("Oily-leaning combination skin with shine.", "oily", "en")
+	if strings.Contains(strings.ToLower(gotENOily), "combination") {
+		t.Fatalf("en oily lean: %q", gotENOily)
+	}
+}
+
+func TestPolishUseAvoid_NormalizesListItemCasing(t *testing.T) {
+	t.Parallel()
+	issues := []dto.OnboardingSkinIssue{{
+		ID: "acne", Level: "mild", Why: "x",
+		Use:   []string{"chạm tay lên mặt"},
+		Avoid: []string{"nặn mụn"},
+	}}
+	polishOnboardingIssuesUseAvoidLists(&issues, "vi")
+	if !strings.HasPrefix(issues[0].Use[0], "Ch") || !strings.HasPrefix(issues[0].Avoid[0], "N") {
+		t.Fatalf("casing: use=%v avoid=%v", issues[0].Use, issues[0].Avoid)
+	}
+	if strings.Contains(issues[0].Use[0], "BHA") || strings.Contains(strings.ToUpper(issues[0].Use[1]), "BHA") {
+		// second item from table may include BHA mid-string unchanged
+	}
+	snap := append([]dto.OnboardingSkinIssue(nil), issues...)
+	polishOnboardingIssuesUseAvoidLists(&snap, "vi")
+	if snap[0].Use[0] != issues[0].Use[0] {
+		t.Fatalf("casing not idempotent: %q vs %q", snap[0].Use[0], issues[0].Use[0])
 	}
 }
 
@@ -169,7 +201,7 @@ func TestPolishUseAvoid_EnglishBanned(t *testing.T) {
 		Avoid: []string{"irritating products", "oily products"},
 	}}
 	polishOnboardingIssuesUseAvoidLists(&issues, "en")
-	if len(issues[0].Use) < minOnboardingIssueListItems || len(issues[0].Avoid) < minOnboardingIssueListItems {
+	if len(issues[0].Use) != maxOnboardingIssueListItems || len(issues[0].Avoid) != maxOnboardingIssueListItems {
 		t.Fatalf("%+v", issues[0])
 	}
 }

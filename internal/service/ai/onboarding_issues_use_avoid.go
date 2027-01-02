@@ -1,12 +1,24 @@
 package ai
 
 import (
+	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/dadiary/backend/internal/dto"
 	"golang.org/x/text/unicode/norm"
+)
+
+var (
+	onboardingSkinTypeVIOilyLean   = regexp.MustCompile(`(?i)da\s+hỗn\s+hợp\s+thiên\s+dầu`)
+	onboardingSkinTypeVIDryLean    = regexp.MustCompile(`(?i)da\s+hỗn\s+hợp\s+thiên\s+khô`)
+	onboardingSkinTypeVIOverallOil = regexp.MustCompile(`(?i)(là|thuộc|loại)(\s+)da(\s+)dầu\b`)
+	onboardingSkinTypeENOverallOil = regexp.MustCompile(`(?i)\b(you have|your skin type is)(\s+)oily(\s+skin)\b`)
+	onboardingSkinTypeENOilyLean1  = regexp.MustCompile(`(?i)\boily-leaning\s+combination\s+skin\b`)
+	onboardingSkinTypeENOilyLean2  = regexp.MustCompile(`(?i)\bcombination\s+skin\s+leaning\s+oily\b`)
+	onboardingSkinTypeENDryLean1   = regexp.MustCompile(`(?i)\bdry-leaning\s+combination\s+skin\b`)
+	onboardingSkinTypeENDryLean2   = regexp.MustCompile(`(?i)\bcombination\s+skin\s+leaning\s+dry\b`)
 )
 
 func polishOnboardingIssuesUseAvoidLists(issues *[]dto.OnboardingSkinIssue, locale string) {
@@ -18,6 +30,33 @@ func polishOnboardingIssuesUseAvoidLists(issues *[]dto.OnboardingSkinIssue, loca
 		(*issues)[i].Avoid = stripBannedOnboardingIssueItems((*issues)[i].Avoid, locale)
 	}
 	dedupeOnboardingIssueListItemsAcrossTiles(*issues, locale)
+	for i := range *issues {
+		(*issues)[i].Use = normalizeOnboardingIssueListItemCasing((*issues)[i].Use)
+		(*issues)[i].Avoid = normalizeOnboardingIssueListItemCasing((*issues)[i].Avoid)
+	}
+}
+
+func normalizeOnboardingIssueListItemCasing(items []string) []string {
+	out := make([]string, 0, len(items))
+	for _, item := range items {
+		out = append(out, capitalizeOnboardingIssueListItem(item))
+	}
+	return out
+}
+
+func capitalizeOnboardingIssueListItem(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return s
+	}
+	r, sz := utf8.DecodeRuneInString(s)
+	if r == utf8.RuneError {
+		return s
+	}
+	if unicode.IsUpper(r) {
+		return s
+	}
+	return string(unicode.ToUpper(r)) + s[sz:]
 }
 
 func stripBannedOnboardingIssueItems(items []string, locale string) []string {
@@ -37,7 +76,7 @@ func stripBannedOnboardingIssueItems(items []string, locale string) []string {
 
 func topUpOnboardingIssueList(issueID string, items []string, isUse bool, locale string, seen []string) []string {
 	items = append([]string(nil), items...)
-	for len(items) < minOnboardingIssueListItems {
+	for len(items) < maxOnboardingIssueListItems {
 		added := false
 		for _, cand := range onboardingIssueUseAvoidCandidates(issueID, isUse, locale) {
 			cand = scrubOnboardingListItemText(cand, locale)
@@ -49,7 +88,7 @@ func topUpOnboardingIssueList(issueID string, items []string, isUse bool, locale
 			}
 			items = append(items, cand)
 			added = true
-			if len(items) >= minOnboardingIssueListItems {
+			if len(items) >= maxOnboardingIssueListItems {
 				break
 			}
 		}
@@ -157,41 +196,41 @@ func scrubOnboardingCoachingNotesSkinType(notes, skinType, locale string) string
 	if stringsEqualFoldLocale(locale, "en") {
 		switch st {
 		case "oily":
-			notes = replaceOnboardingSkinTypePhraseEN(notes, "combination skin", "oily skin")
+			notes = onboardingSkinTypeENOilyLean1.ReplaceAllString(notes, "oily skin")
+			notes = onboardingSkinTypeENOilyLean2.ReplaceAllString(notes, "oily skin")
+			notes = replaceOnboardingPhraseCasePreserving(notes, "combination skin", "oily skin")
+		case "dry":
+			notes = onboardingSkinTypeENDryLean1.ReplaceAllString(notes, "dry skin")
+			notes = onboardingSkinTypeENDryLean2.ReplaceAllString(notes, "dry skin")
+			notes = replaceOnboardingPhraseCasePreserving(notes, "combination skin", "dry skin")
 		case "combo", "combination":
-			notes = replaceOnboardingOverallSkinTypeEN(notes, "oily skin", "combination skin")
+			notes = onboardingSkinTypeENOverallOil.ReplaceAllStringFunc(notes, func(m string) string {
+				sub := onboardingSkinTypeENOverallOil.FindStringSubmatch(m)
+				if len(sub) < 4 {
+					return m
+				}
+				return sub[1] + sub[2] + "combination" + sub[3]
+			})
 		}
 		return notes
 	}
 	switch st {
 	case "oily":
-		notes = replaceOnboardingOverallSkinTypeVI(notes, "da hỗn hợp", "da dầu")
+		notes = onboardingSkinTypeVIOilyLean.ReplaceAllString(notes, "da dầu")
+		notes = replaceOnboardingPhraseCasePreserving(notes, "da hỗn hợp", "da dầu")
 	case "dry":
-		notes = replaceOnboardingOverallSkinTypeVI(notes, "da hỗn hợp", "da khô")
+		notes = onboardingSkinTypeVIDryLean.ReplaceAllString(notes, "da khô")
+		notes = replaceOnboardingPhraseCasePreserving(notes, "da hỗn hợp", "da khô")
 	case "combo", "combination":
-		notes = replaceOnboardingOverallSkinTypeVI(notes, "da dầu", "da hỗn hợp")
+		notes = onboardingSkinTypeVIOverallOil.ReplaceAllStringFunc(notes, func(m string) string {
+			sub := onboardingSkinTypeVIOverallOil.FindStringSubmatch(m)
+			if len(sub) < 4 {
+				return m
+			}
+			return sub[1] + sub[2] + "da" + sub[3] + "hỗn hợp"
+		})
 	}
 	return notes
-}
-
-func replaceOnboardingSkinTypePhraseEN(s, old, new string) string {
-	return replaceOnboardingPhraseCasePreserving(s, old, new)
-}
-
-func replaceOnboardingOverallSkinTypeEN(s, old, new string) string {
-	return replaceOnboardingPhraseCasePreserving(s, old, new)
-}
-
-func replaceOnboardingOverallSkinTypeVI(s, old, new string) string {
-	zone := "vùng chữ T dầu, má khô"
-	if strings.Contains(s, zone) {
-		parts := strings.Split(s, zone)
-		for i := range parts {
-			parts[i] = replaceOnboardingPhraseCasePreserving(parts[i], old, new)
-		}
-		return strings.Join(parts, zone)
-	}
-	return replaceOnboardingPhraseCasePreserving(s, old, new)
 }
 
 func replaceOnboardingPhraseCasePreserving(s, old, new string) string {

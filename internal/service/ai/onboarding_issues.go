@@ -14,7 +14,7 @@ import (
 const maxOnboardingIssues = 4
 const (
 	minOnboardingIssueListItems = 2
-	maxOnboardingIssueListItems = 3
+	maxOnboardingIssueListItems = 2
 )
 const maxOnboardingIssueWhyRunes = 200
 const maxOnboardingIssueItemRunes = 80
