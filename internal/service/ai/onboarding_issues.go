@@ -951,7 +951,7 @@ func earliestOnboardingClauseSplit(sentence, locale string) (index, length int) 
 		record(m[0], m[1]-m[0])
 	}
 	for _, m := range onboardingClauseSplitConViRE.FindAllStringIndex(lower, -1) {
-		if viContrastConAfterKhongOrChua(lower[:m[0]]) {
+		if viConPrecededByNegationWord(lower[:m[0]]) {
 			continue
 		}
 		record(m[0], m[1]-m[0])
@@ -973,17 +973,21 @@ func earliestOnboardingClauseSplit(sentence, locale string) (index, length int) 
 	return best, bestLen
 }
 
-func viContrastConAfterKhongOrChua(before string) bool {
+var onboardingVINegationWordBeforeCon = map[string]struct{}{
+	"không": {}, "chưa": {}, "chẳng": {}, "chả": {}, "hổng": {}, "hông": {}, "ko": {}, "đâu": {}, "hề": {},
+}
+
+func viNegationWordBeforeCon(tok string) bool {
+	_, ok := onboardingVINegationWordBeforeCon[tok]
+	return ok
+}
+
+func viConPrecededByNegationWord(before string) bool {
 	toks := tokenizeForSummaryMatch(before)
 	if len(toks) == 0 {
 		return false
 	}
-	switch toks[len(toks)-1] {
-	case "không", "chưa":
-		return true
-	default:
-		return false
-	}
+	return viNegationWordBeforeCon(toks[len(toks)-1])
 }
 
 func firstTokenLower(s string) string {
@@ -1088,7 +1092,7 @@ func scopeEndsAtToken(tokens []string, j int, locale string, mask []bool) bool {
 		case "nhưng", "mà", "tuy", "song":
 			return true
 		case "còn":
-			if j > 0 && (tokens[j-1] == "không" || tokens[j-1] == "chưa") {
+			if j > 0 && viNegationWordBeforeCon(tokens[j-1]) {
 				return false
 			}
 			return true
@@ -1117,12 +1121,15 @@ func negationScopeStartAt(tokens []string, i int, locale string, mask []bool) (l
 
 func negationScopeStartAtVI(tokens []string, i int) (int, bool) {
 	phrases := []string{
-		"không hề", "không thấy", "không có", "không còn", "chưa còn",
+		"không hề", "không thấy", "không có",
 	}
 	for _, p := range phrases {
 		if plen, ok := phraseTokenMatchAt(tokens, i, p); ok {
 			return plen, true
 		}
+	}
+	if i+1 < len(tokens) && tokens[i+1] == "còn" && viNegationWordBeforeCon(tokens[i]) {
+		return 2, true
 	}
 	if i+1 < len(tokens) && tokens[i] == "đâu" && tokens[i+1] == "có" {
 		return 2, true
@@ -1198,18 +1205,6 @@ func postIssueNegationAfter(tokens []string, m summaryIssueMention, locale strin
 		}
 	}
 	return false
-}
-
-func sachRejectedByDaOrRua(tokens []string, j int) bool {
-	if j <= 0 {
-		return false
-	}
-	switch tokens[j-1] {
-	case "da", "rửa":
-		return true
-	default:
-		return false
-	}
 }
 
 func sachClearanceAdjacentAfterIssue(tokens []string, j int, m summaryIssueMention) bool {
