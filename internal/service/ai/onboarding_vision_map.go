@@ -115,6 +115,8 @@ func mapOnboardingVisionRaw(raw onboardingVisionRaw, locale string, answers Onbo
 		)
 		out.ProductGuidance = guidance
 		out.ProductSuggestions = suggestions
+		applyOnboardingGentleProductGuidance(&out, locale, answers)
+		out.ProductGuidance = scrubOnboardingProductGuidanceCatalogBrands(out.ProductGuidance, locale)
 	}
 	return out
 }

@@ -91,7 +91,7 @@ func OnboardingSkinAnalyze(ctx context.Context, cfg *config.Config, httpClient *
 			parsed.ModelUsed = fmt.Sprintf("vision=%s|coach=skipped", model)
 		}
 	}
-	applyOnboardingPostVisionScrubAndAlign(parsed, locale)
+	applyOnboardingPostVisionScrubAndAlign(parsed, locale, answers)
 	return parsed, nil
 }
 

@@ -20,7 +20,7 @@ func withSensitive() func(*onboardingUseAvoidPolishParams) {
 }
 
 func withRednessLight() func(*onboardingUseAvoidPolishParams) {
-	return func(p *onboardingUseAvoidPolishParams) { p.RednessPresent = true }
+	return func(p *onboardingUseAvoidPolishParams) { p.RednessLight = true }
 }
 
 func withSkinType(st string) func(*onboardingUseAvoidPolishParams) {
@@ -513,7 +513,7 @@ func TestPolishUseAvoid_RednessLight_Invariant_Property(t *testing.T) {
 		for seed := 0; seed < 20; seed++ {
 			issues := randomOnboardingIssuesForSensitivePolish(seed, locale, poolForLocale(locale))
 			issues = append(issues, dto.OnboardingSkinIssue{ID: "redness", Why: "x", Use: []string{"a", "b"}, Avoid: []string{"c", "d"}})
-			p := onboardingUseAvoidPolishParams{Locale: locale, RednessPresent: true}
+			p := onboardingUseAvoidPolishParams{Locale: locale, RednessLight: true}
 			polishOnboardingIssuesUseAvoidLists(&issues, p)
 			assertOnboardingSensitivePolishInvariants(t, issues, locale, p)
 		}
@@ -599,7 +599,7 @@ func TestPolishUseAvoid_AcneAIUsePreserved_Table(t *testing.T) {
 	}
 	for _, tc := range cases {
 		for _, m := range modes {
-			if tc.skipSensitive && m.name == "sensitive" {
+			if tc.skipSensitive && (m.name == "sensitive" || m.name == "redness_light") {
 				continue
 			}
 			tc, m := tc, m

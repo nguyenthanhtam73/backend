@@ -184,7 +184,7 @@ func assertOnboardingSensitivePolishInvariants(t interface {
 			if p.SensitiveSkin && onboardingIssueListItemBlockedFullSensitive(u) {
 				t.Errorf("issue %q blocked active in use: %q", iss.ID, u)
 			}
-			if p.RednessPresent && !p.SensitiveSkin && iss.ID != "acne" && onboardingIssueListItemBlockedRednessLight(u, iss.ID) {
+			if p.RednessLight && !p.SensitiveSkin && iss.ID != "acne" && onboardingIssueListItemBlockedRednessLight(u, iss.ID) {
 				t.Errorf("issue %q redness-light blocked in use: %q", iss.ID, u)
 			}
 		}
