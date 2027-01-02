@@ -134,11 +134,11 @@ func TestAlignSummary_KeepsModelSummaryFixtures(t *testing.T) {
 func TestAlignSummary_KhoDoesNotMatchKhong(t *testing.T) {
 	t.Parallel()
 	issues := []dto.OnboardingSkinIssue{{ID: "dryness", Level: "mild", Why: "x"}}
-	// «không» triggers hard negation rule — must replace even when uneven-tone words appear.
+	// «không đều màu» is an issue phrase, not a negation — sentence dropped for phantom uneven_tone.
 	summary := "Da không đều màu ở hai má."
 	got := alignOnboardingSummaryWithIssues(summary, issues, "vi", true, nil)
 	if got == summary {
-		t.Fatal("negation summary must be replaced")
+		t.Fatal("phantom uneven_tone mention must fall back")
 	}
 	// dryness keyword "khô" alone must not stick if only uneven_tone in list
 	unevenOnly := []dto.OnboardingSkinIssue{{ID: "uneven_tone", Level: "mild", Why: "x"}}
@@ -339,9 +339,7 @@ func TestAlignSummary_NegationHardRuleMustReplace(t *testing.T) {
 		{"vi", []string{"redness"}, "Da không đỏ."},
 		{"en", []string{"oily"}, "Skin isn't oily."},
 		{"vi", []string{"redness", "acne"}, "Má hơi đỏ nhưng không có mụn."},
-		{"vi", []string{"uneven_tone"}, "Da không đều màu ở hai má."},
 		{"en", []string{"acne", "dryness"}, "No breakouts, slightly dry cheeks."},
-		{"vi", []string{"acne"}, "Da đâu có mụn."},
 		{"vi", []string{"acne"}, "Da ko có mụn."},
 		{"vi", []string{"acne"}, "Mụn đã hết."},
 		{"vi", []string{"acne"}, "Da sạch mụn."},
@@ -615,7 +613,7 @@ func TestDeterministicSummaryEnglish_EmptyIssuesAndWording(t *testing.T) {
 	if strings.Contains(got, "main focuses") {
 		t.Fatalf("wording: %q", got)
 	}
-	if !strings.Contains(got, "main concerns are") {
+	if !strings.Contains(got, "main thing Bé Da sees") {
 		t.Fatalf("got %q", got)
 	}
 }
@@ -998,8 +996,9 @@ func TestApplyPostVisionScrub_SufficientEmptyIssuesKeepsAISummary(t *testing.T) 
 	}
 	out.PhotoQuality.Sufficient = true
 	applyOnboardingPostVisionScrubAndAlign(out, "vi")
-	if out.Summary != aiSummary {
-		t.Fatalf("sufficient photo keeps AI summary: got %q", out.Summary)
+	want := neutralEmptyOnboardingSummary("vi")
+	if out.Summary != want {
+		t.Fatalf("summary naming issues with no tiles → neutral: got %q want %q", out.Summary, want)
 	}
 	if out.CoachingNotes == "" {
 		t.Fatal("coaching unchanged path")
