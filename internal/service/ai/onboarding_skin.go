@@ -105,7 +105,8 @@ func onboardingVisionPass(
 ) (*dto.OnboardingSkinAnalyzeResponse, onboardingVisionUnreadableMeta, error) {
 	langHead := "**Output locale: Vietnamese (vi).** Write detailed_observations and main_concerns only in plain everyday Vietnamese — no barrier/erythema/sebum/papules/hyperpigmentation/texture/T-zone jargon. Tiny under-skin bumps with little/no red → **mụn ẩn**; tiny bumps + clear pink redness → mụn ẩn + kích ứng/viêm nhẹ (BAN “chỉ mụn ẩn” / “không viêm”); include comedones (+ redness_irritation when red); BAN denying mụn ẩn when bumps are clear."
 	if locale == "en" {
-		langHead = "**Output locale: English (en).** Write detailed_observations and main_concerns only in plain everyday English — no clinical jargon or raw enum codes. Tiny under-skin bumps with little/no red → closed comedones; tiny bumps + clear pink redness → closed comedones PLUS mild irritation/inflammation (BAN “comedones only” / “no inflammation”); include concern_types comedones (+ redness_irritation when red)."
+		langHead = "**Output locale: English (en).** Write detailed_observations and main_concerns only in plain everyday English — no clinical jargon or raw enum codes. Tiny under-skin bumps with little/no red → closed comedones; tiny bumps + clear pink redness → closed comedones PLUS mild irritation/inflammation (BAN “comedones only” / “no inflammation”); include concern_types comedones (+ redness_irritation when red)." +
+			"\n" + onboardingSkinVisionIssueNamingEN
 	}
 	userText := langHead + "\n\n" + OnboardingSkinJSONSchemaBlock + "\n\n" + onboardingVisionPhotosUserLine(len(images))
 	var userConcernsBlock strings.Builder
