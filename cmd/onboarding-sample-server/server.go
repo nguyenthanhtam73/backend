@@ -21,7 +21,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 )
 
-const maxRuns int32 = 70
+const maxRuns int32 = 30
 
 type analyzeOutcome struct {
 	out       *dto.OnboardingSkinAnalyzeResponse

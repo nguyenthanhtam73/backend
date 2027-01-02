@@ -171,7 +171,7 @@ func TestSampleServer_ParallelRequestsRespectCap(t *testing.T) {
 
 func TestSampleServer_MaxReservedRuns(t *testing.T) {
 	if testing.Short() {
-		t.Skip("70-run cap smoke; run without -short")
+		t.Skip("30-run cap smoke; run without -short")
 	}
 	app := fiber.New()
 	srv := newSampleServer(&config.Config{}, "tok", stubAnalyzeOK)
