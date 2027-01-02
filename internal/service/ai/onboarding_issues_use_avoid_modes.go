@@ -80,6 +80,57 @@ func onboardingIssueListItemUseBlocked(item, issueID string, p onboardingUseAvoi
 	return false
 }
 
+func onboardingAcnePreferredTreatmentProduct(locale string, sensitive bool) string {
+	if sensitive {
+		if stringsEqualFoldLocale(locale, "en") {
+			return "Gentle azelaic acid gel (calms spots and redness)"
+		}
+		return "Gel azelaic acid nhẹ (giảm mụn và đỏ)"
+	}
+	if stringsEqualFoldLocale(locale, "en") {
+		return "BHA gel cleanser (helps clear pores)"
+	}
+	return "Gel rửa mặt có BHA (giúp thông thoáng lỗ chân lông)"
+}
+
+func onboardingIssueListItemIsBenzoyl(item string) bool {
+	return strings.Contains(onboardingIssueListMatchKey(item), "benzoyl")
+}
+
+func onboardingIssueListItemIsAcneGentle(item string) bool {
+	if onboardingIssueListItemIsAcneTreatment(item) {
+		return false
+	}
+	key := onboardingIssueListMatchKey(item)
+	return strings.Contains(key, "rua mat") || strings.Contains(key, "cleanser") ||
+		strings.Contains(key, "gel rua") || strings.Contains(key, "sua rua") ||
+		strings.Contains(key, "duong") || strings.Contains(key, "moisturizer") ||
+		strings.Contains(key, "ceramide")
+}
+
+func onboardingAcneUseTopUpCandidateOrder(items []string, locale string, p onboardingUseAvoidPolishParams) []string {
+	hasTreatment := onboardingIssueListHasAcneTreatment(items)
+	var ordered []string
+	if !hasTreatment {
+		ordered = append(ordered, onboardingAcnePreferredTreatmentProduct(locale, p.SensitiveSkin))
+	}
+	for _, cand := range onboardingIssueUseAvoidCandidates("acne", true, locale) {
+		if onboardingIssueListItemIsAcneGentle(cand) {
+			ordered = append(ordered, cand)
+		}
+	}
+	for _, cand := range onboardingIssueUseAvoidCandidates("acne", true, locale) {
+		if !onboardingIssueListItemIsAcneTreatment(cand) {
+			continue
+		}
+		if onboardingIssueListItemsSemanticallyDuplicate(cand, onboardingAcnePreferredTreatmentProduct(locale, p.SensitiveSkin)) {
+			continue
+		}
+		ordered = append(ordered, cand)
+	}
+	return ordered
+}
+
 func onboardingSensitiveReplacementForIssue(issueID, locale string, already []string) string {
 	if issueID == "acne" {
 		pool := onboardingSensitiveAcneUseVI

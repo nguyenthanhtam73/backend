@@ -482,8 +482,8 @@ func TestPolishUseAvoid_RetinolSingleItemAndNoteAfterTopUp(t *testing.T) {
 				if onboardingIssueListItemRunes(u) > maxOnboardingIssueItemRunes {
 					t.Fatalf("too long: %q (%d)", u, onboardingIssueListItemRunes(u))
 				}
-				if onboardingIssueListItemIsRetinol(u) && !onboardingListItemHasRetinolCaveat(u) {
-					t.Fatalf("retinol missing caveat: %q", u)
+				if onboardingIssueListItemIsRetinol(u) && !onboardingListItemHasRetinolPregnancyCaveat(u) {
+					t.Fatalf("retinol missing pregnancy caveat: %q", u)
 				}
 			}
 			snap := append([]dto.OnboardingSkinIssue(nil), issues...)
@@ -567,36 +567,119 @@ func randomOnboardingIssuesForSensitivePolish(seed int, locale string, pool []st
 	return issues
 }
 
-func TestPolishUseAvoid_AcneTileHasTreatment_AllModes(t *testing.T) {
-	t.Parallel()
-	modeNames := []string{"normal", "redness_light", "sensitive"}
-	modes := []func(*onboardingUseAvoidPolishParams){
-		func(p *onboardingUseAvoidPolishParams) {},
-		withRednessLight(),
-		withSensitive(),
+func expectedPolishedUse(in []string) []string {
+	out := make([]string, len(in))
+	for i, s := range in {
+		out[i] = capitalizeOnboardingIssueListItem(s)
 	}
-	for _, locale := range []string{"vi", "en"} {
-		for mi, mode := range modes {
-			mi, mode := mi, mode
-			t.Run(locale+"_"+modeNames[mi], func(t *testing.T) {
+	return out
+}
+
+func TestPolishUseAvoid_AcneAIUsePreserved_Table(t *testing.T) {
+	t.Parallel()
+	type mode struct {
+		name string
+		opts []func(*onboardingUseAvoidPolishParams)
+	}
+	modes := []mode{
+		{"normal", nil},
+		{"redness_light", []func(*onboardingUseAvoidPolishParams){withRednessLight()}},
+		{"sensitive", []func(*onboardingUseAvoidPolishParams){withSensitive()}},
+	}
+	cases := []struct {
+		name           string
+		locale         string
+		use            []string
+		skipSensitive  bool
+	}{
+		{"vi_gel_diu", "vi", []string{"Gel rửa mặt dịu nhẹ", "Kem dưỡng không dầu"}, false},
+		{"vi_bha_spot", "vi", []string{"Gel chấm mụn có BHA nồng độ thấp (giảm sưng mụn)", "Kem dưỡng ẩm dạng gel"}, true},
+		{"vi_sua_kem", "vi", []string{"Sữa rửa mặt dịu nhẹ", "Kem dưỡng phục hồi"}, false},
+		{"en_gentle", "en", []string{"Gentle low-foam gel cleanser", "Oil-free gel moisturizer"}, false},
+	}
+	for _, tc := range cases {
+		for _, m := range modes {
+			if tc.skipSensitive && m.name == "sensitive" {
+				continue
+			}
+			tc, m := tc, m
+			t.Run(tc.name+"_"+m.name, func(t *testing.T) {
 				t.Parallel()
-				issues := []dto.OnboardingSkinIssue{
-					{ID: "acne", Why: "x", Use: []string{"moisturizer placeholder"}, Avoid: []string{"a", "b"}},
-					{ID: "redness", Why: "y", AutoFilled: true, Use: []string{"x", "y"}, Avoid: []string{"c", "d"}},
+				issues := []dto.OnboardingSkinIssue{{
+					ID: "acne", Why: "x",
+					Use:   append([]string(nil), tc.use...),
+					Avoid: []string{"Chạm tay lên mặt", "Nặn mụn khi nốt còn đỏ"},
+				}}
+				if tc.locale == "en" {
+					issues[0].Avoid = []string{"Touching your face often", "Squeezing spots while they are red"}
 				}
-				if locale == "en" {
-					issues[0].Use = []string{"rich cream"}
+				polishIssues(&issues, tc.locale, m.opts...)
+				want := expectedPolishedUse(tc.use)
+				if len(issues[0].Use) != len(want) {
+					t.Fatalf("use=%v want len %d", issues[0].Use, len(want))
 				}
-				opts := []func(*onboardingUseAvoidPolishParams){mode}
-				if mi == 2 {
-					opts = append(opts, withSkinType("sensitive"))
-				}
-				polishIssues(&issues, locale, opts...)
-				if !onboardingIssueListHasAcneTreatment(issues[0].Use) {
-					t.Fatalf("mode=%d use=%v", mi, issues[0].Use)
+				for i := range want {
+					if issues[0].Use[i] != want[i] {
+						t.Fatalf("use[%d]=%q want %q (full %v)", i, issues[0].Use[i], want[i], issues[0].Use)
+					}
 				}
 			})
 		}
+	}
+}
+
+func TestPolishUseAvoid_AcneEmptyTopUp_TreatmentPlusGentle(t *testing.T) {
+	t.Parallel()
+	modes := []struct {
+		name      string
+		sensitive bool
+		wantTreat string
+		locale    string
+	}{
+		{"vi_normal", false, "Gel rửa mặt có BHA (giúp thông thoáng lỗ chân lông)", "vi"},
+		{"en_normal", false, "BHA gel cleanser (helps clear pores)", "en"},
+		{"vi_sensitive", true, "Gel azelaic acid nhẹ (giảm mụn và đỏ)", "vi"},
+		{"en_sensitive", true, "Gentle azelaic acid gel (calms spots and redness)", "en"},
+	}
+	for _, m := range modes {
+		m := m
+		t.Run(m.name, func(t *testing.T) {
+			t.Parallel()
+			issues := []dto.OnboardingSkinIssue{{
+				ID: "acne", Why: "x", Use: []string{}, Avoid: []string{"a", "b"},
+			}}
+			opts := []func(*onboardingUseAvoidPolishParams){}
+			if m.sensitive {
+				opts = append(opts, withSensitive())
+			}
+			polishIssues(&issues, m.locale, opts...)
+			if len(issues[0].Use) != 2 {
+				t.Fatalf("use=%v", issues[0].Use)
+			}
+			if !onboardingIssueListItemIsAcneTreatment(issues[0].Use[0]) &&
+				!onboardingIssueListItemIsAcneTreatment(issues[0].Use[1]) {
+				t.Fatalf("missing treatment: %v", issues[0].Use)
+			}
+			hasPreferred := false
+			for _, u := range issues[0].Use {
+				if strings.EqualFold(u, capitalizeOnboardingIssueListItem(m.wantTreat)) ||
+					onboardingIssueListItemsSemanticallyDuplicate(u, m.wantTreat) {
+					hasPreferred = true
+				}
+			}
+			if !hasPreferred {
+				t.Fatalf("want preferred treatment %q in %v", m.wantTreat, issues[0].Use)
+			}
+			nTreat := 0
+			for _, u := range issues[0].Use {
+				if onboardingIssueListItemIsAcneTreatment(u) {
+					nTreat++
+				}
+			}
+			if nTreat != 1 {
+				t.Fatalf("want 1 treatment got %d: %v", nTreat, issues[0].Use)
+			}
+		})
 	}
 }
 
@@ -614,6 +697,21 @@ func TestPolishUseAvoid_RednessLight_DropsRetinolOnNonAcne(t *testing.T) {
 	}
 }
 
+func TestOnboardingRetinolPregnancyCaveat_IndependentOfSchedule(t *testing.T) {
+	t.Parallel()
+	item := onboardingEnsureRetinolPregnancyNote("Kem retinol nhẹ buổi tối (2–3 tối mỗi tuần)", "vi")
+	if !onboardingListItemHasRetinolPregnancyCaveat(item) {
+		t.Fatalf("should append pregnancy: %q", item)
+	}
+	idem := onboardingEnsureRetinolPregnancyNote(item, "vi")
+	if idem != item {
+		t.Fatalf("not idempotent: %q vs %q", idem, item)
+	}
+	if onboardingListItemHasRetinolPregnancyCaveat("chỉ dùng 2–3 tối mỗi tuần") {
+		t.Fatal("schedule alone must not count as full caveat")
+	}
+}
+
 func TestScrubCoachingNotesSkinType_NegationWithLaUnchanged(t *testing.T) {
 	t.Parallel()
 	unchangedVI := []string{
@@ -623,6 +721,10 @@ func TestScrubCoachingNotesSkinType_NegationWithLaUnchanged(t *testing.T) {
 		"tưởng là da hỗn hợp",
 		"nghĩ là hỗn hợp",
 		"cho là da hỗn hợp",
+		"chả phải là da hỗn hợp",
+		"hổng phải hỗn hợp",
+		"đâu phải là hỗn hợp",
+		"không được gọi là da hỗn hợp",
 	}
 	for _, in := range unchangedVI {
 		got := scrubOnboardingCoachingNotesSkinType(in, "oily", "vi")

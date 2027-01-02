@@ -32,7 +32,6 @@ func finalizeOnboardingTileUseList(issueID string, items []string, seenUse *[]st
 	items = onboardingEnsureSingleExfoliantAcid(items, p.Locale)
 	items = onboardingTopUpUseListToCount(issueID, items, *seenUse, p)
 	items = onboardingEnforceUseContentRules(issueID, items, p, *seenUse)
-	items = onboardingEnsureAcneTreatmentOnTile(issueID, items, *seenUse, p)
 	for i := range items {
 		items[i] = onboardingClampOnboardingListItemLength(items[i])
 	}
@@ -123,49 +122,6 @@ func onboardingTopUpAvoidListToCount(issueID string, items []string, seen []stri
 	return items
 }
 
-func onboardingEnsureAcneTreatmentOnTile(issueID string, items []string, seen []string, p onboardingUseAvoidPolishParams) []string {
-	if issueID != "acne" || onboardingIssueListHasAcneTreatment(items) {
-		return items
-	}
-	repl := ""
-	if p.SensitiveSkin {
-		repl = onboardingSensitiveReplacementForIssue("acne", p.Locale, append(seen, items...))
-	} else {
-		for _, cand := range onboardingIssueUseAvoidCandidates(issueID, true, p.Locale) {
-			if onboardingIssueListItemIsAcneTreatment(cand) {
-				repl = cand
-				break
-			}
-		}
-	}
-	if repl == "" {
-		return items
-	}
-	if itemSeenOrDuplicate(repl, append(seen, items...)) {
-		pool := onboardingSensitiveAcneUseVI
-		if stringsEqualFoldLocale(p.Locale, "en") {
-			pool = onboardingSensitiveAcneUseEN
-		}
-		for _, cand := range pool {
-			if !itemSeenOrDuplicate(cand, append(seen, items...)) {
-				repl = cand
-				break
-			}
-		}
-	}
-	for i := range items {
-		if !onboardingIssueListItemIsAcneTreatment(items[i]) {
-			items[i] = repl
-			return items
-		}
-	}
-	if len(items) < maxOnboardingIssueListItems {
-		return append(items, repl)
-	}
-	items[len(items)-1] = repl
-	return items
-}
-
 func onboardingTopUpCandidateAllowed(cand, issueID string, items []string, seen []string, isUse bool, p onboardingUseAvoidPolishParams) bool {
 	cand = strings.TrimSpace(cand)
 	if cand == "" || onboardingIssueListItemIsBanned(cand, p.Locale) {
@@ -179,6 +135,25 @@ func onboardingTopUpCandidateAllowed(cand, issueID string, items []string, seen 
 	}
 	if isUse && onboardingIssueListHasExfoliantAcid(items) && onboardingIssueListItemIsExfoliantAcid(cand) {
 		return false
+	}
+	if issueID == "acne" && isUse && onboardingIssueListItemIsAcneTreatment(cand) {
+		if onboardingIssueListHasAcneTreatment(items) {
+			return false
+		}
+		if onboardingIssueListItemIsBenzoyl(cand) {
+			for _, it := range items {
+				if onboardingIssueListItemIsAcneTreatment(it) && !onboardingIssueListItemIsBenzoyl(it) {
+					return false
+				}
+			}
+		}
+		if !onboardingIssueListItemIsBenzoyl(cand) && onboardingIssueListItemIsAcneTreatment(cand) {
+			for _, it := range items {
+				if onboardingIssueListItemIsBenzoyl(it) {
+					return false
+				}
+			}
+		}
 	}
 	if itemSeenOrDuplicate(cand, append(seen, items...)) {
 		return false
@@ -209,9 +184,6 @@ func assertOnboardingSensitivePolishInvariants(t interface {
 			if p.RednessPresent && !p.SensitiveSkin && iss.ID != "acne" && onboardingIssueListItemBlockedRednessLight(u, iss.ID) {
 				t.Errorf("issue %q redness-light blocked in use: %q", iss.ID, u)
 			}
-		}
-		if iss.ID == "acne" && !onboardingIssueListHasAcneTreatment(iss.Use) {
-			t.Errorf("acne tile missing acne treatment: %v", iss.Use)
 		}
 		if countRetinolItems(iss.Use) > 1 {
 			t.Errorf("issue %q multiple retinol: %v", iss.ID, iss.Use)

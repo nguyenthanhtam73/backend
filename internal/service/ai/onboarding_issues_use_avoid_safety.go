@@ -97,12 +97,14 @@ func onboardingSensitiveReplacementUse(locale string, already []string) string {
 	return ""
 }
 
-func onboardingListItemHasRetinolCaveat(item string) bool {
+func onboardingListItemHasRetinolPregnancyCaveat(item string) bool {
 	low := strings.ToLower(item)
 	return strings.Contains(low, "mang thai") || strings.Contains(low, "pregnan") ||
-		strings.Contains(low, "2-3") || strings.Contains(low, "2–3") ||
-		strings.Contains(low, "tối mỗi tuần") || strings.Contains(low, "mỗi tuần") ||
-		strings.Contains(low, "nights/week") || strings.Contains(low, "nights per week")
+		strings.Contains(low, "not in pregnancy")
+}
+
+func onboardingListItemHasRetinolCaveat(item string) bool {
+	return onboardingListItemHasRetinolPregnancyCaveat(item)
 }
 
 func onboardingRetinolCaveatSuffix(locale string) string {
@@ -117,8 +119,8 @@ func onboardingEnsureRetinolPregnancyNote(item, locale string) string {
 	if !strings.Contains(key, "retinol") {
 		return item
 	}
-	if onboardingListItemHasRetinolCaveat(item) {
-		return onboardingClampOnboardingListItemLength(item)
+	if onboardingListItemHasRetinolPregnancyCaveat(item) {
+		return item
 	}
 	caveat := onboardingRetinolCaveatSuffix(locale)
 	head := strings.TrimSpace(strings.TrimRight(item, "."))

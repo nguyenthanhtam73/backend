@@ -9,7 +9,8 @@ import (
 
 var (
 	onboardingSkinTypeVIBlockTail = []string{
-		"không phải", "không hẳn", "chẳng phải", "trông như", "giống", "như", "tưởng là",
+		"không phải", "không hẳn", "chẳng phải", "chả phải", "hổng phải", "đâu phải",
+		"không được gọi là", "trông như", "giống", "như", "tưởng là",
 		"nghĩ là", "cho là", "có người nghĩ", "tưởng",
 	}
 	onboardingSkinTypeENBlockTail = []string{
