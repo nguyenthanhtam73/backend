@@ -428,6 +428,109 @@ func countExfoliantAcids(items []string) int {
 	return n
 }
 
+func TestPolishUseAvoid_SensitiveNoStrongActiveAfterFinalize(t *testing.T) {
+	t.Parallel()
+	issues := []dto.OnboardingSkinIssue{
+		{ID: "texture", Why: "x", Use: []string{"BHA nhẹ", "Retinol nồng độ thấp"}, Avoid: []string{"a", "b"}},
+		{ID: "acne", Why: "y", Use: []string{"Kem dưỡng có ceramide", "Sữa rửa mặt dịu nhẹ không hương liệu"}, Avoid: []string{"c", "d"}},
+		{ID: "redness", Why: "z", Use: []string{"Retinol"}, Avoid: []string{"e", "f"}},
+	}
+	polishIssues(&issues, "vi", withSensitive())
+	for _, iss := range issues {
+		for _, u := range iss.Use {
+			if onboardingIssueListItemIsStrongActive(u, "vi") {
+				t.Fatalf("issue %q strong active %q in %v", iss.ID, u, iss.Use)
+			}
+		}
+	}
+	useSet := map[string][]string{}
+	for _, iss := range issues {
+		for _, u := range iss.Use {
+			useSet[u] = append(useSet[u], iss.ID)
+		}
+	}
+	for item, ids := range useSet {
+		if len(ids) > 1 {
+			t.Fatalf("duplicate %q on tiles %v", item, ids)
+		}
+	}
+}
+
+func TestPolishUseAvoid_RetinolSingleItemAndNoteAfterTopUp(t *testing.T) {
+	t.Parallel()
+	issues := []dto.OnboardingSkinIssue{{
+		ID: "fine_lines", Why: "x",
+		Use:   []string{"Retinol nồng độ thấp"},
+		Avoid: []string{"a", "b"},
+	}}
+	polishIssues(&issues, "vi")
+	if countRetinolItems(issues[0].Use) > 1 {
+		t.Fatalf("multiple retinol: %v", issues[0].Use)
+	}
+	for _, u := range issues[0].Use {
+		if onboardingIssueListItemIsRetinol(u) && !strings.Contains(strings.ToLower(u), "mang thai") {
+			t.Fatalf("retinol missing note: %q", u)
+		}
+	}
+}
+
+func TestScrubCoachingNotesSkinType_LaHopKhongDa(t *testing.T) {
+	t.Parallel()
+	gotOily := scrubOnboardingCoachingNotesSkinType("Da bạn là hỗn hợp, vùng T bóng.", "oily", "vi")
+	if gotOily != "Da bạn là da dầu, vùng T bóng." {
+		t.Fatalf("oily: %q", gotOily)
+	}
+	gotDry := scrubOnboardingCoachingNotesSkinType("Da bạn là hỗn hợp.", "dry", "vi")
+	if gotDry != "Da bạn là da khô." {
+		t.Fatalf("dry: %q", gotDry)
+	}
+}
+
+func TestPolishUseAvoid_SensitiveFinalInvariant_Property(t *testing.T) {
+	t.Parallel()
+	poolVI := []string{
+		"BHA nhẹ", "Retinol nồng độ thấp", "Gel rửa mặt có BHA",
+		"Kem dưỡng có ceramide", "Tinh chất AHA", "Sữa rửa mặt dịu nhẹ không hương liệu",
+	}
+	poolEN := []string{
+		"low-strength BHA", "light retinol serum", "Gel cleanser with BHA",
+		"Moisturizer with ceramides", "glycolic AHA toner", "Fragrance-free gentle cleanser",
+	}
+	for _, locale := range []string{"vi", "en"} {
+		pool := poolVI
+		if locale == "en" {
+			pool = poolEN
+		}
+		for seed := 0; seed < 40; seed++ {
+			issues := randomOnboardingIssuesForSensitivePolish(seed, locale, pool)
+			p := onboardingUseAvoidPolishParams{Locale: locale, SensitiveSkin: true}
+			polishOnboardingIssuesUseAvoidLists(&issues, p)
+			assertOnboardingSensitivePolishInvariants(t, issues, locale)
+		}
+	}
+}
+
+func randomOnboardingIssuesForSensitivePolish(seed int, locale string, pool []string) []dto.OnboardingSkinIssue {
+	ids := onboardingAutofillCopyIDs
+	n := 1 + seed%(len(ids))
+	if n > 4 {
+		n = 4
+	}
+	var issues []dto.OnboardingSkinIssue
+	for j := 0; j < n; j++ {
+		id := ids[(seed+j*3)%len(ids)]
+		u0 := pool[(seed+j*5)%len(pool)]
+		u1 := pool[(seed+j*7+1)%len(pool)]
+		issues = append(issues, dto.OnboardingSkinIssue{
+			ID: id, Why: "x",
+			AutoFilled: (seed+j)%2 == 0,
+			Use:        []string{u0, u1},
+			Avoid:      []string{"avoid one", "avoid two"},
+		})
+	}
+	return issues
+}
+
 func TestPolishUseAvoid_SensitiveNoCrossTileDuplicateUse(t *testing.T) {
 	t.Parallel()
 	issues := []dto.OnboardingSkinIssue{

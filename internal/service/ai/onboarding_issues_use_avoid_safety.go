@@ -113,6 +113,34 @@ func onboardingEnsureRetinolPregnancyNote(item, locale string) string {
 	return strings.TrimRight(item, ".") + " (bắt đầu 2–3 tối/tuần, không dùng khi mang thai)"
 }
 
+func onboardingIssueListItemIsRetinol(item string) bool {
+	return strings.Contains(onboardingIssueListMatchKey(item), "retinol")
+}
+
+func onboardingIssueListHasRetinol(items []string) bool {
+	for _, item := range items {
+		if onboardingIssueListItemIsRetinol(item) {
+			return true
+		}
+	}
+	return false
+}
+
+func onboardingEnsureSingleRetinol(items []string) []string {
+	found := false
+	out := make([]string, 0, len(items))
+	for _, item := range items {
+		if onboardingIssueListItemIsRetinol(item) {
+			if found {
+				continue
+			}
+			found = true
+		}
+		out = append(out, item)
+	}
+	return out
+}
+
 func onboardingEnsureSingleExfoliantAcid(items []string, locale string) []string {
 	var bhaIdx, ahaIdx = -1, -1
 	for i, item := range items {

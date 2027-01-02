@@ -42,6 +42,7 @@ func scrubOnboardingCoachingNotesSkinTypeVI(notes, skinType string) string {
 		notes = onboardingSkinTypeReplaceAllGuardedVI(notes, "thuộc kiểu da hỗn hợp", "thuộc kiểu da dầu")
 		notes = onboardingSkinTypeReplaceAllGuardedVI(notes, "thuộc kiểu hỗn hợp", "thuộc kiểu da dầu")
 		notes = onboardingSkinTypeReplaceAllGuardedVI(notes, "là da hỗn hợp", "là da dầu")
+		notes = onboardingSkinTypeReplaceAllGuardedVI(notes, "là hỗn hợp", "là da dầu")
 		notes = onboardingSkinTypeReplaceAllGuardedVI(notes, "da hỗn hợp", "da dầu")
 	case "dry":
 		notes = onboardingSkinTypeReplaceAllGuardedVI(notes, "da hỗn hợp thiên dầu", "da khô")
@@ -52,6 +53,7 @@ func scrubOnboardingCoachingNotesSkinTypeVI(notes, skinType string) string {
 		notes = onboardingSkinTypeReplaceAllGuardedVI(notes, "thuộc kiểu da hỗn hợp", "thuộc kiểu da khô")
 		notes = onboardingSkinTypeReplaceAllGuardedVI(notes, "thuộc kiểu hỗn hợp", "thuộc kiểu da khô")
 		notes = onboardingSkinTypeReplaceAllGuardedVI(notes, "là da hỗn hợp", "là da khô")
+		notes = onboardingSkinTypeReplaceAllGuardedVI(notes, "là hỗn hợp", "là da khô")
 		notes = onboardingSkinTypeReplaceAllGuardedVI(notes, "da hỗn hợp", "da khô")
 	case "combo", "combination":
 		notes = onboardingSkinTypeReplaceAllGuardedVI(notes, "là da dầu", "là da hỗn hợp")

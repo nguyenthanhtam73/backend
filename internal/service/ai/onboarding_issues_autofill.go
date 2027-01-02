@@ -278,13 +278,14 @@ func capOnboardingIssuesPreservingAI(issues []dto.OnboardingSkinIssue) []dto.Onb
 	return issues
 }
 
-func dedupeOnboardingIssueListItemsAcrossTiles(issues []dto.OnboardingSkinIssue, locale string) {
+func dedupeOnboardingIssueListItemsAcrossTiles(issues []dto.OnboardingSkinIssue, p onboardingUseAvoidPolishParams) {
+	locale := p.Locale
 	idx := onboardingIssueTileProcessOrder(issues)
 	var seenUse, seenAvoid []string
 	for _, i := range idx {
-		issues[i].Use, seenUse = dedupeAutoOnboardingListForTile(issues[i].ID, issues[i].Use, seenUse, true, locale)
+		issues[i].Use, seenUse = dedupeAutoOnboardingListForTile(issues[i].ID, issues[i].Use, seenUse, true, p)
 		if issues[i].AutoFilled {
-			issues[i].Avoid, seenAvoid = dedupeAutoOnboardingListForTile(issues[i].ID, issues[i].Avoid, seenAvoid, false, locale)
+			issues[i].Avoid, seenAvoid = dedupeAutoOnboardingListForTile(issues[i].ID, issues[i].Avoid, seenAvoid, false, p)
 		} else {
 			issues[i].Avoid = topUpOnboardingIssueList(issues[i].ID, issues[i].Avoid, false, locale, seenAvoid)
 			seenAvoid = registerOnboardingListItemsSeen(seenAvoid, issues[i].Avoid)
@@ -323,7 +324,7 @@ func registerOnboardingListItemsSeen(seen, items []string) []string {
 	return seen
 }
 
-func dedupeAutoOnboardingListForTile(issueID string, items, seen []string, isUse bool, locale string) ([]string, []string) {
+func dedupeAutoOnboardingListForTile(issueID string, items, seen []string, isUse bool, p onboardingUseAvoidPolishParams) ([]string, []string) {
 	out := make([]string, 0, len(items))
 	var removed []string
 	for _, item := range items {
@@ -337,7 +338,7 @@ func dedupeAutoOnboardingListForTile(issueID string, items, seen []string, isUse
 		}
 		out = append(out, item)
 	}
-	out = topUpOnboardingIssueListWithRemoved(issueID, out, removed, isUse, locale, seen, false)
+	out = topUpOnboardingIssueListWithRemoved(issueID, out, removed, isUse, p, seen)
 	seen = registerOnboardingListItemsSeen(seen, out)
 	return out, seen
 }

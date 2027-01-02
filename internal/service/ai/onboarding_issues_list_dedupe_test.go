@@ -49,7 +49,7 @@ func TestDedupeOnboardingIssueItems_PrefixDupVsDifferentProductKept(t *testing.T
 		{ID: "a", Why: "x", Use: []string{"Kem dưỡng dạng gel mỏng nhẹ"}, Avoid: []string{}},
 		{ID: "b", Why: "y", AutoFilled: true, Use: []string{"Kem dưỡng dạng kem đặc hơn"}, Avoid: []string{}},
 	}
-	dedupeOnboardingIssueListItemsAcrossTiles(issues, "vi")
+	dedupeOnboardingIssueListItemsAcrossTiles(issues, onboardingUseAvoidPolishParams{Locale: "vi"})
 	if len(issues[0].Use) != 1 || len(issues[1].Use) != 1 {
 		t.Fatalf("gel vs kem must both stay: %+v", issues)
 	}
