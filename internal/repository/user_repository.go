@@ -166,6 +166,25 @@ func (r *GormUserRepository) SaveReminderEmailState(
 	).Error
 }
 
+// SuppressReminderEmail sets email_reminder_suppressed_at when still unset (idempotent).
+func (r *GormUserRepository) SuppressReminderEmail(ctx context.Context, userID uuid.UUID, at time.Time) error {
+	db, err := r.dbOrErr()
+	if err != nil {
+		return err
+	}
+	if userID == uuid.Nil {
+		return fmt.Errorf("user id required")
+	}
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
+	return db.WithContext(ctx).Exec(
+		`UPDATE users SET email_reminder_suppressed_at = ?
+		 WHERE id = ? AND deleted_at IS NULL AND email_reminder_suppressed_at IS NULL`,
+		at, userID,
+	).Error
+}
+
 // SetReminderSchedule writes the per-user reminder schedule. A nil pointer
 // leaves that column unchanged. enabled nil means "never set" only when the
 // column is still NULL; this method does not clear a stored value back to NULL.

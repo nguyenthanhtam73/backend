@@ -12,13 +12,15 @@ import (
 type ExcludeReason string
 
 const (
-	ExcludeNone         ExcludeReason = ""
-	ExcludeUnsubscribed ExcludeReason = "email_unsubscribed"
-	ExcludeNoEmail      ExcludeReason = "no_email"
-	ExcludeInvalidEmail ExcludeReason = "invalid_email"
-	ExcludeTestAccount  ExcludeReason = "test_account"
-	ExcludeStaff        ExcludeReason = "staff"
-	ExcludeInactive     ExcludeReason = "inactive"
+	ExcludeNone               ExcludeReason = ""
+	ExcludeUnsubscribed       ExcludeReason = "email_unsubscribed"
+	ExcludeNoEmail            ExcludeReason = "no_email"
+	ExcludeInvalidEmail       ExcludeReason = "invalid_email"
+	ExcludeTestAccount        ExcludeReason = "test_account"
+	ExcludeStaff              ExcludeReason = "staff"
+	ExcludeInactive           ExcludeReason = "inactive"
+	ExcludeReminderSuppressed ExcludeReason = "reminder_suppressed"
+	ExcludePlusAddress        ExcludeReason = "plus_address"
 )
 
 // StaffFilter matches the new-user funnel staff rule (CanSkinReviewEmail).
@@ -32,12 +34,18 @@ func ExcludeUser(u *domain.User, staff StaffFilter) ExcludeReason {
 	if u.EmailUnsubscribedAt != nil {
 		return ExcludeUnsubscribed
 	}
+	if u.EmailReminderSuppressedAt != nil {
+		return ExcludeReminderSuppressed
+	}
 	addr := strings.TrimSpace(u.Email)
 	if addr == "" {
 		return ExcludeNoEmail
 	}
 	if _, err := mail.ParseAddress(addr); err != nil {
 		return ExcludeInvalidEmail
+	}
+	if emailLocalPartContainsPlus(addr) {
+		return ExcludePlusAddress
 	}
 	if testaccount.IsTestAccount(addr) {
 		return ExcludeTestAccount
@@ -46,4 +54,15 @@ func ExcludeUser(u *domain.User, staff StaffFilter) ExcludeReason {
 		return ExcludeStaff
 	}
 	return ExcludeNone
+}
+
+// emailLocalPartContainsPlus reports whether the mailbox local part contains '+'.
+func emailLocalPartContainsPlus(addr string) bool {
+	addr = strings.TrimSpace(addr)
+	at := strings.LastIndex(addr, "@")
+	local := addr
+	if at >= 0 {
+		local = addr[:at]
+	}
+	return strings.Contains(local, "+")
 }

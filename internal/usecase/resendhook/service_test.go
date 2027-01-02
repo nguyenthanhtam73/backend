@@ -1,0 +1,118 @@
+package resendhook
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"testing"
+	"time"
+
+	"github.com/dadiary/backend/internal/domain"
+	"github.com/dadiary/backend/internal/repository"
+	"github.com/glebarez/sqlite"
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
+)
+
+func setupResendHook(t *testing.T, secret string) (*Service, *gorm.DB) {
+	t.Helper()
+	db, err := gorm.Open(sqlite.Open("file:resendhook_"+uuid.NewString()+"?mode=memory&cache=shared"), &gorm.Config{
+		Logger: logger.Discard,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(&domain.User{}, &domain.EmailSendReceipt{}, &domain.EmailEngagementEvent{}); err != nil {
+		t.Fatal(err)
+	}
+	users := repository.NewUserRepository(db)
+	svc := NewService(secret, repository.NewEmailEngagementRepository(db), repository.NewEmailSendReceiptRepository(db), users)
+	svc.SetClock(func() time.Time { return time.Unix(1700000000, 0) })
+	return svc, db
+}
+
+func signTestResendBody(t *testing.T, id, ts string, body []byte) string {
+	t.Helper()
+	key, err := base64.StdEncoding.DecodeString("ERERERERERERERERERERERERERERERER")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte(id + "." + ts + "."))
+	mac.Write(body)
+	return "v1," + base64.StdEncoding.EncodeToString(mac.Sum(nil))
+}
+
+func TestResendHook_HardBounceSuppressesUser(t *testing.T) {
+	svc, db := setupResendHook(t, "whsec_ERERERERERERERERERERERERERERERER")
+	ctx := context.Background()
+	users := repository.NewUserRepository(db)
+	u := &domain.User{Email: "bounce@test.com", Username: "bounce", IsActive: true}
+	if err := users.Create(context.Background(), u); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&domain.EmailSendReceipt{
+		UserID: u.ID, Kind: "d1", ResendEmailID: "re_b1", CreatedAt: time.Now().UTC(),
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	body := []byte(`{"type":"email.bounced","created_at":"2023-11-14T22:13:20Z","data":{"email_id":"re_b1","to":"bounce@test.com","bounce":{"type":"Permanent"}}}`)
+	sig := signTestResendBody(t, "msg_b1", "1700000000", body)
+	out, err := svc.Handle(ctx, "msg_b1", "1700000000", sig, body)
+	if err != nil || !out.Stored {
+		t.Fatalf("out=%+v err=%v", out, err)
+	}
+	loaded, err := users.GetByID(context.Background(), u.ID)
+	if err != nil || loaded == nil || loaded.EmailReminderSuppressedAt == nil {
+		t.Fatalf("expected suppression loaded=%+v err=%v", loaded, err)
+	}
+}
+
+func TestResendHook_SoftBounceDoesNotSuppress(t *testing.T) {
+	svc, db := setupResendHook(t, "whsec_ERERERERERERERERERERERERERERERER")
+	ctx := context.Background()
+	u := &domain.User{Email: "soft@test.com", Username: "soft", IsActive: true}
+	if err := db.Create(u).Error; err != nil {
+		t.Fatal(err)
+	}
+	body := []byte(`{"type":"email.bounced","created_at":"2023-11-14T22:13:20Z","data":{"email_id":"re_s1","to":"soft@test.com","bounce":{"type":"Temporary"}}}`)
+	sig := signTestResendBody(t, "msg_s1", "1700000000", body)
+	out, err := svc.Handle(ctx, "msg_s1", "1700000000", sig, body)
+	if err != nil || !out.Ignored {
+		t.Fatalf("out=%+v err=%v", out, err)
+	}
+	var loaded domain.User
+	if err := db.First(&loaded, "id = ?", u.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if loaded.EmailReminderSuppressedAt != nil {
+		t.Fatal("soft bounce must not suppress")
+	}
+}
+
+func TestResendHook_ComplaintSuppressesUser(t *testing.T) {
+	svc, db := setupResendHook(t, "whsec_ERERERERERERERERERERERERERERERER")
+	ctx := context.Background()
+	users := repository.NewUserRepository(db)
+	u := &domain.User{Email: "spam@test.com", Username: "spam", IsActive: true}
+	if err := users.Create(context.Background(), u); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&domain.EmailSendReceipt{
+		UserID: u.ID, Kind: "d1", ResendEmailID: "re_c1", CreatedAt: time.Now().UTC(),
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	body := []byte(`{"type":"email.complained","created_at":"2023-11-14T22:13:20Z","data":{"email_id":"re_c1","to":"spam@test.com"}}`)
+	sig := signTestResendBody(t, "msg_c1", "1700000000", body)
+	out, err := svc.Handle(ctx, "msg_c1", "1700000000", sig, body)
+	if err != nil || !out.Stored {
+		t.Fatalf("out=%+v err=%v", out, err)
+	}
+	loaded, err := users.GetByID(context.Background(), u.ID)
+	if err != nil || loaded == nil || loaded.EmailReminderSuppressedAt == nil {
+		t.Fatalf("complaint should suppress loaded=%+v err=%v", loaded, err)
+	}
+}

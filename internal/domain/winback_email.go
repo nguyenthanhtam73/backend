@@ -42,3 +42,11 @@ type WinbackEmailRunDay struct {
 }
 
 func (WinbackEmailRunDay) TableName() string { return "winback_email_run_days" }
+
+// WinbackEmailDryRunDay records a disabled-flag dry run for one VN date.
+type WinbackEmailDryRunDay struct {
+	VnDate     string    `gorm:"type:date;primaryKey"`
+	FinishedAt time.Time `gorm:"not null"`
+}
+
+func (WinbackEmailDryRunDay) TableName() string { return "winback_email_dry_run_days" }

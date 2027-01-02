@@ -9,7 +9,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// sortCandidatesByUrgency orders users so day-7 steps go first, then day-3, then day-1.
+// sortCandidatesByUrgency orders users so day-1 steps go first, then day-3, then day-7.
 // Newest signup wins within the same step tier. Users with no due step sort last.
 func sortCandidatesByUrgency(users []domain.User, today time.Time, sentFor func(uuid.UUID) map[int]bool) []domain.User {
 	if len(users) < 2 {
@@ -38,11 +38,11 @@ func candidateSortKey(u domain.User, today time.Time, sentFor func(uuid.UUID) ma
 	sent := sentFor(u.ID)
 	if step, ok := SelectNextStep(days, sent); ok {
 		switch step {
-		case StepD7:
+		case StepD1:
 			tier = 0
 		case StepD3:
 			tier = 1
-		case StepD1:
+		case StepD7:
 			tier = 2
 		}
 	}

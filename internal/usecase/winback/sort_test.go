@@ -29,12 +29,12 @@ func TestSortCandidatesByUrgency_FullOrderSixUsers(t *testing.T) {
 		{"d1b@users.fixture.net", vnAt(2026, 10, 7, 8, 0), 2},
 	}
 	wantOrder := []string{
-		"d7a@users.fixture.net",
-		"d7b@users.fixture.net",
-		"d3a@users.fixture.net",
-		"d3b@users.fixture.net",
 		"d1a@users.fixture.net",
 		"d1b@users.fixture.net",
+		"d3a@users.fixture.net",
+		"d3b@users.fixture.net",
+		"d7a@users.fixture.net",
+		"d7b@users.fixture.net",
 	}
 
 	users := make([]domain.User, len(specs))
@@ -72,8 +72,8 @@ func TestSortCandidatesByUrgency_FullOrderSixUsers(t *testing.T) {
 		t.Fatalf("cap 4 on 6: %+v mails=%d", res, len(mailer.sent))
 	}
 	wantSent := []string{
-		"d7a@users.fixture.net",
-		"d7b@users.fixture.net",
+		"d1a@users.fixture.net",
+		"d1b@users.fixture.net",
 		"d3a@users.fixture.net",
 		"d3b@users.fixture.net",
 	}
@@ -90,12 +90,12 @@ func TestSortCandidatesByUrgency_PropertyShuffle(t *testing.T) {
 		signup time.Time
 		tier   int
 	}{
-		{vnAt(2026, 10, 1, 12, 0), 0},
-		{vnAt(2026, 10, 1, 8, 0), 0},
+		{vnAt(2026, 10, 7, 10, 0), 0},
+		{vnAt(2026, 10, 7, 6, 0), 0},
 		{vnAt(2026, 10, 5, 11, 0), 1},
 		{vnAt(2026, 10, 5, 7, 0), 1},
-		{vnAt(2026, 10, 7, 10, 0), 2},
-		{vnAt(2026, 10, 7, 6, 0), 2},
+		{vnAt(2026, 10, 1, 12, 0), 2},
+		{vnAt(2026, 10, 1, 8, 0), 2},
 	}
 	base := make([]domain.User, len(specs))
 	for i, sp := range specs {

@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/url"
 	"strings"
@@ -106,6 +105,13 @@ func (s *Service) DeliverWinbackEmails(ctx context.Context) (DeliveryResult, err
 	since := s.clock().UTC().Add(-24 * time.Hour)
 
 	if !s.enabled {
+		dryClosed, err := s.steps.IsDryRunDayClosed(ctx, vnToday)
+		if err != nil {
+			return out, err
+		}
+		if dryClosed {
+			return out, nil
+		}
 		cands, err := s.steps.ListCandidates(ctx, today, 5000)
 		if err != nil {
 			return out, err
@@ -114,6 +120,9 @@ func (s *Service) DeliverWinbackEmails(ctx context.Context) (DeliveryResult, err
 		out.DryRun = dry
 		out.Candidates = len(cands)
 		slog.Info("winback_email_job: disabled — dry run only", "eligible", dry, "candidates", len(cands))
+		if err := s.steps.CloseDryRunDay(ctx, vnToday); err != nil {
+			return out, err
+		}
 		return out, nil
 	}
 
@@ -146,6 +155,7 @@ func (s *Service) DeliverWinbackEmails(ctx context.Context) (DeliveryResult, err
 	}
 	if sentToday >= int64(s.dailyCap) {
 		slog.Info("winback_email_job: daily cap reached", "sent_today", sentToday, "cap", s.dailyCap)
+		_ = s.persistRunDay(vnToday, false)
 		return out, nil
 	}
 
@@ -160,28 +170,13 @@ func (s *Service) DeliverWinbackEmails(ctx context.Context) (DeliveryResult, err
 		return sent
 	})
 
-	var (
-		stopErr    error
-		runEntered bool
-		halted     bool
-	)
-	defer func() {
-		if runEntered {
-			if err := s.persistRunDay(vnToday, halted); err != nil {
-				slog.Error("winback_email_job: close run day failed", "vn_date", vnToday, "err", err)
-			}
-		}
-	}()
-
-	runEntered = true
+	closePass := false
 	for i := range users {
 		if err := ctx.Err(); err != nil {
 			return out, err
 		}
 		if sentToday >= int64(s.dailyCap) {
-			break
-		}
-		if stopErr != nil {
+			closePass = true
 			break
 		}
 		u := &users[i]
@@ -206,14 +201,7 @@ func (s *Service) DeliverWinbackEmails(ctx context.Context) (DeliveryResult, err
 
 		if sent, err := s.deliverOne(ctx, u, step, since, vnToday); err != nil {
 			if errors.Is(err, ErrResendCeiling) {
-				break
-			}
-			if errors.Is(err, ErrStopWinbackRun) {
-				stopErr = err
-				halted = true
-				if err := s.persistRunDay(vnToday, true); err != nil {
-					slog.Error("winback_email_job: persist halt failed", "vn_date", vnToday, "err", err)
-				}
+				closePass = true
 				break
 			}
 			out.EmailFailed++
@@ -225,6 +213,14 @@ func (s *Service) DeliverWinbackEmails(ctx context.Context) (DeliveryResult, err
 			out.EmailSkipped++
 		}
 	}
+	if ctx.Err() == nil && !closePass {
+		closePass = true
+	}
+	if closePass {
+		if err := s.persistRunDay(vnToday, false); err != nil {
+			slog.Error("winback_email_job: close run day failed", "vn_date", vnToday, "err", err)
+		}
+	}
 
 	slog.Info("winback_email_job: end",
 		"candidates", out.Candidates,
@@ -232,11 +228,8 @@ func (s *Service) DeliverWinbackEmails(ctx context.Context) (DeliveryResult, err
 		"email_skipped", out.EmailSkipped,
 		"email_failed", out.EmailFailed,
 	)
-	return out, stopErr
+	return out, nil
 }
-
-// ErrStopWinbackRun ends the evening pass early after a provider send failure.
-var ErrStopWinbackRun = errors.New("winback: stop run for provider fault")
 
 // ErrResendCeiling means the shared daily send budget is full (no provider error).
 var ErrResendCeiling = errors.New("winback: shared resend ceiling")
@@ -359,21 +352,28 @@ func (s *Service) deliverOne(ctx context.Context, u *domain.User, step Step, sin
 		Unsubscribe: unsub,
 	})
 	if err != nil {
-		_ = s.steps.ReleaseStep(ctx, u.ID, int(step))
-		_ = s.daily.Release(ctx, u.ID, vnToday)
 		if errors.Is(err, email.ErrNotConfigured) {
+			_ = s.steps.ReleaseStep(ctx, u.ID, int(step))
+			_ = s.daily.Release(ctx, u.ID, vnToday)
 			return false, nil
 		}
 		class := email.Classify(err)
-		if class == email.FailureTransient || class == email.FailureRejection {
-			slog.Error("winback_email_job: send failed — stopping run",
+		if class == email.FailurePermanent {
+			slog.Info("winback_email_job: invalid recipient — releasing claim",
 				"user_id", u.ID.String(),
 				"step", int(step),
-				"err", err,
 			)
-			return false, fmt.Errorf("%w: %v", ErrStopWinbackRun, err)
+			_ = s.steps.ReleaseStep(ctx, u.ID, int(step))
+			_ = s.daily.Release(ctx, u.ID, vnToday)
+			return false, nil
 		}
-		return false, err
+		slog.Warn("winback_email_job: ambiguous send outcome — keeping step claim",
+			"user_id", u.ID.String(),
+			"step", int(step),
+			"class", class,
+			"err", err,
+		)
+		return false, nil
 	}
 	_ = providerID
 	slog.Info("winback_email_job: sent",
