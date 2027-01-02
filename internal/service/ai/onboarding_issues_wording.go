@@ -1,7 +1,6 @@
 package ai
 
 import (
-	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -108,10 +107,76 @@ func replaceStandaloneOnboardingThamPhrases(s, label string) string {
 	for {
 		next := replaceOneStandaloneOnboardingThamPhrase(s, label)
 		if next == s {
-			return collapseDuplicateOnboardingLabels(s, label)
+			return polishOnboardingDarkSpotsLabelWording(s, label)
 		}
 		s = next
 	}
+}
+
+func polishOnboardingDarkSpotsLabelWording(s, label string) string {
+	s = dropNheAfterOnboardingLabel(s, label)
+	return collapseDuplicateOnboardingLabels(s, label)
+}
+
+func onboardingRuneIsLabelBoundary(r rune) bool {
+	return r == utf8.RuneError || unicode.IsSpace(r) || unicode.IsPunct(r)
+}
+
+func onboardingLabelHasBoundaryBefore(s string, start int) bool {
+	if start <= 0 {
+		return true
+	}
+	r, _ := utf8.DecodeLastRuneInString(s[:start])
+	return onboardingRuneIsLabelBoundary(r)
+}
+
+func onboardingLabelHasBoundaryAfter(s string, end int) bool {
+	if end >= len(s) {
+		return true
+	}
+	r, _ := utf8.DecodeRuneInString(s[end:])
+	return onboardingRuneIsLabelBoundary(r)
+}
+
+func boundedLabelAt(s, label string, from int) (start, end int, ok bool) {
+	if from < 0 || from > len(s) {
+		return 0, 0, false
+	}
+	tail := s[from:]
+	for _, r := range allSubstringRangesInsensitive(tail, label) {
+		start = from + r[0]
+		end = from + r[1]
+		if onboardingLabelHasBoundaryBefore(s, start) && onboardingLabelHasBoundaryAfter(s, end) {
+			return start, end, true
+		}
+	}
+	return 0, 0, false
+}
+
+func skipUnicodeSpaces(s string, i int) int {
+	for i < len(s) {
+		r, sz := utf8.DecodeRuneInString(s[i:])
+		if !unicode.IsSpace(r) {
+			break
+		}
+		i += sz
+	}
+	return i
+}
+
+func matchOnboardingDuplicateLabelSep(s string, i int, sepCore string) (end int, ok bool) {
+	i = skipUnicodeSpaces(s, i)
+	if sepCore == "," {
+		if i >= len(s) || s[i] != ',' {
+			return 0, false
+		}
+		return skipUnicodeSpaces(s, i+1), true
+	}
+	wordEnd, ok := atWholeWordFold(s, i, sepCore)
+	if !ok {
+		return 0, false
+	}
+	return skipUnicodeSpaces(s, wordEnd), true
 }
 
 func collapseDuplicateOnboardingLabels(s, label string) string {
@@ -119,23 +184,70 @@ func collapseDuplicateOnboardingLabels(s, label string) string {
 	if s == "" || label == "" {
 		return s
 	}
-	esc := regexp.QuoteMeta(label)
-	patterns := []string{
-		`(?is)(` + esc + `)\s+và\s+` + esc,
-		`(?is)(` + esc + `)\s*,\s*` + esc,
-		`(?is)(` + esc + `)\s+hoặc\s+` + esc,
-		`(?is)(` + esc + `)\s+hay\s+` + esc,
-	}
+	seps := []string{"và", ",", "hoặc", "hay"}
 	for {
-		next := s
-		for _, p := range patterns {
-			next = regexp.MustCompile(p).ReplaceAllString(next, "$1")
-		}
-		if next == s {
+		r1Start, r1End, r2End, ok := findDuplicateOnboardingLabelCollapse(s, label, seps)
+		if !ok {
 			return s
 		}
-		s = next
+		s = s[:r1Start] + s[r1Start:r1End] + s[r2End:]
 	}
+}
+
+func findDuplicateOnboardingLabelCollapse(s, label string, seps []string) (r1Start, r1End, r2End int, ok bool) {
+	for from := 0; from < len(s); {
+		r1Start, r1End, found := boundedLabelAt(s, label, from)
+		if !found {
+			from++
+			continue
+		}
+		for _, sep := range seps {
+			mid, ok := matchOnboardingDuplicateLabelSep(s, r1End, sep)
+			if !ok {
+				continue
+			}
+			r2Start, r2End, ok := boundedLabelAt(s, label, mid)
+			if ok && r2Start == mid {
+				return r1Start, r1End, r2End, true
+			}
+		}
+		from = r1End
+	}
+	return 0, 0, 0, false
+}
+
+func dropNheAfterOnboardingLabel(s, label string) string {
+	label = strings.TrimSpace(label)
+	if s == "" || label == "" {
+		return s
+	}
+	var b strings.Builder
+	from := 0
+	for {
+		_, end, ok := boundedLabelAt(s, label, from)
+		if !ok {
+			b.WriteString(s[from:])
+			break
+		}
+		b.WriteString(s[from:end])
+		j := end
+		if jTrim := skipUnicodeSpaces(s, end); jTrim < len(s) {
+			if nheEnd, ok := atWholeWordFold(s, jTrim, "nhẹ"); ok && onboardingLabelHasBoundaryAfter(s, nheEnd) {
+				j = skipUnicodeSpaces(s, nheEnd)
+				if j < len(s) {
+					r, _ := utf8.DecodeRuneInString(s[j:])
+					if unicode.IsLetter(r) && b.Len() > 0 {
+						last, _ := utf8.DecodeLastRuneInString(b.String())
+						if last != 0 && !unicode.IsSpace(last) {
+							b.WriteByte(' ')
+						}
+					}
+				}
+			}
+		}
+		from = j
+	}
+	return b.String()
 }
 
 func replaceOneStandaloneOnboardingThamPhrase(s, label string) string {
@@ -334,6 +446,10 @@ func postProcessOnboardingIssues(issues *[]dto.OnboardingSkinIssue, summary *str
 	copy(out, *issues)
 	for i := range out {
 		mergeOnboardingIssueZonesFromWhy(&out[i], locale)
+		if out[i].ID == "dark_spots" && out[i].Kind != "" && out[i].Label != "" &&
+			out[i].Kind != onboardingDarkSpotsKindPostAcne && strings.EqualFold(locale, "vi") {
+			out[i].Why = alignDarkSpotsWhyWithKind(out[i].Why, out[i].Kind, out[i].Label, locale)
+		}
 	}
 	out = dropOnboardingDarkCircleOnlyIssues(out)
 	*issues = out
