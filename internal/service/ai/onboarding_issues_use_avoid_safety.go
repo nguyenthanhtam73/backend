@@ -7,10 +7,16 @@ import (
 var onboardingSensitiveGentleUseVI = []string{
 	"Kem dưỡng có ceramide",
 	"Sữa rửa mặt dịu nhẹ không hương liệu",
+	"Kem chống nắng khoáng cho da nhạy cảm",
+	"Tinh chất B5 panthenol làm dịu",
+	"Gel rau má làm dịu da",
 }
 var onboardingSensitiveGentleUseEN = []string{
 	"Moisturizer with ceramides",
 	"Fragrance-free gentle cleanser",
+	"Mineral sunscreen for sensitive skin",
+	"Panthenol B5 soothing serum",
+	"Centella soothing gel",
 }
 
 func applyOnboardingUseListSafety(items []string, p onboardingUseAvoidPolishParams) []string {
@@ -34,11 +40,26 @@ func applyOnboardingUseListSafety(items []string, p onboardingUseAvoidPolishPara
 			out[i] = onboardingEnsureRetinolPregnancyNote(out[i], p.Locale)
 		}
 	}
-	out = onboardingEnsureSingleExfoliantAcid(out, p.Locale)
-	if len(out) > maxOnboardingIssueListItems {
-		out = out[:maxOnboardingIssueListItems]
-	}
 	return out
+}
+
+func onboardingIssueListHasExfoliantAcid(items []string) bool {
+	for _, item := range items {
+		key := onboardingIssueListMatchKey(item)
+		if strings.Contains(key, "bha") || strings.Contains(key, "aha") ||
+			strings.Contains(key, "salicylic") || strings.Contains(key, "glycolic") ||
+			strings.Contains(key, "lactic acid") {
+			return true
+		}
+	}
+	return false
+}
+
+func onboardingIssueListItemIsExfoliantAcid(item string) bool {
+	key := onboardingIssueListMatchKey(item)
+	return strings.Contains(key, "bha") || strings.Contains(key, "aha") ||
+		strings.Contains(key, "salicylic") || strings.Contains(key, "glycolic") ||
+		strings.Contains(key, "lactic acid")
 }
 
 func onboardingIssueListItemIsStrongActive(item, locale string) bool {
@@ -50,6 +71,13 @@ func onboardingIssueListItemIsStrongActive(item, locale string) bool {
 		return true
 	}
 	return false
+}
+
+func onboardingSensitiveGentleCandidates(locale string) []string {
+	if stringsEqualFoldLocale(locale, "en") {
+		return append([]string(nil), onboardingSensitiveGentleUseEN...)
+	}
+	return append([]string(nil), onboardingSensitiveGentleUseVI...)
 }
 
 func onboardingSensitiveReplacementUse(locale string, already []string) string {

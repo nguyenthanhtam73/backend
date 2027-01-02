@@ -14,17 +14,8 @@ var (
 	onboardingSkinTypeENBlockTail = []string{
 		"not", "isn't", "is not", "looks like", "like", "seems", "seem like",
 	}
-	onboardingSkinTypeVIThienStrip = []*regexp.Regexp{
-		regexp.MustCompile(`(?i)\s*\(thiên\s+dầu\)`),
-		regexp.MustCompile(`(?i)\s*\(thiên\s+khô\)`),
-		regexp.MustCompile(`(?i)\s+thiên\s+dầu\b`),
-		regexp.MustCompile(`(?i)\s+thiên\s+khô\b`),
-	}
-	onboardingSkinTypeENThienStrip = []*regexp.Regexp{
-		regexp.MustCompile(`(?i)\s*\(oily-leaning\)`),
-		regexp.MustCompile(`(?i)\s*\(dry-leaning\)`),
-		regexp.MustCompile(`(?i)\s+leaning\s+oily\b`),
-		regexp.MustCompile(`(?i)\s+leaning\s+dry\b`),
+	onboardingSkinTypeBlockOptionalBeforeMatch = []string{
+		"", "là", "da", "là da", "a", "an", "the",
 	}
 )
 
@@ -45,24 +36,26 @@ func scrubOnboardingCoachingNotesSkinTypeVI(notes, skinType string) string {
 	case "oily":
 		notes = onboardingSkinTypeReplaceAllGuardedVI(notes, "da hỗn hợp thiên khô", "da dầu")
 		notes = onboardingSkinTypeReplaceAllGuardedVI(notes, "da hỗn hợp thiên dầu", "da dầu")
-		notes = onboardingSkinTypeReplaceAllGuardedVI(notes, "đang hỗn hợp", "đang dầu")
-		notes = onboardingSkinTypeReplaceRegexGuardedVI(notes, `(?i)thuộc\s+kiểu(\s+)(da\s+)?hỗn\s+hợp\b`, "thuộc kiểu${1}da dầu")
-		notes = onboardingSkinTypeReplaceRegexGuardedVI(notes, `(?i)thuộc(\s+)(loại\s+)?(da\s+)?hỗn\s+hợp\b`, "thuộc${1}da dầu")
-		notes = onboardingSkinTypeReplaceRegexGuardedVI(notes, `(?i)\blà(\s+)(da\s+)?hỗn\s+hợp\b`, "là${1}da dầu")
+		notes = onboardingSkinTypeReplaceAllGuardedVI(notes, "đang hỗn hợp", "là da dầu")
+		notes = onboardingSkinTypeReplaceAllGuardedVI(notes, "thuộc loại da hỗn hợp", "thuộc loại da dầu")
+		notes = onboardingSkinTypeReplaceAllGuardedVI(notes, "thuộc loại hỗn hợp", "thuộc loại da dầu")
+		notes = onboardingSkinTypeReplaceAllGuardedVI(notes, "thuộc kiểu da hỗn hợp", "thuộc kiểu da dầu")
+		notes = onboardingSkinTypeReplaceAllGuardedVI(notes, "thuộc kiểu hỗn hợp", "thuộc kiểu da dầu")
+		notes = onboardingSkinTypeReplaceAllGuardedVI(notes, "là da hỗn hợp", "là da dầu")
 		notes = onboardingSkinTypeReplaceAllGuardedVI(notes, "da hỗn hợp", "da dầu")
-		notes = onboardingSkinTypeStripThienAttachmentsVI(notes)
 	case "dry":
 		notes = onboardingSkinTypeReplaceAllGuardedVI(notes, "da hỗn hợp thiên dầu", "da khô")
 		notes = onboardingSkinTypeReplaceAllGuardedVI(notes, "da hỗn hợp thiên khô", "da khô")
-		notes = onboardingSkinTypeReplaceAllGuardedVI(notes, "đang hỗn hợp", "đang khô")
-		notes = onboardingSkinTypeReplaceRegexGuardedVI(notes, `(?i)thuộc\s+kiểu(\s+)(da\s+)?hỗn\s+hợp\b`, "thuộc kiểu${1}da khô")
-		notes = onboardingSkinTypeReplaceRegexGuardedVI(notes, `(?i)thuộc(\s+)(loại\s+)?(da\s+)?hỗn\s+hợp\b`, "thuộc${1}da khô")
-		notes = onboardingSkinTypeReplaceRegexGuardedVI(notes, `(?i)\blà(\s+)(da\s+)?hỗn\s+hợp\b`, "là${1}da khô")
+		notes = onboardingSkinTypeReplaceAllGuardedVI(notes, "đang hỗn hợp", "là da khô")
+		notes = onboardingSkinTypeReplaceAllGuardedVI(notes, "thuộc loại da hỗn hợp", "thuộc loại da khô")
+		notes = onboardingSkinTypeReplaceAllGuardedVI(notes, "thuộc loại hỗn hợp", "thuộc loại da khô")
+		notes = onboardingSkinTypeReplaceAllGuardedVI(notes, "thuộc kiểu da hỗn hợp", "thuộc kiểu da khô")
+		notes = onboardingSkinTypeReplaceAllGuardedVI(notes, "thuộc kiểu hỗn hợp", "thuộc kiểu da khô")
+		notes = onboardingSkinTypeReplaceAllGuardedVI(notes, "là da hỗn hợp", "là da khô")
 		notes = onboardingSkinTypeReplaceAllGuardedVI(notes, "da hỗn hợp", "da khô")
-		notes = onboardingSkinTypeStripThienAttachmentsVI(notes)
 	case "combo", "combination":
-		notes = onboardingSkinTypeReplaceRegexGuardedVI(notes, `(?i)\b(là|thuộc)(\s+)da(\s+)dầu\b`, "${1}${2}da hỗn hợp")
-		notes = onboardingSkinTypeReplaceRegexGuardedVI(notes, `(?i)thuộc\s+kiểu(\s+)(da\s+)?dầu\b`, "thuộc kiểu${1}da hỗn hợp")
+		notes = onboardingSkinTypeReplaceAllGuardedVI(notes, "là da dầu", "là da hỗn hợp")
+		notes = onboardingSkinTypeReplaceAllGuardedVI(notes, "thuộc kiểu da dầu", "thuộc kiểu da hỗn hợp")
 	}
 	return notes
 }
@@ -74,32 +67,29 @@ func scrubOnboardingCoachingNotesSkinTypeEN(notes, skinType string) string {
 		notes = onboardingSkinTypeReplaceAllGuardedEN(notes, "oily-leaning combination skin", "oily skin")
 		notes = onboardingSkinTypeReplaceAllGuardedEN(notes, "combination skin leaning oily", "oily skin")
 		notes = onboardingSkinTypeReplaceAllGuardedEN(notes, "dry-leaning combination skin", "oily skin")
-		notes = onboardingSkinTypeReplaceRegexGuardedEN(notes, `(?i)\b(your\s+skin\s+type\s+is|you\s+have)(\s+)combination\b`, "${1}${2}oily")
+		notes = onboardingSkinTypeReplaceRegexGuardedEN(notes, `(?i)(your\s+skin\s+type\s+is|you\s+have)(\s+)combination\b`, "${1}${2}oily")
 		notes = onboardingSkinTypeReplaceRegexGuardedEN(notes, `(?i)\b(is|are)(\s+)combination(\s+skin)?\b`, "${1}${2}oily${3}")
 		notes = onboardingSkinTypeReplaceRegexGuardedEN(notes, `(?i)\bcombination\s+skin\s+type\b`, "oily skin")
 		notes = onboardingSkinTypeReplaceAllGuardedEN(notes, "combination skin", "oily skin")
-		notes = onboardingSkinTypeStripThienAttachmentsEN(notes)
 	case "dry":
 		notes = onboardingSkinTypeReplaceAllGuardedEN(notes, "dry-leaning combination skin", "dry skin")
 		notes = onboardingSkinTypeReplaceAllGuardedEN(notes, "combination skin leaning dry", "dry skin")
 		notes = onboardingSkinTypeReplaceAllGuardedEN(notes, "combination skin", "dry skin")
-		notes = onboardingSkinTypeStripThienAttachmentsEN(notes)
 	case "combo", "combination":
 		notes = onboardingSkinTypeReplaceRegexGuardedEN(notes, `(?i)\b(you have|your skin type is)(\s+)oily(\s+skin)\b`, "${1}${2}combination${3}")
-		notes = onboardingSkinTypeReplaceRegexGuardedEN(notes, `(?i)\b(is|are)(\s+)combination\b`, "${1}${2}combination")
 	}
 	return notes
 }
 
 func onboardingSkinTypeReplaceAllGuardedVI(s, old, new string) string {
-	return onboardingSkinTypeReplaceAllGuarded(s, old, new, onboardingSkinTypeVIBlockTail)
+	return onboardingSkinTypeReplaceAllGuarded(s, old, new, onboardingSkinTypeVIBlockTail, true)
 }
 
 func onboardingSkinTypeReplaceAllGuardedEN(s, old, new string) string {
-	return onboardingSkinTypeReplaceAllGuarded(s, old, new, onboardingSkinTypeENBlockTail)
+	return onboardingSkinTypeReplaceAllGuarded(s, old, new, onboardingSkinTypeENBlockTail, false)
 }
 
-func onboardingSkinTypeReplaceAllGuarded(s, old, new string, blockTails []string) string {
+func onboardingSkinTypeReplaceAllGuarded(s, old, new string, blockTails []string, stripThienVI bool) string {
 	lower := strings.ToLower(s)
 	oldLow := strings.ToLower(old)
 	var b strings.Builder
@@ -124,12 +114,13 @@ func onboardingSkinTypeReplaceAllGuarded(s, old, new string, blockTails []string
 		}
 		b.WriteString(rep)
 		i = end
+		if stripThienVI {
+			i = onboardingSkinTypeSkipThienSuffixVI(s, i)
+		} else {
+			i = onboardingSkinTypeSkipThienSuffixEN(s, i)
+		}
 	}
 	return b.String()
-}
-
-func onboardingSkinTypeReplaceRegexGuardedVI(s, pattern, repl string) string {
-	return onboardingSkinTypeReplaceRegexGuarded(s, pattern, repl, onboardingSkinTypeVIBlockTail)
 }
 
 func onboardingSkinTypeReplaceRegexGuardedEN(s, pattern, repl string) string {
@@ -163,37 +154,95 @@ func onboardingSkinTypeReplaceRegexGuarded(s, pattern, repl string, blockTails [
 }
 
 func onboardingSkinTypeReplaceBlocked(s string, matchStart int, blockTails []string) bool {
-	before := strings.ToLower(strings.TrimSpace(s[:matchStart]))
-	if before == "" {
+	ctx := strings.ToLower(onboardingSkinTypeLocalContextBefore(s, matchStart))
+	if ctx == "" {
 		return false
 	}
 	for _, tail := range blockTails {
-		tail = strings.ToLower(strings.TrimSpace(tail))
-		if tail == "" {
-			continue
-		}
-		if strings.HasSuffix(before, tail) {
-			return true
-		}
-		if strings.Contains(before, tail+" ") {
+		if onboardingSkinTypeImmediateBlockedByTail(ctx, strings.ToLower(strings.TrimSpace(tail))) {
 			return true
 		}
 	}
 	return false
 }
 
-func onboardingSkinTypeStripThienAttachmentsVI(s string) string {
-	out := s
-	for _, re := range onboardingSkinTypeVIThienStrip {
-		out = re.ReplaceAllString(out, "")
+func onboardingSkinTypeLocalContextBefore(s string, matchStart int) string {
+	if matchStart <= 0 {
+		return ""
 	}
-	return strings.TrimSpace(out)
+	segment := s[:matchStart]
+	lowSeg := strings.ToLower(segment)
+	cut := 0
+	if i := strings.LastIndex(lowSeg, " nhưng mà "); i >= 0 {
+		cut = i + len(" nhưng mà ")
+	}
+	for i := cut; i < len(segment); i++ {
+		switch segment[i] {
+		case '.', ',', ';', ':', '!', '?':
+			cut = i + 1
+		}
+	}
+	return strings.TrimSpace(segment[cut:])
 }
 
-func onboardingSkinTypeStripThienAttachmentsEN(s string) string {
-	out := s
-	for _, re := range onboardingSkinTypeENThienStrip {
-		out = re.ReplaceAllString(out, "")
+func onboardingSkinTypeImmediateBlockedByTail(ctx, tail string) bool {
+	ctx = strings.TrimSpace(ctx)
+	if tail == "" || ctx == "" {
+		return false
 	}
-	return strings.TrimSpace(out)
+	if ctx == tail {
+		return true
+	}
+	if !strings.HasSuffix(ctx, tail) {
+		return false
+	}
+	if len(ctx) > len(tail) && ctx[len(ctx)-len(tail)-1] != ' ' {
+		return false
+	}
+	for _, opt := range onboardingSkinTypeBlockOptionalBeforeMatch {
+		if opt == "" {
+			return true
+		}
+		if ctx == tail+" "+opt {
+			return true
+		}
+		if strings.HasSuffix(ctx, " "+tail+" "+opt) {
+			return true
+		}
+	}
+	return true
+}
+
+func onboardingSkinTypeSkipThienSuffixVI(s string, pos int) int {
+	if pos < 0 || pos >= len(s) {
+		return pos
+	}
+	rest := s[pos:]
+	prefixes := []string{" thiên dầu", " thiên khô", " (thiên dầu)", " (thiên khô)"}
+	for _, p := range prefixes {
+		if len(rest) >= len(p) && strings.EqualFold(rest[:len(p)], p) {
+			end := pos + len(p)
+			if end >= len(s) || !unicode.IsLetter(rune(s[end])) {
+				return end
+			}
+		}
+	}
+	return pos
+}
+
+func onboardingSkinTypeSkipThienSuffixEN(s string, pos int) int {
+	if pos < 0 || pos >= len(s) {
+		return pos
+	}
+	rest := s[pos:]
+	prefixes := []string{" leaning oily", " leaning dry", " (oily-leaning)", " (dry-leaning)"}
+	for _, p := range prefixes {
+		if len(rest) >= len(p) && strings.EqualFold(rest[:len(p)], p) {
+			end := pos + len(p)
+			if end >= len(s) || !unicode.IsLetter(rune(s[end])) {
+				return end
+			}
+		}
+	}
+	return pos
 }

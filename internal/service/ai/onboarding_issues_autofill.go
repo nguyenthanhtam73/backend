@@ -282,13 +282,11 @@ func dedupeOnboardingIssueListItemsAcrossTiles(issues []dto.OnboardingSkinIssue,
 	idx := onboardingIssueTileProcessOrder(issues)
 	var seenUse, seenAvoid []string
 	for _, i := range idx {
+		issues[i].Use, seenUse = dedupeAutoOnboardingListForTile(issues[i].ID, issues[i].Use, seenUse, true, locale)
 		if issues[i].AutoFilled {
-			issues[i].Use, seenUse = dedupeAutoOnboardingListForTile(issues[i].ID, issues[i].Use, seenUse, true, locale)
 			issues[i].Avoid, seenAvoid = dedupeAutoOnboardingListForTile(issues[i].ID, issues[i].Avoid, seenAvoid, false, locale)
 		} else {
-			issues[i].Use = topUpOnboardingIssueList(issues[i].ID, issues[i].Use, true, locale, seenUse)
 			issues[i].Avoid = topUpOnboardingIssueList(issues[i].ID, issues[i].Avoid, false, locale, seenAvoid)
-			seenUse = registerOnboardingListItemsSeen(seenUse, issues[i].Use)
 			seenAvoid = registerOnboardingListItemsSeen(seenAvoid, issues[i].Avoid)
 		}
 		if issues[i].Use == nil {

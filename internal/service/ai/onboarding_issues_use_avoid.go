@@ -55,14 +55,36 @@ func polishOnboardingIssuesUseAvoidLists(issues *[]dto.OnboardingSkinIssue, p on
 		(*issues)[i].Use = stripBannedOnboardingIssueItems((*issues)[i].Use, locale)
 		(*issues)[i].Avoid = stripBannedOnboardingIssueItems((*issues)[i].Avoid, locale)
 	}
-	dedupeOnboardingIssueListItemsAcrossTiles(*issues, locale)
 	for i := range *issues {
 		(*issues)[i].Use = applyOnboardingUseListSafety((*issues)[i].Use, p)
+	}
+	dedupeOnboardingIssueListItemsAcrossTiles(*issues, locale)
+	for i := range *issues {
 		(*issues)[i].Use = normalizeOnboardingIssueListItemCasing((*issues)[i].Use)
 		(*issues)[i].Avoid = normalizeOnboardingIssueListItemCasing((*issues)[i].Avoid)
-		(*issues)[i].Use = ensureOnboardingIssueListCount((*issues)[i].ID, (*issues)[i].Use, true, p)
+		(*issues)[i].Use = ensureOnboardingIssueUseListCount((*issues)[i].ID, (*issues)[i].Use, p)
 		(*issues)[i].Avoid = ensureOnboardingIssueListCount((*issues)[i].ID, (*issues)[i].Avoid, false, p)
 	}
+}
+
+func ensureOnboardingIssueUseListCount(issueID string, items []string, p onboardingUseAvoidPolishParams) []string {
+	items = ensureOnboardingIssueListCount(issueID, items, true, p)
+	items = onboardingEnsureSingleExfoliantAcid(items, p.Locale)
+	if len(items) > maxOnboardingIssueListItems {
+		items = items[:maxOnboardingIssueListItems]
+	}
+	for len(items) < minOnboardingIssueListItems {
+		prev := len(items)
+		items = topUpOnboardingIssueListFiltered(issueID, items, nil, true, p, nil)
+		items = onboardingEnsureSingleExfoliantAcid(items, p.Locale)
+		if len(items) == prev {
+			break
+		}
+	}
+	if len(items) > maxOnboardingIssueListItems {
+		items = items[:maxOnboardingIssueListItems]
+	}
+	return items
 }
 
 func ensureOnboardingIssueListCount(issueID string, items []string, isUse bool, p onboardingUseAvoidPolishParams) []string {
@@ -140,6 +162,9 @@ func topUpOnboardingIssueListWithRemoved(issueID string, items, removed []string
 			if sensitiveUseOnly && onboardingIssueListItemIsStrongActive(cand, locale) {
 				continue
 			}
+			if isUse && onboardingIssueListHasExfoliantAcid(items) && onboardingIssueListItemIsExfoliantAcid(cand) {
+				continue
+			}
 			if itemSeenOrDuplicate(cand, append(seen, items...)) {
 				continue
 			}
@@ -147,6 +172,18 @@ func topUpOnboardingIssueListWithRemoved(issueID string, items, removed []string
 			added = true
 			if len(items) >= maxOnboardingIssueListItems {
 				break
+			}
+		}
+		if sensitiveUseOnly && isUse && len(items) < maxOnboardingIssueListItems {
+			for _, cand := range onboardingSensitiveGentleCandidates(locale) {
+				if itemSeenOrDuplicate(cand, append(seen, items...)) {
+					continue
+				}
+				items = append(items, cand)
+				added = true
+				if len(items) >= maxOnboardingIssueListItems {
+					break
+				}
 			}
 		}
 		if added {

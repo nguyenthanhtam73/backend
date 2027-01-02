@@ -235,7 +235,7 @@ func TestScrubCoachingNotesSkinType_GuardsAndPhrasing(t *testing.T) {
 		}
 	}
 	got := scrubOnboardingCoachingNotesSkinType("Da bạn đang hỗn hợp.", "oily", "vi")
-	if strings.Contains(got, "hỗn hợp") || !strings.Contains(got, "dầu") {
+	if got != "Da bạn là da dầu." {
 		t.Fatalf("đang hỗn hợp: %q", got)
 	}
 	gotThien := scrubOnboardingCoachingNotesSkinType("Da hỗn hợp thiên khô.", "oily", "vi")
@@ -343,17 +343,7 @@ func TestPolishUseAvoid_SingleExfoliantAcidPerTile(t *testing.T) {
 		Avoid: []string{"a", "b"},
 	}}
 	polishIssues(&issues, "vi")
-	var hasBHA, hasAHA bool
-	for _, u := range issues[0].Use {
-		k := onboardingIssueListMatchKey(u)
-		if strings.Contains(k, "bha") {
-			hasBHA = true
-		}
-		if strings.Contains(k, "aha") || strings.Contains(k, "glycolic") {
-			hasAHA = true
-		}
-	}
-	if hasBHA && hasAHA {
+	if countExfoliantAcids(issues[0].Use) > 1 {
 		t.Fatalf("both acids on tile: %v", issues[0].Use)
 	}
 }
@@ -369,6 +359,87 @@ func TestOnboardingIssueList_AlcoholDedupeKey(t *testing.T) {
 		if !onboardingIssueListItemsSemanticallyDuplicate(p[0], p[1]) {
 			t.Fatalf("alcohol not dup: %q vs %q", p[0], p[1])
 		}
+	}
+}
+
+func TestScrubCoachingNotesSkinType_GuardOnlyImmediateClause_VI(t *testing.T) {
+	t.Parallel()
+	in := "Lỗ chân lông trông như to hơn. Da bạn là da hỗn hợp."
+	got := scrubOnboardingCoachingNotesSkinType(in, "oily", "vi")
+	if got != "Lỗ chân lông trông như to hơn. Da bạn là da dầu." {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestScrubCoachingNotesSkinType_GuardOnlyImmediateClause_EN(t *testing.T) {
+	t.Parallel()
+	in := "It does not look red. Your skin is combination."
+	got := scrubOnboardingCoachingNotesSkinType(in, "oily", "en")
+	if strings.Contains(strings.ToLower(got), "combination") {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestScrubCoachingNotesSkinType_ThienStripOnlyAfterReplace(t *testing.T) {
+	t.Parallel()
+	zone := "Vùng chữ T thiên dầu. Da bạn là da hỗn hợp thiên khô."
+	got := scrubOnboardingCoachingNotesSkinType(zone, "oily", "vi")
+	want := "Vùng chữ T thiên dầu. Da bạn là da dầu."
+	if got != want {
+		t.Fatalf("got %q want %q", got, want)
+	}
+	unchanged := scrubOnboardingCoachingNotesSkinType("trông như da hỗn hợp thiên khô", "oily", "vi")
+	if unchanged != "trông như da hỗn hợp thiên khô" {
+		t.Fatalf("blocked phrase changed: %q", unchanged)
+	}
+}
+
+func TestScrubCoachingNotesSkinType_ThuocLoaiGrammar(t *testing.T) {
+	t.Parallel()
+	got := scrubOnboardingCoachingNotesSkinType("Da bạn thuộc loại hỗn hợp.", "oily", "vi")
+	if got != "Da bạn thuộc loại da dầu." {
+		t.Fatalf("thuộc loại: %q", got)
+	}
+}
+
+func TestPolishUseAvoid_SingleAcidAfterTopUp(t *testing.T) {
+	t.Parallel()
+	issues := []dto.OnboardingSkinIssue{{
+		ID: "texture", Why: "x",
+		Use:   []string{"Tẩy da chết AHA nhẹ", "BHA 2%"},
+		Avoid: []string{"a", "b"},
+	}}
+	polishIssues(&issues, "vi")
+	if len(issues[0].Use) != maxOnboardingIssueListItems {
+		t.Fatalf("len=%d use=%v", len(issues[0].Use), issues[0].Use)
+	}
+	if onboardingIssueListHasExfoliantAcid(issues[0].Use) && countExfoliantAcids(issues[0].Use) > 1 {
+		t.Fatalf("two acids: %v", issues[0].Use)
+	}
+}
+
+func countExfoliantAcids(items []string) int {
+	n := 0
+	for _, it := range items {
+		if onboardingIssueListItemIsExfoliantAcid(it) {
+			n++
+		}
+	}
+	return n
+}
+
+func TestPolishUseAvoid_SensitiveNoCrossTileDuplicateUse(t *testing.T) {
+	t.Parallel()
+	issues := []dto.OnboardingSkinIssue{
+		{ID: "texture", Why: "x", Use: []string{"BHA nhẹ", "Retinol nồng độ thấp"}, Avoid: []string{"a", "b"}},
+		{ID: "acne", Why: "y", Use: []string{"Kem dưỡng có ceramide", "Sữa rửa mặt dịu nhẹ không hương liệu"}, Avoid: []string{"c", "d"}},
+	}
+	polishIssues(&issues, "vi", withSensitive())
+	if len(issues[0].Use) != maxOnboardingIssueListItems || len(issues[1].Use) != maxOnboardingIssueListItems {
+		t.Fatalf("%+v", issues)
+	}
+	if strings.Join(issues[0].Use, "|") == strings.Join(issues[1].Use, "|") {
+		t.Fatalf("identical use lists: %+v", issues)
 	}
 }
 
