@@ -8,7 +8,7 @@ import (
 )
 
 var viCopyAllowedIngredientWords = []string{
-	"vitamin c", "niacinamide", "bha", "retinol", "gel",
+	"vitamin c", "niacinamide", "bha", "retinol", "gel", "ceramide",
 }
 
 var viCopyDisallowedEnglishWords = []string{
@@ -27,7 +27,8 @@ func TestAutofillCopyTable_CompleteRows(t *testing.T) {
 		if strings.TrimSpace(row.whyVI) == "" || strings.TrimSpace(row.whyEN) == "" {
 			t.Fatalf("id %q missing why", id)
 		}
-		if len(row.useVI) != 2 || len(row.useEN) != 2 || len(row.avoidVI) != 2 || len(row.avoidEN) != 2 {
+		if len(row.useVI) < minOnboardingIssueListTableCandidates || len(row.avoidVI) < minOnboardingIssueListTableCandidates ||
+			len(row.useEN) < minOnboardingIssueListTableCandidates || len(row.avoidEN) < minOnboardingIssueListTableCandidates {
 			t.Fatalf("id %q use/avoid counts: vi use=%d avoid=%d en use=%d avoid=%d",
 				id, len(row.useVI), len(row.avoidVI), len(row.useEN), len(row.avoidEN))
 		}

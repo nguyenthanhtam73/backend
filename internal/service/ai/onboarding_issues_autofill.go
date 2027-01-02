@@ -66,7 +66,7 @@ func autofillOnboardingIssues(p autofillOnboardingIssuesParams) ([]dto.Onboardin
 
 	sortAutofillOnboardingIssues(&out, p.UserConcerns, p.ModelOrder)
 	out = capOnboardingIssuesPreservingAI(out)
-	dedupeOnboardingIssueListItemsAcrossTiles(out)
+	polishOnboardingIssuesUseAvoidLists(&out, onboardingUseAvoidPolishParamsFromIssues(out, p.Locale))
 	sort.Strings(added)
 	return out, added, oilyRaised
 }
@@ -278,15 +278,17 @@ func capOnboardingIssuesPreservingAI(issues []dto.OnboardingSkinIssue) []dto.Onb
 	return issues
 }
 
-func dedupeOnboardingIssueListItemsAcrossTiles(issues []dto.OnboardingSkinIssue) {
+func dedupeOnboardingIssueListItemsAcrossTiles(issues []dto.OnboardingSkinIssue, p onboardingUseAvoidPolishParams) {
+	locale := p.Locale
+	idx := onboardingIssueTileProcessOrder(issues)
 	var seenUse, seenAvoid []string
-	for i := range issues {
+	for _, i := range idx {
+		issues[i].Use, seenUse = dedupeAutoOnboardingListForTile(issues[i].ID, issues[i].Use, seenUse, true, p)
 		if issues[i].AutoFilled {
-			issues[i].Use, seenUse = dedupeOnboardingIssueItemsAgainstSeen(issues[i].Use, seenUse)
-			issues[i].Avoid, seenAvoid = dedupeOnboardingIssueItemsAgainstSeen(issues[i].Avoid, seenAvoid)
+			issues[i].Avoid, seenAvoid = dedupeAutoOnboardingListForTile(issues[i].ID, issues[i].Avoid, seenAvoid, false, p)
 		} else {
-			seenUse = appendUniqueOnboardingIssueItems(seenUse, issues[i].Use)
-			seenAvoid = appendUniqueOnboardingIssueItems(seenAvoid, issues[i].Avoid)
+			issues[i].Avoid = topUpOnboardingIssueList(issues[i].ID, issues[i].Avoid, false, locale, seenAvoid)
+			seenAvoid = registerOnboardingListItemsSeen(seenAvoid, issues[i].Avoid)
 		}
 		if issues[i].Use == nil {
 			issues[i].Use = []string{}
@@ -295,6 +297,50 @@ func dedupeOnboardingIssueListItemsAcrossTiles(issues []dto.OnboardingSkinIssue)
 			issues[i].Avoid = []string{}
 		}
 	}
+}
+
+func onboardingIssueTileProcessOrder(issues []dto.OnboardingSkinIssue) []int {
+	idx := make([]int, len(issues))
+	for i := range idx {
+		idx[i] = i
+	}
+	sort.SliceStable(idx, func(a, b int) bool {
+		if issues[idx[a]].AutoFilled != issues[idx[b]].AutoFilled {
+			return !issues[idx[a]].AutoFilled
+		}
+		return idx[a] < idx[b]
+	})
+	return idx
+}
+
+func registerOnboardingListItemsSeen(seen, items []string) []string {
+	for _, item := range items {
+		item = strings.TrimSpace(item)
+		if item == "" || itemSeenOrDuplicate(item, seen) {
+			continue
+		}
+		seen = append(seen, item)
+	}
+	return seen
+}
+
+func dedupeAutoOnboardingListForTile(issueID string, items, seen []string, isUse bool, p onboardingUseAvoidPolishParams) ([]string, []string) {
+	out := make([]string, 0, len(items))
+	var removed []string
+	for _, item := range items {
+		item = strings.TrimSpace(item)
+		if item == "" {
+			continue
+		}
+		if itemSeenOrDuplicate(item, seen) {
+			removed = append(removed, item)
+			continue
+		}
+		out = append(out, item)
+	}
+	out = topUpOnboardingIssueListWithRemoved(issueID, out, removed, isUse, p, seen)
+	seen = registerOnboardingListItemsSeen(seen, out)
+	return out, seen
 }
 
 func appendUniqueOnboardingIssueItems(seen, items []string) []string {
@@ -345,16 +391,4 @@ func normalizeOnboardingIssueListItem(s string) string {
 	repl := strings.NewReplacer(",", " ", ".", " ", "(", " ", ")", " ", "–", " ", "-", " ", "—", " ")
 	s = repl.Replace(s)
 	return strings.Join(strings.Fields(s), " ")
-}
-
-func onboardingIssueListItemsSemanticallyDuplicate(a, b string) bool {
-	na := normalizeOnboardingIssueListItem(a)
-	nb := normalizeOnboardingIssueListItem(b)
-	if na == "" || nb == "" {
-		return false
-	}
-	if na == nb {
-		return true
-	}
-	return strings.HasPrefix(nb, na) || strings.HasPrefix(na, nb)
 }

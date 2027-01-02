@@ -280,8 +280,8 @@ func TestStripAffiliateResetsName(t *testing.T) {
 	in := []dto.ProductGuidanceItem{{
 		Step: "cleanse", Category: "cleanser",
 		NameOrCategory: "CeraVe · Foaming Cleanser",
-		Brand: "CeraVe", ProductName: "Foaming Cleanser",
-		Why: "CeraVe Foaming Cleanser fits oily skin.",
+		Brand:          "CeraVe", ProductName: "Foaming Cleanser",
+		Why:           "CeraVe Foaming Cleanser fits oily skin.",
 		AffiliateLink: "https://example.com", AffiliateProductID: "x",
 	}}
 	out := StripAffiliateFromProductGuidance(in, "en")
