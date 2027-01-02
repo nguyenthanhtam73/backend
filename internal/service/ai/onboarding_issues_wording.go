@@ -96,7 +96,13 @@ var onboardingThamProtectedSubstrings = []string{
 	"quầng thâm", "thâm quầng", "thâm sau mụn", "thâm mụn", "vết thâm mụn",
 }
 
-var onboardingThamReplacePhraseOrder = []string{"vết thâm", "đốm thâm"}
+var onboardingThamReplacePhraseOrder = []string{"mảng thâm", "vết thâm", "đốm thâm"}
+
+var onboardingDropNheAfterLabelNextWords = []string{"và", "hoặc", "hay"}
+
+var onboardingDropNheZonePrefixes = []string{"ở", "trên", "vùng", "quanh", "dưới"}
+
+var onboardingThamNegationPhrases = []string{"không có", "không thấy", "không còn"}
 
 // replaceStandaloneOnboardingThamPhrases swaps every replaceable thâm phrase for label; idempotent when label is in the protected set.
 func replaceStandaloneOnboardingThamPhrases(s, label string) string {
@@ -232,7 +238,8 @@ func dropNheAfterOnboardingLabel(s, label string) string {
 		b.WriteString(s[from:end])
 		j := end
 		if jTrim := skipUnicodeSpaces(s, end); jTrim < len(s) {
-			if nheEnd, ok := atWholeWordFold(s, jTrim, "nhẹ"); ok && onboardingLabelHasBoundaryAfter(s, nheEnd) {
+			if nheEnd, ok := atWholeWordFold(s, jTrim, "nhẹ"); ok && onboardingLabelHasBoundaryAfter(s, nheEnd) &&
+				onboardingMayDropNheAfterLabel(s, nheEnd) {
 				j = skipUnicodeSpaces(s, nheEnd)
 				if j < len(s) {
 					r, _ := utf8.DecodeRuneInString(s[j:])
@@ -253,22 +260,153 @@ func dropNheAfterOnboardingLabel(s, label string) string {
 func replaceOneStandaloneOnboardingThamPhrase(s, label string) string {
 	protected := thamReplacementProtectedSubstrings(s, label)
 	for _, phrase := range onboardingThamReplacePhraseOrder {
-		if idx, end, ok := firstSubstringOutsideRanges(s, phrase, protected); ok {
+		for {
+			idx, end, ok := firstSubstringOutsideRanges(s, phrase, protected)
+			if !ok {
+				break
+			}
+			if onboardingThamPhraseBlockedByNegation(s, idx) {
+				protected = append(protected, [2]int{idx, end})
+				continue
+			}
 			return insertOnboardingLabelReplacement(s, idx, end, label)
 		}
 	}
+	firstWord := onboardingLabelFirstWord(label)
 	for i := 0; i < len(s); {
-		if end, ok := atWholeWordFold(s, i, "thâm"); ok {
-			if !byteRangeOverlapsAny(i, end, protected) {
-				return insertOnboardingLabelReplacement(s, i, end, label)
-			}
-			i = end
+		thamEnd, ok := atWholeWordFold(s, i, "thâm")
+		if !ok {
+			_, sz := utf8.DecodeRuneInString(s[i:])
+			i += sz
 			continue
 		}
-		_, sz := utf8.DecodeRuneInString(s[i:])
-		i += sz
+		replaceStart, replaceEnd := i, thamEnd
+		if firstWord != "" {
+			if pwStart, pwEnd, ok := precedingWordEndBefore(s, i); ok {
+				if wEnd, ok := atWholeWordFold(s, pwStart, firstWord); ok && wEnd == pwEnd {
+					replaceStart = pwStart
+				}
+			}
+		}
+		if !byteRangeOverlapsAny(replaceStart, replaceEnd, protected) &&
+			!onboardingThamPhraseBlockedByNegation(s, replaceStart) {
+			return insertOnboardingLabelReplacement(s, replaceStart, replaceEnd, label)
+		}
+		i = thamEnd
 	}
 	return s
+}
+
+func onboardingLabelFirstWord(label string) string {
+	fields := strings.Fields(strings.TrimSpace(label))
+	if len(fields) == 0 {
+		return ""
+	}
+	return fields[0]
+}
+
+func precedingWordEndBefore(s string, i int) (wordStart, wordEnd int, ok bool) {
+	if i <= 0 {
+		return 0, 0, false
+	}
+	j := i
+	for j > 0 {
+		r, sz := utf8.DecodeLastRuneInString(s[:j])
+		if !unicode.IsSpace(r) {
+			break
+		}
+		j -= sz
+	}
+	if j <= 0 {
+		return 0, 0, false
+	}
+	wordEnd = j
+	start := wordEnd
+	for start > 0 {
+		r, sz := utf8.DecodeLastRuneInString(s[:start])
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			start -= sz
+			continue
+		}
+		break
+	}
+	if start == wordEnd {
+		return 0, 0, false
+	}
+	return start, wordEnd, true
+}
+
+func onboardingClauseStartBefore(s string, idx int) int {
+	if idx <= 0 {
+		return 0
+	}
+	i := idx
+	for i > 0 {
+		_, sz := utf8.DecodeLastRuneInString(s[:i])
+		if sz == 0 {
+			break
+		}
+		pos := i - sz
+		r, _ := utf8.DecodeRuneInString(s[pos:])
+		if r == ',' || r == ';' || r == ':' || r == '.' || r == '!' || r == '?' {
+			return pos + utf8.RuneLen(r)
+		}
+		i = pos
+	}
+	return 0
+}
+
+func onboardingThamPhraseBlockedByNegation(s string, phraseStart int) bool {
+	clauseStart := onboardingClauseStartBefore(s, phraseStart)
+	before := strings.TrimSpace(s[clauseStart:phraseStart])
+	if before == "" {
+		return false
+	}
+	toks := tokenizeForSummaryMatch(before)
+	if len(toks) == 0 {
+		return false
+	}
+	win := len(toks) - 3
+	if win < 0 {
+		win = 0
+	}
+	for i := win; i < len(toks); i++ {
+		for _, p := range onboardingThamNegationPhrases {
+			if _, ok := phraseTokenMatchAt(toks, i, p); ok {
+				return true
+			}
+		}
+		switch toks[i] {
+		case "không", "chưa", "chẳng", "chả", "đâu", "hề":
+			return true
+		}
+		if viNegationWordBeforeCon(toks[i]) {
+			return true
+		}
+	}
+	return false
+}
+
+func onboardingMayDropNheAfterLabel(s string, nheEnd int) bool {
+	j := skipUnicodeSpaces(s, nheEnd)
+	if j >= len(s) {
+		return true
+	}
+	r, _ := utf8.DecodeRuneInString(s[j:])
+	if unicode.IsPunct(r) {
+		return true
+	}
+	for _, w := range onboardingDropNheAfterLabelNextWords {
+		if _, ok := atWholeWordFold(s, j, w); ok {
+			return true
+		}
+	}
+	for _, z := range onboardingDropNheZonePrefixes {
+		if _, ok := atWholeWordFold(s, j, z); ok {
+			return true
+		}
+	}
+	return false
 }
 
 func thamReplacementProtectedSubstrings(s, label string) [][2]int {

@@ -47,6 +47,114 @@ func TestDropNheAfterLabel_SkipsUnrelatedNhe(t *testing.T) {
 	}
 }
 
+func TestDropNheAfterLabel_KeepsNheBeforeOtherWords(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		kind, label string
+	}{
+		{onboardingDarkSpotsKindFreckles, "tàn nhang"},
+		{onboardingDarkSpotsKindSunSpots, "đốm nâu do nắng"},
+		{onboardingDarkSpotsKindMelasma, "mảng sạm (có thể là nám)"},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.kind+"/nhàng", func(t *testing.T) {
+			t.Parallel()
+			in := tc.label + " nhẹ nhàng"
+			got := replaceStandaloneOnboardingThamPhrases("Da thâm nhẹ nhàng.", tc.label)
+			if !strings.Contains(got, "nhẹ nhàng") || strings.Contains(strings.ToLower(got), "thâm") {
+				t.Fatalf("got %q", got)
+			}
+			got2 := dropNheAfterOnboardingLabel(in, tc.label)
+			if got2 != in {
+				t.Fatalf("drop on label only: got %q want %q", got2, in)
+			}
+		})
+		t.Run(tc.kind+"/hơn", func(t *testing.T) {
+			t.Parallel()
+			got := replaceStandaloneOnboardingThamPhrases("Có thâm nhẹ hơn trước.", tc.label)
+			if !strings.Contains(got, "nhẹ hơn") {
+				t.Fatalf("got %q", got)
+			}
+		})
+	}
+}
+
+func TestDropNheAfterTham_WhyAndSummary_ThreeKinds(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		kind, label, whyIn, sumIn string
+	}{
+		{
+			onboardingDarkSpotsKindFreckles, "tàn nhang",
+			"thâm nhẹ ở má.", "thâm nhẹ.",
+		},
+		{
+			onboardingDarkSpotsKindSunSpots, "đốm nâu do nắng",
+			"đốm thâm nhẹ trên trán.", "thâm nhẹ và đốm thâm",
+		},
+		{
+			onboardingDarkSpotsKindMelasma, "mảng sạm (có thể là nám)",
+			"thâm nhẹ.", "Mảng thâm nhẹ hay vết thâm.",
+		},
+	}
+	for _, c := range cases {
+		c := c
+		t.Run(c.kind, func(t *testing.T) {
+			t.Parallel()
+			issues := []dto.OnboardingSkinIssue{{
+				ID: "dark_spots", Kind: c.kind, Label: c.label, Level: "mild", Why: c.whyIn,
+			}}
+			sum := c.sumIn
+			postProcessOnboardingIssues(&issues, &sum, "vi")
+			why := issues[0].Why
+			if strings.Contains(why, "nhẹ") {
+				t.Fatalf("why still has nhẹ: %q", why)
+			}
+			if strings.Count(strings.ToLower(why), strings.ToLower(c.label)) != 1 {
+				t.Fatalf("why=%q", why)
+			}
+			if strings.Contains(sum, "nhẹ") {
+				t.Fatalf("summary still has nhẹ: %q", sum)
+			}
+			if strings.Count(strings.ToLower(sum), strings.ToLower(c.label)) != 1 {
+				t.Fatalf("summary=%q", sum)
+			}
+		})
+	}
+}
+
+func TestAlignDarkSpotsWhy_SkipsNegatedTham(t *testing.T) {
+	t.Parallel()
+	why := "Không có thâm rõ, chỉ vài tàn nhang nhạt."
+	got := alignDarkSpotsWhyWithKind(why, onboardingDarkSpotsKindFreckles, "tàn nhang", "vi")
+	if got != why {
+		t.Fatalf("got %q want unchanged", got)
+	}
+}
+
+func TestReplaceTham_MangThamAndDomThamNoDoubleLabel(t *testing.T) {
+	t.Parallel()
+	melasma := onboardingDarkSpotsDisplayLabel(onboardingDarkSpotsKindMelasma, "vi")
+	gotM := replaceStandaloneOnboardingThamPhrases("mảng thâm trên má.", melasma)
+	if strings.Contains(strings.ToLower(gotM), "mảng mảng") || strings.Contains(gotM, "thâm") {
+		t.Fatalf("melasma got %q", gotM)
+	}
+	gotMCap := replaceStandaloneOnboardingThamPhrases("Mảng thâm trên má.", melasma)
+	if !strings.HasPrefix(gotMCap, "Mảng") {
+		t.Fatalf("cap melasma got %q", gotMCap)
+	}
+	sun := onboardingDarkSpotsDisplayLabel(onboardingDarkSpotsKindSunSpots, "vi")
+	gotS := replaceStandaloneOnboardingThamPhrases("đốm thâm sau nắng.", sun)
+	if strings.Contains(strings.ToLower(gotS), "đốm đốm") {
+		t.Fatalf("sun_spots got %q", gotS)
+	}
+	gotSCap := replaceStandaloneOnboardingThamPhrases("Đốm thâm rõ.", sun)
+	if !strings.HasPrefix(gotSCap, "Đốm") {
+		t.Fatalf("cap sun got %q", gotSCap)
+	}
+}
+
 func TestCollapseDuplicateOnboardingLabels_WithNheModifiers_ThreeKinds(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
