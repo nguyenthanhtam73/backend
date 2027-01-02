@@ -160,6 +160,104 @@ func TestOnboardingSensitiveSkinSignal_RednessLightOnly(t *testing.T) {
 	}
 }
 
+func TestGentleProductGuidance_CalmFirstRednessOnly_CautionsUnchanged(t *testing.T) {
+	guidance, _ := BuildOnboardingProductGuidance(
+		PhaseCalmFirst, SeverityMild, "dry",
+		[]string{"redness"}, []string{"redness_irritation"}, "vi",
+	)
+	before := make([]string, len(guidance))
+	for i := range guidance {
+		before[i] = guidance[i].Caution
+	}
+	polished, _ := polishOnboardingGentleProductGuidance(
+		append([]dto.ProductGuidanceItem(nil), guidance...),
+		nil, PhaseCalmFirst, "dry", []string{"redness"}, []string{"redness_irritation"}, "vi",
+		onboardingProductGuidanceOpts{GentleSkin: true, HasAcne: false},
+	)
+	for i := range polished {
+		if polished[i].Caution != before[i] {
+			t.Fatalf("step %s caution changed:\nwas %q\ngot %q", polished[i].Step, before[i], polished[i].Caution)
+		}
+	}
+}
+
+func TestGentleProductGuidance_108Like_TreatCautionNoMun(t *testing.T) {
+	out := sample108LikeResponse()
+	guidance, _ := BuildOnboardingProductGuidance(
+		out.Phase, out.SeverityLevel, out.SkinTypeGuess, out.Concerns, out.ConcernTypes, "vi", out.PrimaryRegions...,
+	)
+	guidance, _ = polishOnboardingGentleProductGuidance(
+		guidance, nil, out.Phase, out.SkinTypeGuess, out.Concerns, out.ConcernTypes, "vi",
+		onboardingProductGuidanceOpts{GentleSkin: true, HasAcne: false},
+	)
+	for _, g := range guidance {
+		if g.Step != "treat" {
+			continue
+		}
+		if strings.Contains(strings.ToLower(g.Caution), "mụn") || strings.Contains(strings.ToLower(g.Caution), "mun") {
+			t.Fatalf("treat caution must not mention mụn: %q", g.Caution)
+		}
+	}
+}
+
+func TestGentleProductGuidance_112Like_TreatCautionMentionsStrongAcneOnce(t *testing.T) {
+	out := sample112LikeResponse()
+	guidance, _ := BuildOnboardingProductGuidance(
+		out.Phase, out.SeverityLevel, out.SkinTypeGuess, out.Concerns, out.ConcernTypes, "vi", out.PrimaryRegions...,
+	)
+	guidance, _ = polishOnboardingGentleProductGuidance(
+		guidance, nil, out.Phase, out.SkinTypeGuess, out.Concerns, out.ConcernTypes, "vi",
+		onboardingProductGuidanceOpts{GentleSkin: true, HasAcne: true},
+	)
+	var treatCaution string
+	for _, g := range guidance {
+		if g.Step == "treat" {
+			treatCaution = g.Caution
+			break
+		}
+	}
+	if !strings.Contains(treatCaution, "thuốc trị mụn mạnh") {
+		t.Fatalf("treat caution should mention thuốc trị mụn mạnh: %q", treatCaution)
+	}
+	if strings.Count(treatCaution, "thuốc trị mụn mạnh") != 1 {
+		t.Fatalf("expected one mention of thuốc trị mụn mạnh: %q", treatCaution)
+	}
+}
+
+func TestPolishUseAvoid_Sensitive_KeepsCeramideMoisturizer(t *testing.T) {
+	issues := []dto.OnboardingSkinIssue{
+		{
+			ID: "dryness", Level: "moderate",
+			Use:   []string{"Kem dưỡng có ceramide", "Sữa rửa mặt dịu nhẹ không hương liệu"},
+			Avoid: []string{"a", "b"},
+		},
+	}
+	out := &dto.OnboardingSkinAnalyzeResponse{
+		SkinTypeGuess: "sensitive",
+		Issues:        issues,
+	}
+	p := onboardingUseAvoidPolishParamsFromResponse(out, "vi", OnboardingCoachUserAnswers{})
+	polishOnboardingIssuesUseAvoidLists(&issues, p)
+	if len(issues[0].Use) == 0 {
+		t.Fatal("expected use items")
+	}
+	if issues[0].Use[0] != "Kem dưỡng có ceramide" {
+		t.Fatalf("safe ceramide line should stay, got %v", issues[0].Use)
+	}
+}
+
+func TestGentleProductGuidance_CautionAppend_Idempotent(t *testing.T) {
+	in := "Da đang viêm vẫn cần chống nắng. Tạm bỏ sản phẩm trị mạnh — đừng bỏ kem chống nắng."
+	once := appendOnboardingGentleSkinCaution(in, false, false)
+	if once != in {
+		t.Fatalf("should not append when trị mạnh already present: %q", once)
+	}
+	twice := appendOnboardingGentleSkinCaution(once, false, false)
+	if twice != once {
+		t.Fatalf("idempotent: %q -> %q", once, twice)
+	}
+}
+
 func TestPolishUseAvoid_OilyAcneControlStillAllowsBHA(t *testing.T) {
 	issues := []dto.OnboardingSkinIssue{
 		{ID: "acne", Level: "moderate", Use: []string{"Gel rửa mặt có BHA (giúp thông thoáng lỗ chân lông)"}},

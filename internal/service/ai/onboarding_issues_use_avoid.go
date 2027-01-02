@@ -143,6 +143,18 @@ func topUpOnboardingIssueListWithRemoved(issueID string, items, removed []string
 	sensitivePool := isUse && (p.SensitiveSkin || p.RednessLight)
 	for len(items) < maxOnboardingIssueListItems {
 		added := false
+		for len(removed) > 0 && len(items) < maxOnboardingIssueListItems {
+			cand := removed[0]
+			removed = removed[1:]
+			if !onboardingTopUpCandidateAllowed(cand, issueID, items, seen, isUse, p) {
+				continue
+			}
+			items = append(items, cand)
+			added = true
+		}
+		if added {
+			continue
+		}
 		candidates := onboardingIssueUseAvoidCandidates(issueID, isUse, locale)
 		if issueID == "acne" && isUse {
 			candidates = onboardingAcneUseTopUpCandidateOrder(items, locale, p)
@@ -176,18 +188,6 @@ func topUpOnboardingIssueListWithRemoved(issueID string, items, removed []string
 					break
 				}
 			}
-		}
-		if added {
-			continue
-		}
-		for len(removed) > 0 && len(items) < maxOnboardingIssueListItems {
-			cand := removed[0]
-			removed = removed[1:]
-			if !onboardingTopUpCandidateAllowed(cand, issueID, items, seen, isUse, p) {
-				continue
-			}
-			items = append(items, cand)
-			added = true
 		}
 		if !added {
 			break
