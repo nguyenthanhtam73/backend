@@ -178,8 +178,9 @@ type stubMailer struct {
 	sendErr       error
 	failOnAttempt int
 	sent          []email.Message
-	attempts      int
-	hookAfterSend func()
+	attempts       int
+	hookAfterSend  func()
+	hookBeforeFail func()
 }
 
 func (m *stubMailer) Configured() bool { return m != nil && m.ready }
@@ -187,6 +188,9 @@ func (m *stubMailer) Configured() bool { return m != nil && m.ready }
 func (m *stubMailer) Send(_ context.Context, msg email.Message) (string, error) {
 	m.attempts++
 	if m.sendErr != nil && (m.failOnAttempt == 0 || m.attempts <= m.failOnAttempt) {
+		if m.hookBeforeFail != nil {
+			m.hookBeforeFail()
+		}
 		return "", m.sendErr
 	}
 	m.sent = append(m.sent, msg)
@@ -745,10 +749,7 @@ func TestDeliverWinback_HaltPersistsDespiteCancelledJobCtx(t *testing.T) {
 	createUser(t, users, "x@users.fixture.net", vnAt(2026, 10, 5, 10, 0))
 	mailer.sendErr = &email.Failure{Status: 503}
 	ctx, cancel := context.WithCancel(context.Background())
-	go func() {
-		time.Sleep(5 * time.Millisecond)
-		cancel()
-	}()
+	mailer.hookBeforeFail = cancel
 	_, _ = svc.DeliverWinbackEmails(ctx)
 	closed, err := repository.NewWinbackEmailRepository(db).IsRunDayClosed(context.Background(), "2026-10-06")
 	if err != nil || !closed {
