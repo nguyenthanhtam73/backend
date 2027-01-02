@@ -3,7 +3,6 @@ package winback
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -45,6 +44,8 @@ func setupWinback(t *testing.T, now time.Time) (*Service, *repository.GormUserRe
 		&domain.RefreshSession{},
 		&domain.AuthEmailLimitHit{},
 		&domain.WinbackEmailRunDay{},
+		&domain.WinbackEmailDryRunDay{},
+		&domain.EmailSendReceipt{},
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -70,6 +71,7 @@ func setupWinback(t *testing.T, now time.Time) (*Service, *repository.GormUserRe
 	authSvc.AttachSessions(repository.NewRefreshSessionRepository(db))
 	quick := authuc.NewQuickLinks(authSvc, repository.NewAuthQuickLinkRepository(db), svc.staff)
 	svc.AttachOutbound(mailer, email.NewUnsubscribeSigner("secret", "https://api.test"), quick)
+	svc.AttachReceipts(repository.NewEmailSendReceiptRepository(db))
 	return svc, users, checks, db, mailer
 }
 
@@ -110,6 +112,8 @@ func setupWinbackDB(t *testing.T, now time.Time) (*gorm.DB, *gateMailer) {
 		&domain.RefreshSession{},
 		&domain.AuthEmailLimitHit{},
 		&domain.WinbackEmailRunDay{},
+		&domain.WinbackEmailDryRunDay{},
+		&domain.EmailSendReceipt{},
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -137,6 +141,7 @@ func newWinbackFromDB(t *testing.T, db *gorm.DB, now time.Time, mailer *gateMail
 	authSvc.AttachSessions(repository.NewRefreshSessionRepository(db))
 	quick := authuc.NewQuickLinks(authSvc, repository.NewAuthQuickLinkRepository(db), nil)
 	svc.AttachOutbound(mailer, email.NewUnsubscribeSigner("secret", "https://api.test"), quick)
+	svc.AttachReceipts(repository.NewEmailSendReceiptRepository(db))
 	return svc
 }
 
@@ -173,20 +178,29 @@ func insertCheck(t *testing.T, checks *repository.GormSkinCheckRepository, user 
 }
 
 type stubMailer struct {
-	ready    bool
-	sendErr  error
-	sent     []email.Message
-	attempts int
+	ready          bool
+	sendErr        error
+	failOnAttempt  int
+	sent           []email.Message
+	attempts       int
+	hookAfterSend  func()
+	hookBeforeFail func()
 }
 
 func (m *stubMailer) Configured() bool { return m != nil && m.ready }
 
 func (m *stubMailer) Send(_ context.Context, msg email.Message) (string, error) {
 	m.attempts++
-	if m.sendErr != nil {
+	if m.sendErr != nil && (m.failOnAttempt == 0 || m.attempts <= m.failOnAttempt) {
+		if m.hookBeforeFail != nil {
+			m.hookBeforeFail()
+		}
 		return "", m.sendErr
 	}
 	m.sent = append(m.sent, msg)
+	if m.hookAfterSend != nil {
+		m.hookAfterSend()
+	}
 	return "re_stub", nil
 }
 
@@ -215,6 +229,13 @@ func TestDeliverWinback_D1AfterSignupNoCheckIn(t *testing.T) {
 	if res.EmailSent != 1 || len(mailer.sent) != 1 {
 		t.Fatalf("sent=%d mails=%d", res.EmailSent, len(mailer.sent))
 	}
+	var rec domain.EmailSendReceipt
+	if err := db.Where("user_id = ? AND kind = ?", u.ID, ReceiptKindD1).First(&rec).Error; err != nil {
+		t.Fatalf("winback receipt: %v", err)
+	}
+	if rec.ResendEmailID != "re_stub" {
+		t.Fatalf("resend id=%q", rec.ResendEmailID)
+	}
 	if !strings.Contains(mailer.sent[0].Subject, "Bé Da để dành chỗ cho bạn nè") {
 		t.Fatalf("subject=%q", mailer.sent[0].Subject)
 	}
@@ -238,6 +259,45 @@ func TestDeliverWinback_SkipsAfterLaterCheckIn(t *testing.T) {
 	}
 }
 
+func TestDeliverWinback_EligibleAfterEmailChangeDespiteSuppression(t *testing.T) {
+	now := vnAt(2026, 10, 6, 19, 45)
+	svc, users, _, db, mailer := setupWinback(t, now)
+	old := "old@users.fixture.net"
+	u := createUser(t, users, old, vnAt(2026, 10, 5, 10, 0))
+	sup := time.Now().UTC()
+	if err := users.SaveReminderEmailState(context.Background(), u.ID, domain.ReminderSuppressAfterRejections, email.AddressHash(old), &sup); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&domain.User{}).Where("id = ?", u.ID).Update("email", "fresh@users.fixture.net").Error; err != nil {
+		t.Fatal(err)
+	}
+	res, err := svc.DeliverWinbackEmails(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.EmailSent != 1 || len(mailer.sent) != 1 {
+		t.Fatalf("new email eligible for win-back: %+v", res)
+	}
+}
+
+func TestDeliverWinback_ExcludesSuppressedFromCandidates(t *testing.T) {
+	now := vnAt(2026, 10, 6, 19, 45)
+	svc, users, _, _, mailer := setupWinback(t, now)
+	u := createUser(t, users, "muted@users.fixture.net", vnAt(2026, 10, 5, 10, 0))
+	sup := time.Now().UTC()
+	hash := email.AddressHash(u.Email)
+	if err := users.SaveReminderEmailState(context.Background(), u.ID, domain.ReminderSuppressAfterRejections, hash, &sup); err != nil {
+		t.Fatal(err)
+	}
+	res, err := svc.DeliverWinbackEmails(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.EmailSent != 0 || len(mailer.sent) != 0 {
+		t.Fatalf("suppressed: %+v", res)
+	}
+}
+
 func TestDeliverWinback_ExcludesTestAndStaff(t *testing.T) {
 	now := vnAt(2026, 10, 6, 19, 45)
 	svc, users, _, _, _ := setupWinback(t, now)
@@ -254,33 +314,81 @@ func TestDeliverWinback_ExcludesTestAndStaff(t *testing.T) {
 	}
 }
 
-func TestDeliverWinback_StopsOnResendError(t *testing.T) {
+func TestDeliverWinback_TransientErrorHaltsRunSameDay(t *testing.T) {
 	now := vnAt(2026, 10, 6, 19, 45)
 	svc, users, _, db, mailer := setupWinback(t, now)
-	first := createUser(t, users, "a@users.fixture.net", vnAt(2026, 10, 5, 10, 0))
-	second := createUser(t, users, "b@users.fixture.net", vnAt(2026, 10, 5, 11, 0))
+	first := createUser(t, users, "a@users.fixture.net", vnAt(2026, 10, 5, 11, 0))
+	second := createUser(t, users, "b@users.fixture.net", vnAt(2026, 10, 5, 10, 0))
 	mailer.sendErr = &email.Failure{Status: 429}
-	_, err := svc.DeliverWinbackEmails(context.Background())
-	if !errors.Is(err, ErrStopWinbackRun) {
-		t.Fatalf("expected ErrStopWinbackRun, got %v", err)
+	mailer.failOnAttempt = 1
+	res, err := svc.DeliverWinbackEmails(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.EmailSent != 0 || len(mailer.sent) != 0 {
+		t.Fatalf("transient aborts before success: %+v mails=%d", res, len(mailer.sent))
 	}
 	if mailer.attempts != 1 {
-		t.Fatalf("attempts=%d", mailer.attempts)
+		t.Fatalf("second user must not be attempted, attempts=%d", mailer.attempts)
 	}
-	if len(mailer.sent) != 0 {
-		t.Fatalf("failed send should not append sent slice, len=%d", len(mailer.sent))
+	var stepsFirst int64
+	db.Model(&domain.WinbackEmailStep{}).Where("user_id = ?", first.ID).Count(&stepsFirst)
+	if stepsFirst != 1 {
+		t.Fatalf("first user keeps step claim, steps=%d", stepsFirst)
 	}
-	var steps int64
-	db.Model(&domain.WinbackEmailStep{}).Where("user_id = ?", second.ID).Count(&steps)
-	if steps != 0 {
-		t.Fatalf("failed user should have no step row")
+	var stepsSecond int64
+	db.Model(&domain.WinbackEmailStep{}).Where("user_id = ?", second.ID).Count(&stepsSecond)
+	if stepsSecond != 0 {
+		t.Fatalf("second user must not be claimed, steps=%d", stepsSecond)
 	}
-	var daily int64
-	db.Model(&domain.ReminderEmailDaily{}).Where("user_id = ?", second.ID).Count(&daily)
-	if daily != 0 {
-		t.Fatalf("failed user should have no daily row")
+	var runDay domain.WinbackEmailRunDay
+	if err := db.Where("vn_date = ?", "2026-10-06").First(&runDay).Error; err != nil || !runDay.Halted {
+		t.Fatalf("day must be halted: %+v err=%v", runDay, err)
 	}
-	_ = first
+	mailer.sendErr = nil
+	mailer.sent = nil
+	mailer.attempts = 0
+	res, err = svc.DeliverWinbackEmails(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.EmailSent != 0 || mailer.attempts != 0 {
+		t.Fatalf("second tick same halted day sends nothing: %+v", res)
+	}
+}
+
+func TestDeliverWinback_PermanentErrorReleasesClaimAndContinues(t *testing.T) {
+	now := vnAt(2026, 10, 6, 19, 45)
+	svc, users, _, db, mailer := setupWinback(t, now)
+	first := createUser(t, users, "bad@users.fixture.net", vnAt(2026, 10, 5, 11, 0))
+	second := createUser(t, users, "good@users.fixture.net", vnAt(2026, 10, 5, 10, 0))
+	perm := &email.Failure{Status: 422, Body: `{"name":"invalid_to_address","message":""}`}
+	mailer.sendErr = perm
+	mailer.failOnAttempt = 1
+	res, err := svc.DeliverWinbackEmails(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.EmailSent != 1 || len(mailer.sent) != 1 {
+		t.Fatalf("continue after permanent: %+v mails=%d", res, len(mailer.sent))
+	}
+	if mailer.attempts != 2 {
+		t.Fatalf("attempts=%d want 2", mailer.attempts)
+	}
+	var stepsFirst int64
+	db.Model(&domain.WinbackEmailStep{}).Where("user_id = ?", first.ID).Count(&stepsFirst)
+	if stepsFirst != 0 {
+		t.Fatalf("permanent releases first claim, steps=%d", stepsFirst)
+	}
+	var stepsSecond int64
+	db.Model(&domain.WinbackEmailStep{}).Where("user_id = ?", second.ID).Count(&stepsSecond)
+	if stepsSecond != 1 {
+		t.Fatalf("second user sent, steps=%d", stepsSecond)
+	}
+	var runDay domain.WinbackEmailRunDay
+	if err := db.Where("vn_date = ?", "2026-10-06").First(&runDay).Error; err != nil || runDay.Halted {
+		t.Fatalf("full pass finishes without provider halt: %+v err=%v", runDay, err)
+	}
 }
 
 func TestDeliverWinback_OldSignupNotCandidate(t *testing.T) {
@@ -457,33 +565,105 @@ func TestDeliverWinback_D1OnlyOnDayOne(t *testing.T) {
 	}
 }
 
-func TestDeliverWinback_HaltPersistedBlocksSameVNDay(t *testing.T) {
-	signup := vnAt(2026, 10, 1, 10, 0)
-	now := vnAt(2026, 10, 2, 19, 45) // exactly day 1 → D1
-	svc, users, _, _, mailer := setupWinback(t, now)
-	createUser(t, users, "halt@users.fixture.net", signup)
-	mailer.sendErr = &email.Failure{Status: 429}
-	_, err := svc.DeliverWinbackEmails(context.Background())
-	if !errors.Is(err, ErrStopWinbackRun) {
-		t.Fatalf("expected halt: %v", err)
+func TestDeliverWinback_ShutdownMidRunDoesNotClosePass(t *testing.T) {
+	now := vnAt(2026, 10, 6, 19, 45)
+	svc, users, _, db, mailer := setupWinback(t, now)
+	createUser(t, users, "a@users.fixture.net", vnAt(2026, 10, 5, 10, 0))
+	createUser(t, users, "b@users.fixture.net", vnAt(2026, 10, 5, 11, 0))
+	ctx, cancel := context.WithCancel(context.Background())
+	mailer.hookAfterSend = func() { cancel() }
+	_, err := svc.DeliverWinbackEmails(ctx)
+	if err == nil {
+		t.Fatal("expected cancel error")
 	}
-	mailer.sendErr = nil
+	var n int64
+	db.Model(&domain.WinbackEmailRunDay{}).Where("vn_date = ?", "2026-10-06").Count(&n)
+	if n != 0 {
+		t.Fatalf("shutdown mid-run must not close pass, rows=%d", n)
+	}
+	mailer.hookAfterSend = nil
+	mailer.sent = nil
 	res, err := svc.DeliverWinbackEmails(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.EmailSent != 0 || mailer.attempts != 1 {
-		t.Fatalf("same VN day after halt: %+v attempts=%d", res, mailer.attempts)
+	if res.EmailSent != 1 {
+		t.Fatalf("resume same VN day: %+v", res)
 	}
+}
 
-	svc.now = func() time.Time { return vnAt(2026, 10, 4, 19, 45) } // day 3 → D3
+func TestDeliverWinback_TimeoutKeepsClaimNoRetryNextDay(t *testing.T) {
+	signup := vnAt(2026, 10, 5, 10, 0)
+	now := vnAt(2026, 10, 6, 19, 45)
+	svc, users, _, db, mailer := setupWinback(t, now)
+	u := createUser(t, users, "a@users.fixture.net", signup)
+	mailer.sendErr = context.DeadlineExceeded
+	_, err := svc.DeliverWinbackEmails(context.Background())
+	var res DeliveryResult
+	if err != nil {
+		t.Fatal(err)
+	}
+	var steps int64
+	db.Model(&domain.WinbackEmailStep{}).Where("user_id = ?", u.ID).Count(&steps)
+	if steps != 1 {
+		t.Fatalf("claim kept steps=%d", steps)
+	}
+	var runDay domain.WinbackEmailRunDay
+	if err := db.Where("vn_date = ?", "2026-10-06").First(&runDay).Error; err != nil || !runDay.Halted {
+		t.Fatalf("timeout must halt day: %+v err=%v", runDay, err)
+	}
+	mailer.sendErr = nil
 	mailer.sent = nil
 	res, err = svc.DeliverWinbackEmails(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.EmailSent != 1 || !strings.Contains(mailer.sent[0].Subject, "Da bạn mấy hôm nay") {
-		t.Fatalf("next VN day should send: %+v subj=%q", res, mailer.sent[0].Subject)
+	if res.EmailSent != 0 {
+		t.Fatalf("halted same day — no sends: %+v", res)
+	}
+	svc.now = func() time.Time { return vnAt(2026, 10, 7, 19, 45) }
+	mailer.sent = nil
+	res, err = svc.DeliverWinbackEmails(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.EmailSent != 0 {
+		t.Fatalf("D1 step already claimed — no retry: %+v", res)
+	}
+}
+
+func TestDeliverWinback_DryRunOncePerVNDay(t *testing.T) {
+	now := vnAt(2026, 10, 6, 19, 45)
+	svc, users, _, db, mailer := setupWinback(t, now)
+	svc.Configure(false, 50, 20, "https://dadiary.vn", nil)
+	createUser(t, users, "new@users.fixture.net", vnAt(2026, 10, 5, 10, 0))
+	res, err := svc.DeliverWinbackEmails(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.DryRun != 1 {
+		t.Fatalf("dry=%d", res.DryRun)
+	}
+	var dryRows int64
+	db.Model(&domain.WinbackEmailDryRunDay{}).Where("vn_date = ?", "2026-10-06").Count(&dryRows)
+	if dryRows != 1 {
+		t.Fatalf("dry rows=%d", dryRows)
+	}
+	res, err = svc.DeliverWinbackEmails(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.DryRun != 0 {
+		t.Fatalf("second tick should not dry-run again: %+v", res)
+	}
+	svc.Configure(true, 50, 20, "https://dadiary.vn", nil)
+	mailer.sent = nil
+	res, err = svc.DeliverWinbackEmails(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.EmailSent != 1 {
+		t.Fatalf("live run same day allowed: %+v", res)
 	}
 }
 
@@ -596,19 +776,20 @@ func TestDeliverWinback_ConcurrentHaltStopsPeer(t *testing.T) {
 	}
 }
 
-func TestDeliverWinback_CloseRunDayIgnoresCancelledJobCtx(t *testing.T) {
+func TestDeliverWinback_HaltPersistsDespiteCancelledJobCtx(t *testing.T) {
 	now := vnAt(2026, 10, 6, 19, 45)
-	svc, users, _, db, _ := setupWinback(t, now)
+	svc, users, _, db, mailer := setupWinback(t, now)
 	createUser(t, users, "x@users.fixture.net", vnAt(2026, 10, 5, 10, 0))
+	mailer.sendErr = &email.Failure{Status: 503}
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go func() {
-		time.Sleep(20 * time.Millisecond)
-		cancel()
-	}()
+	mailer.hookBeforeFail = cancel
 	_, _ = svc.DeliverWinbackEmails(ctx)
 	closed, err := repository.NewWinbackEmailRepository(db).IsRunDayClosed(context.Background(), "2026-10-06")
 	if err != nil || !closed {
-		t.Fatalf("day must close via fresh ctx despite cancelled job ctx: closed=%v err=%v", closed, err)
+		t.Fatalf("halt must persist via fresh ctx despite cancelled job ctx: closed=%v err=%v", closed, err)
+	}
+	var runDay domain.WinbackEmailRunDay
+	if err := db.Where("vn_date = ?", "2026-10-06").First(&runDay).Error; err != nil || !runDay.Halted {
+		t.Fatalf("expected halted run day: %+v err=%v", runDay, err)
 	}
 }

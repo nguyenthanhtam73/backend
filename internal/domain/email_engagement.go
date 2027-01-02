@@ -9,8 +9,10 @@ import (
 
 // Email engagement event types stored from the Resend webhook.
 const (
-	EmailEventOpened  = "opened"
-	EmailEventClicked = "clicked"
+	EmailEventOpened     = "opened"
+	EmailEventClicked    = "clicked"
+	EmailEventBounced    = "bounced"
+	EmailEventComplained = "complained"
 )
 
 // EmailEngagementEvent is one Resend open or click. ResendEventID is the

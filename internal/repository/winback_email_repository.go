@@ -136,6 +136,7 @@ func (r *WinbackEmailRepository) ListCandidates(
 		Where("users.email_unsubscribed_at IS NULL").
 		Where("(users.email <> '' AND users.email IS NOT NULL)")
 	q = reminder.ExcludeMuted(ctx, q, "users.id", reminder.JobWinbackEmail)
+	q = excludePlusLocalPartFromEmail(q, db)
 	if db.Dialector != nil && db.Dialector.Name() == "postgres" {
 		q = q.Where(
 			"(users.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date BETWEEN ? AND ?",
@@ -175,4 +176,39 @@ func (r *WinbackEmailRepository) CloseRunDay(ctx context.Context, vnDate string,
 	return db.WithContext(ctx).
 		Clauses(clause.OnConflict{DoNothing: true}).
 		Create(row).Error
+}
+
+// IsDryRunDayClosed reports whether the disabled-flag dry run already ran for vnDate.
+func (r *WinbackEmailRepository) IsDryRunDayClosed(ctx context.Context, vnDate string) (bool, error) {
+	db, err := r.dbOrErr()
+	if err != nil {
+		return false, err
+	}
+	var n int64
+	err = db.WithContext(ctx).Model(&domain.WinbackEmailDryRunDay{}).Where("vn_date = ?", vnDate).Count(&n).Error
+	return n > 0, err
+}
+
+// CloseDryRunDay marks the VN date dry run as done (idempotent). Does not block live send.
+func (r *WinbackEmailRepository) CloseDryRunDay(ctx context.Context, vnDate string) error {
+	db, err := r.dbOrErr()
+	if err != nil {
+		return err
+	}
+	row := &domain.WinbackEmailDryRunDay{
+		VnDate:     vnDate,
+		FinishedAt: time.Now().UTC(),
+	}
+	return db.WithContext(ctx).
+		Clauses(clause.OnConflict{DoNothing: true}).
+		Create(row).Error
+}
+
+func excludePlusLocalPartFromEmail(q *gorm.DB, db *gorm.DB) *gorm.DB {
+	if db != nil && db.Dialector != nil && db.Dialector.Name() == "postgres" {
+		return q.Where("split_part(users.email, '@', 1) NOT LIKE '%+%'")
+	}
+	return q.Where(
+		`(CASE WHEN instr(users.email, '@') > 0 THEN substr(users.email, 1, instr(users.email, '@') - 1) ELSE users.email END) NOT LIKE '%+%'`,
+	)
 }

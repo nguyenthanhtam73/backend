@@ -35,7 +35,7 @@ type Outcome struct {
 	EventType string
 }
 
-// Service verifies Svix signatures and stores open/click events.
+// Service verifies Svix signatures and stores engagement events / suppression.
 type Service struct {
 	secret   string
 	events   *repository.EmailEngagementRepository
@@ -67,7 +67,7 @@ func NewService(
 	}
 }
 
-// Handle verifies the webhook and stores opened/clicked events.
+// Handle verifies the webhook and stores open/click/bounce/complaint events.
 // Other event types return a successful no-op. A repeated Svix id is a no-op success.
 func (s *Service) Handle(ctx context.Context, id, timestamp, signature string, body []byte) (Outcome, error) {
 	var zero Outcome
@@ -92,9 +92,19 @@ func (s *Service) Handle(ctx context.Context, id, timestamp, signature string, b
 	if err := json.Unmarshal(body, &payload); err != nil {
 		return zero, ErrInvalidPayload
 	}
-	eventType, ok := normalizeEvent(payload.Type)
+	rawType := strings.TrimSpace(payload.Type)
+	eventType, ok := normalizeEvent(rawType)
 	if !ok {
-		return Outcome{Ignored: true, EventType: strings.TrimSpace(payload.Type)}, nil
+		return Outcome{Ignored: true, EventType: rawType}, nil
+	}
+
+	if eventType == domain.EmailEventBounced || eventType == domain.EmailEventComplained {
+		if eventType == domain.EmailEventBounced && !shouldSuppressBounce(payload.Data.Bounce.Type) {
+			return Outcome{Ignored: true, EventType: rawType}, nil
+		}
+		if err := s.suppressRecipient(ctx, payload, occurredAt(payload, now)); err != nil {
+			return zero, err
+		}
 	}
 
 	emailID := strings.TrimSpace(payload.Data.EmailID)
@@ -128,7 +138,7 @@ func (s *Service) Handle(ctx context.Context, id, timestamp, signature string, b
 		}
 	}
 
-	occurred := payload.occurredAt(now)
+	occurred := occurredAt(payload, now)
 	link := ""
 	if eventType == domain.EmailEventClicked {
 		link = trimLink(payload.Data.Click.Link)
@@ -166,9 +176,55 @@ func normalizeEvent(raw string) (string, bool) {
 		return domain.EmailEventOpened, true
 	case "email.clicked":
 		return domain.EmailEventClicked, true
+	case "email.bounced":
+		return domain.EmailEventBounced, true
+	case "email.complained":
+		return domain.EmailEventComplained, true
 	default:
 		return "", false
 	}
+}
+
+func occurredAt(payload resendEvent, fallback time.Time) time.Time {
+	return payload.occurredAt(fallback)
+}
+
+func (s *Service) suppressRecipient(ctx context.Context, payload resendEvent, at time.Time) error {
+	if s == nil || s.users == nil {
+		return errors.New("resend webhook user lookup unavailable")
+	}
+	emailID := strings.TrimSpace(payload.Data.EmailID)
+	if emailID != "" && s.receipts != nil {
+		rec, err := s.receipts.FindByResendEmailID(ctx, emailID)
+		if err != nil {
+			return err
+		}
+		if rec != nil {
+			account, err := s.users.GetByID(ctx, rec.UserID)
+			if err != nil {
+				return err
+			}
+			if account != nil {
+				addr := strings.TrimSpace(account.Email)
+				if addr == "" {
+					addr = recipientFromEvent(payload)
+				}
+				return s.users.SuppressReminderEmail(ctx, account.ID, addr, at)
+			}
+		}
+	}
+	addr := recipientFromEvent(payload)
+	if addr == "" {
+		return nil
+	}
+	user, err := s.users.GetByEmail(ctx, addr)
+	if err != nil {
+		return err
+	}
+	if user == nil {
+		return nil
+	}
+	return s.users.SuppressReminderEmail(ctx, user.ID, addr, at)
 }
 
 func trimLink(raw string) string {
@@ -193,12 +249,16 @@ type resendEvent struct {
 	Type      string    `json:"type"`
 	CreatedAt time.Time `json:"created_at"`
 	Data      struct {
-		EmailID   string    `json:"email_id"`
-		CreatedAt time.Time `json:"created_at"`
+		EmailID   string          `json:"email_id"`
+		To        json.RawMessage `json:"to"`
+		CreatedAt time.Time       `json:"created_at"`
 		Click     struct {
 			Link      string    `json:"link"`
 			Timestamp time.Time `json:"timestamp"`
 		} `json:"click"`
+		Bounce struct {
+			Type string `json:"type"`
+		} `json:"bounce"`
 	} `json:"data"`
 }
 

@@ -329,6 +329,7 @@ func startWinbackEmailJob(ctx context.Context, cfg *config.Config, db *gorm.DB, 
 			email.NewUnsubscribeSigner(cfg.JWT.Secret, cfg.PublicAPIOrigin()),
 			quick,
 		)
+		svc.AttachReceipts(repository.NewEmailSendReceiptRepository(db))
 	}
 	if !enabled {
 		slog.Info("winback_email_job: registered but disabled (set DADIARY_WINBACK_EMAIL_ENABLED=true to send)")

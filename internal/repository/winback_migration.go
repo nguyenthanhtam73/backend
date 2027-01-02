@@ -15,6 +15,7 @@ func applyWinbackAndQuickLink(db *gorm.DB) error {
 			&domain.ReminderEmailDaily{},
 			&domain.AuthQuickLinkToken{},
 			&domain.WinbackEmailRunDay{},
+			&domain.WinbackEmailDryRunDay{},
 		)
 	}
 	if err := db.Exec(winbackAndQuickLinkSQL).Error; err != nil {
@@ -33,10 +34,27 @@ func applyWinbackRunDay(db *gorm.DB) error {
 	return db.Exec(winbackRunDaySQL).Error
 }
 
+func applyWinbackDryRunDay(db *gorm.DB) error {
+	if db == nil || db.Dialector == nil {
+		return nil
+	}
+	if db.Dialector.Name() != "postgres" {
+		return db.AutoMigrate(&domain.WinbackEmailDryRunDay{})
+	}
+	return db.Exec(winbackDryRunDaySQL).Error
+}
+
 const winbackRunDaySQL = `-- mirror of migrations/062_winback_run_day.up.sql
 CREATE TABLE IF NOT EXISTS winback_email_run_days (
     vn_date DATE NOT NULL PRIMARY KEY,
     halted BOOLEAN NOT NULL DEFAULT FALSE,
+    finished_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+`
+
+const winbackDryRunDaySQL = `-- mirror of migrations/063_winback_dry_run_day.up.sql
+CREATE TABLE IF NOT EXISTS winback_email_dry_run_days (
+    vn_date DATE NOT NULL PRIMARY KEY,
     finished_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 `
