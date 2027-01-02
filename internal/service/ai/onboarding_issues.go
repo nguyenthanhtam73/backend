@@ -1122,12 +1122,14 @@ func negationScopeStartAt(tokens []string, i int, locale string, mask []bool) (l
 func negationScopeStartAtVI(tokens []string, i int) (int, bool) {
 	phrases := []string{
 		"không hề", "không thấy", "không có",
-		"không còn", "chưa còn", "chẳng còn", "chả còn", "hổng còn", "hông còn", "ko còn",
 	}
 	for _, p := range phrases {
 		if plen, ok := phraseTokenMatchAt(tokens, i, p); ok {
 			return plen, true
 		}
+	}
+	if i+1 < len(tokens) && tokens[i+1] == "còn" && viNegationWordBeforeCon(tokens[i]) {
+		return 2, true
 	}
 	if i+1 < len(tokens) && tokens[i] == "đâu" && tokens[i+1] == "có" {
 		return 2, true
