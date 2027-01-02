@@ -12,27 +12,21 @@ import (
 const minOnboardingIssueListTableCandidates = 4
 
 type onboardingUseAvoidPolishParams struct {
-	Locale         string
-	SkinType       string
-	SensitiveSkin  bool
-	RednessPresent bool
+	Locale        string
+	SkinType      string
+	SensitiveSkin bool
+	RednessLight  bool
 }
 
-func onboardingUseAvoidPolishParamsFromResponse(out *dto.OnboardingSkinAnalyzeResponse, locale string) onboardingUseAvoidPolishParams {
+func onboardingUseAvoidPolishParamsFromResponse(out *dto.OnboardingSkinAnalyzeResponse, locale string, answers OnboardingCoachUserAnswers) onboardingUseAvoidPolishParams {
 	p := onboardingUseAvoidPolishParams{Locale: locale}
 	if out == nil {
 		return p
 	}
 	p.SkinType = out.SkinTypeGuess
-	if normLower(out.SkinTypeGuess) == "sensitive" {
-		p.SensitiveSkin = true
-	}
-	for _, iss := range out.Issues {
-		if iss.ID == "redness" {
-			p.RednessPresent = true
-			break
-		}
-	}
+	sensitive, rednessLight := onboardingSensitiveSkinSignal(out, answers)
+	p.SensitiveSkin = sensitive
+	p.RednessLight = rednessLight
 	return p
 }
 
@@ -146,7 +140,7 @@ func topUpOnboardingIssueList(issueID string, items []string, isUse bool, locale
 func topUpOnboardingIssueListWithRemoved(issueID string, items, removed []string, isUse bool, p onboardingUseAvoidPolishParams, seen []string) []string {
 	items = append([]string(nil), items...)
 	locale := p.Locale
-	sensitivePool := isUse && (p.SensitiveSkin || p.RednessPresent)
+	sensitivePool := isUse && (p.SensitiveSkin || p.RednessLight)
 	for len(items) < maxOnboardingIssueListItems {
 		added := false
 		candidates := onboardingIssueUseAvoidCandidates(issueID, isUse, locale)

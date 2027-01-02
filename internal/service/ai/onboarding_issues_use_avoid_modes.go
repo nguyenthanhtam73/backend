@@ -17,15 +17,9 @@ var onboardingSensitiveAcneUseEN = []string{
 	"Moisturizer with ceramides",
 }
 
-func onboardingUseAvoidPolishParamsFromIssues(issues []dto.OnboardingSkinIssue, locale string) onboardingUseAvoidPolishParams {
-	p := onboardingUseAvoidPolishParams{Locale: locale}
-	for _, iss := range issues {
-		if iss.ID == "redness" {
-			p.RednessPresent = true
-			break
-		}
-	}
-	return p
+func onboardingUseAvoidPolishParamsFromIssues(issues []dto.OnboardingSkinIssue, locale string, answers OnboardingCoachUserAnswers) onboardingUseAvoidPolishParams {
+	out := &dto.OnboardingSkinAnalyzeResponse{Issues: issues}
+	return onboardingUseAvoidPolishParamsFromResponse(out, locale, answers)
 }
 
 func onboardingIssueListItemIsAzelaic(item string) bool {
@@ -74,8 +68,11 @@ func onboardingIssueListItemUseBlocked(item, issueID string, p onboardingUseAvoi
 	if p.SensitiveSkin {
 		return onboardingIssueListItemBlockedFullSensitive(item)
 	}
-	if p.RednessPresent {
-		return onboardingIssueListItemBlockedRednessLight(item, issueID)
+	if p.RednessLight {
+		if issueID == "acne" && onboardingIssueListItemIsAzelaic(item) {
+			return false
+		}
+		return onboardingIssueListItemBlockedFullSensitive(item)
 	}
 	return false
 }

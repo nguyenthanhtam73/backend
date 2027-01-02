@@ -66,7 +66,7 @@ func autofillOnboardingIssues(p autofillOnboardingIssuesParams) ([]dto.Onboardin
 
 	sortAutofillOnboardingIssues(&out, p.UserConcerns, p.ModelOrder)
 	out = capOnboardingIssuesPreservingAI(out)
-	polishOnboardingIssuesUseAvoidLists(&out, onboardingUseAvoidPolishParamsFromIssues(out, p.Locale))
+	polishOnboardingIssuesUseAvoidLists(&out, onboardingUseAvoidPolishParamsFromIssues(out, p.Locale, OnboardingCoachUserAnswers{Concerns: p.UserConcerns}))
 	sort.Strings(added)
 	return out, added, oilyRaised
 }

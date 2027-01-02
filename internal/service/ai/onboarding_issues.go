@@ -2157,9 +2157,13 @@ func EnsureOnboardingSkinAnalyzeSlices(a *dto.OnboardingSkinAnalyzeResponse) {
 	}
 }
 
-func applyOnboardingPostVisionScrubAndAlign(out *dto.OnboardingSkinAnalyzeResponse, locale string) {
+func applyOnboardingPostVisionScrubAndAlign(out *dto.OnboardingSkinAnalyzeResponse, locale string, answers ...OnboardingCoachUserAnswers) {
 	if out == nil {
 		return
+	}
+	var coachAnswers OnboardingCoachUserAnswers
+	if len(answers) > 0 {
+		coachAnswers = answers[0]
 	}
 	scrubOnboardingResponseVoice(out, locale)
 	if !out.PhotoQuality.Sufficient {
@@ -2168,7 +2172,11 @@ func applyOnboardingPostVisionScrubAndAlign(out *dto.OnboardingSkinAnalyzeRespon
 		applyAveragePhotoQualityCautiousCopy(out, locale)
 		applyOnboardingLightMakeupCautiousCopy(out, locale)
 	}
-	polishOnboardingIssuesUseAvoidLists(&out.Issues, onboardingUseAvoidPolishParamsFromResponse(out, locale))
+	polishOnboardingIssuesUseAvoidLists(&out.Issues, onboardingUseAvoidPolishParamsFromResponse(out, locale, coachAnswers))
+	if out.PhotoQuality.Sufficient {
+		applyOnboardingGentleProductGuidance(out, locale, coachAnswers)
+		out.ProductGuidance = scrubOnboardingProductGuidanceCatalogBrands(out.ProductGuidance, locale)
+	}
 	postProcessOnboardingIssues(&out.Issues, &out.Summary, locale)
 	out.Summary = alignOnboardingSummaryWithIssues(out.Summary, out.Issues, locale, out.PhotoQuality.Sufficient, out.PhotoQuality.Tips)
 	EnsureOnboardingSkinAnalyzeSlices(out)
