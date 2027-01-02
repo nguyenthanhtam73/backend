@@ -7,31 +7,48 @@ import (
 	"github.com/dadiary/backend/internal/dto"
 )
 
+func applyMissedIssuesProse(t *testing.T, issues *[]dto.OnboardingSkinIssue, text string, rawCT, rawMC []string) {
+	t.Helper()
+	applyOnboardingMissedIssuesFromVisionProse(issues, text, nil, dto.OnboardingSkinObservations{}, "vi", nil, nil, rawCT, rawMC)
+}
+
+func applyMissedIssuesProseVI(issues *[]dto.OnboardingSkinIssue, text string) {
+	applyOnboardingMissedIssuesFromVisionProse(issues, text, nil, dto.OnboardingSkinObservations{}, "vi", nil, nil, nil, nil)
+}
+
 func TestMissedIssues_OilyFromProse_25Like(t *testing.T) {
 	t.Parallel()
-	text := "Da vùng này cũng hơi bóng dầu."
+	text := "Hai má có vẻ khá mịn. Da vùng này cũng hơi bóng dầu."
 	issues := []dto.OnboardingSkinIssue{{ID: "dryness", Level: "mild", Why: "Khô.", Use: []string{"a", "b"}, Avoid: []string{"c", "d"}}}
-	applyOnboardingMissedIssuesFromVisionProse(&issues, text, nil, dto.OnboardingSkinObservations{}, "vi", nil, nil)
-	assertOilyMildWithZone(t, issues, "")
+	applyMissedIssuesProseVI(&issues, text)
+	assertOilyMildWithZones(t, issues, []string{"cheeks"})
 }
 
 func TestMissedIssues_OilyFromProse_38Like(t *testing.T) {
 	t.Parallel()
 	text := "Da có vẻ hơi bóng dầu, nhất là ở vùng trán và mũi."
 	issues := []dto.OnboardingSkinIssue{{ID: "acne", Level: "mild", Why: "Mụn.", Use: []string{"a", "b"}, Avoid: []string{"c", "d"}}}
-	applyOnboardingMissedIssuesFromVisionProse(&issues, text, nil, dto.OnboardingSkinObservations{}, "vi", nil, nil)
-	assertOilyMildWithZone(t, issues, "forehead")
+	applyMissedIssuesProseVI(&issues, text)
+	assertOilyMildWithZones(t, issues, []string{"forehead", "nose"})
 }
 
 func TestMissedIssues_OilyFromProse_59Like(t *testing.T) {
 	t.Parallel()
 	text := "Da hơi bóng nhẹ ở vùng trán."
 	issues := []dto.OnboardingSkinIssue{}
-	applyOnboardingMissedIssuesFromVisionProse(&issues, text, nil, dto.OnboardingSkinObservations{}, "vi", nil, nil)
-	assertOilyMildWithZone(t, issues, "forehead")
+	applyMissedIssuesProseVI(&issues, text)
+	assertOilyMildWithZones(t, issues, []string{"forehead"})
 }
 
-func assertOilyMildWithZone(t *testing.T, issues []dto.OnboardingSkinIssue, wantZone string) {
+func TestMissedIssues_OilyFromProse_08Like(t *testing.T) {
+	t.Parallel()
+	text := "Da vùng trán và mũi có chút bóng dầu nhẹ."
+	issues := []dto.OnboardingSkinIssue{}
+	applyMissedIssuesProseVI(&issues, text)
+	assertOilyMildWithZones(t, issues, []string{"forehead", "nose"})
+}
+
+func assertOilyMildWithZones(t *testing.T, issues []dto.OnboardingSkinIssue, wantZones []string) {
 	t.Helper()
 	var oily *dto.OnboardingSkinIssue
 	for i := range issues {
@@ -45,18 +62,21 @@ func assertOilyMildWithZone(t *testing.T, issues []dto.OnboardingSkinIssue, want
 	if oily.Level != "mild" {
 		t.Fatalf("level=%q want mild", oily.Level)
 	}
-	if wantZone != "" && !issueZonesContain(oily.Zones, wantZone) {
-		t.Fatalf("zones=%v want %q", oily.Zones, wantZone)
+	if len(wantZones) == 0 {
+		return
 	}
-}
-
-func issueZonesContain(zones []string, id string) bool {
-	for _, z := range zones {
-		if z == id {
-			return true
+	got := map[string]struct{}{}
+	for _, z := range oily.Zones {
+		got[z] = struct{}{}
+	}
+	for _, w := range wantZones {
+		if _, ok := got[w]; !ok {
+			t.Fatalf("zones=%v want %v", oily.Zones, wantZones)
 		}
 	}
-	return false
+	if len(oily.Zones) != len(wantZones) {
+		t.Fatalf("zones=%v want exactly %v", oily.Zones, wantZones)
+	}
 }
 
 func TestMissedIssues_OilyNegated_NoTile(t *testing.T) {
@@ -66,7 +86,7 @@ func TestMissedIssues_OilyNegated_NoTile(t *testing.T) {
 		"Da không bóng dầu.",
 	} {
 		issues := []dto.OnboardingSkinIssue{}
-		applyOnboardingMissedIssuesFromVisionProse(&issues, text, nil, dto.OnboardingSkinObservations{}, "vi", nil, nil)
+		applyMissedIssuesProseVI(&issues, text)
 		for _, iss := range issues {
 			if iss.ID == "oily" {
 				t.Fatalf("negated %q added oily: %v", text, issues)
@@ -75,33 +95,55 @@ func TestMissedIssues_OilyNegated_NoTile(t *testing.T) {
 	}
 }
 
-func TestMissedIssues_Milia106Like_TextureHatKe(t *testing.T) {
+func TestMissedIssues_MiliaOrAlternative_NoHatKe(t *testing.T) {
 	t.Parallel()
-	text := "Má trông giống mụn ẩn hoặc milia."
+	for _, text := range []string{
+		"Nốt nhỏ màu da nổi cao, trông giống mụn ẩn hoặc milia.",
+		"Má trông giống mụn ẩn hoặc milia.",
+	} {
+		issues := []dto.OnboardingSkinIssue{{ID: "acne", Level: "mild", Why: "Nốt.", Use: []string{"a", "b"}, Avoid: []string{"c", "d"}}}
+		applyMissedIssuesProseVI(&issues, text)
+		if onboardingIssuesHasMiliaTextureTile(issues) {
+			t.Fatalf("%q added hạt kê: %+v", text, issues)
+		}
+	}
+}
+
+func TestMissedIssues_MiliaHatKeAffirmed(t *testing.T) {
+	t.Parallel()
+	text := "Dưới mắt có vài hạt kê nhỏ."
+	issues := []dto.OnboardingSkinIssue{}
+	applyMissedIssuesProseVI(&issues, text)
+	if !onboardingIssuesHasMiliaTextureTile(issues) {
+		t.Fatalf("issues=%+v", issues)
+	}
+}
+
+func TestMissedIssues_MiliaExistingTexture_NoDuplicate(t *testing.T) {
+	t.Parallel()
+	text := "Dưới mắt có hạt kê."
 	issues := []dto.OnboardingSkinIssue{{
-		ID: "acne", Level: "mild", Why: "Nốt nhỏ.", Use: []string{"a", "b"}, Avoid: []string{"c", "d"},
+		ID: "texture", Level: "mild", Why: "Sần.", Use: []string{"a", "b"}, Avoid: []string{"c", "d"},
 	}}
-	applyOnboardingMissedIssuesFromVisionProse(&issues, text, nil, dto.OnboardingSkinObservations{}, "vi", nil, nil)
-	var texture *dto.OnboardingSkinIssue
-	for i := range issues {
-		switch issues[i].ID {
-		case "texture":
-			texture = &issues[i]
-		case "acne":
-			if issues[i].Level != "mild" {
-				t.Fatalf("acne level=%q want mild", issues[i].Level)
+	applyMissedIssuesProseVI(&issues, text)
+	var textureCount int
+	for _, iss := range issues {
+		if iss.ID == "texture" {
+			textureCount++
+			if iss.Label != onboardingLabelMiliaVI {
+				t.Fatalf("label=%q", iss.Label)
 			}
 		}
 	}
-	if texture == nil || texture.Label != onboardingLabelMiliaVI {
-		t.Fatalf("issues=%+v", issues)
+	if textureCount != 1 {
+		t.Fatalf("texture count=%d issues=%+v", textureCount, issues)
 	}
 }
 
 func TestMissedIssues_MiliaNegated_None(t *testing.T) {
 	t.Parallel()
 	issues := []dto.OnboardingSkinIssue{{ID: "acne", Level: "mild", Why: "x", Use: []string{"a", "b"}, Avoid: []string{"c", "d"}}}
-	applyOnboardingMissedIssuesFromVisionProse(&issues, "Không thấy milia trên ảnh.", nil, dto.OnboardingSkinObservations{}, "vi", nil, nil)
+	applyMissedIssuesProseVI(&issues, "Không thấy milia trên ảnh.")
 	for _, iss := range issues {
 		if iss.ID == "texture" && strings.Contains(iss.Label, "hạt kê") {
 			t.Fatalf("unexpected milia texture: %v", issues)
@@ -113,7 +155,7 @@ func TestMissedIssues_BlackheadsTile(t *testing.T) {
 	t.Parallel()
 	text := "Mũi có vài mụn đầu đen."
 	issues := []dto.OnboardingSkinIssue{}
-	applyOnboardingMissedIssuesFromVisionProse(&issues, text, nil, dto.OnboardingSkinObservations{}, "vi", nil, nil)
+	applyMissedIssuesProseVI(&issues, text)
 	if !onboardingIssuesHasBlackheadsTile(issues) {
 		t.Fatalf("issues=%+v", issues)
 	}
@@ -123,9 +165,40 @@ func TestMissedIssues_FineLinesMild(t *testing.T) {
 	t.Parallel()
 	text := "Khóe mắt có vết chân chim nhẹ."
 	issues := []dto.OnboardingSkinIssue{}
-	applyOnboardingMissedIssuesFromVisionProse(&issues, text, nil, dto.OnboardingSkinObservations{}, "vi", nil, nil)
+	applyMissedIssuesProseVI(&issues, text)
 	if !onboardingIssuesHasID(issues, "fine_lines") {
 		t.Fatalf("issues=%v", issues)
+	}
+}
+
+func TestMissedIssues_ProseOilyDoesNotEvictConcernBackedDarkSpots(t *testing.T) {
+	t.Parallel()
+	issues := []dto.OnboardingSkinIssue{
+		{ID: "acne", Level: "moderate", Why: "AI", Use: []string{"a", "b"}, Avoid: []string{"c", "d"}},
+		{ID: "redness", Level: "moderate", Why: "AI", Use: []string{"a", "b"}, Avoid: []string{"c", "d"}},
+		{ID: "dryness", Level: "mild", Why: "AI", Use: []string{"a", "b"}, Avoid: []string{"c", "d"}},
+		{ID: "dark_spots", Level: "mild", Why: "Autofill", AutoFilled: true, Use: []string{"a", "b"}, Avoid: []string{"c", "d"}},
+	}
+	rawCT := []string{"pih"}
+	applyOnboardingMissedIssuesFromVisionProse(
+		&issues,
+		"Da có vẻ hơi bóng dầu, nhất là ở vùng trán và mũi.",
+		nil,
+		dto.OnboardingSkinObservations{},
+		"vi",
+		nil,
+		nil,
+		rawCT,
+		nil,
+	)
+	if len(issues) != 4 {
+		t.Fatalf("len=%d want 4: %+v", len(issues), issues)
+	}
+	if !onboardingIssuesHasID(issues, "dark_spots") {
+		t.Fatalf("dropped dark_spots: %+v", issues)
+	}
+	if onboardingIssuesHasID(issues, "oily") {
+		t.Fatalf("prose oily should be dropped before dark_spots: %+v", issues)
 	}
 }
 
@@ -138,7 +211,7 @@ func TestMissedIssues_MaxFourNeverDropsAITile(t *testing.T) {
 		{ID: "texture", Level: "mild", Why: "AI 4", Use: []string{"a", "b"}, Avoid: []string{"c", "d"}},
 	}
 	before := len(issues)
-	applyOnboardingMissedIssuesFromVisionProse(&issues, "Da hơi bóng dầu ở trán.", nil, dto.OnboardingSkinObservations{}, "vi", nil, nil)
+	applyMissedIssuesProseVI(&issues, "Da hơi bóng dầu ở trán.")
 	if len(issues) != before {
 		t.Fatalf("len=%d want %d (AI tiles preserved): %v", len(issues), before, issues)
 	}
@@ -153,9 +226,9 @@ func TestMissedIssues_Idempotent(t *testing.T) {
 	t.Parallel()
 	text := "Da hơi bóng dầu ở trán."
 	issues := []dto.OnboardingSkinIssue{}
-	applyOnboardingMissedIssuesFromVisionProse(&issues, text, nil, dto.OnboardingSkinObservations{}, "vi", nil, nil)
+	applyMissedIssuesProseVI(&issues, text)
 	snap := append([]dto.OnboardingSkinIssue(nil), issues...)
-	applyOnboardingMissedIssuesFromVisionProse(&issues, text, nil, dto.OnboardingSkinObservations{}, "vi", nil, nil)
+	applyMissedIssuesProseVI(&issues, text)
 	if len(snap) != len(issues) {
 		t.Fatalf("second pass changed count: %d -> %d", len(snap), len(issues))
 	}

@@ -110,6 +110,8 @@ func mapOnboardingVisionRaw(raw onboardingVisionRaw, locale string, answers Onbo
 			locale,
 			answers.Concerns,
 			modelOrder,
+			raw.ConcernTypes,
+			raw.MainConcerns,
 		); len(added) > 0 {
 			logOnboardingIssuesAutofilled(added, false)
 		}
