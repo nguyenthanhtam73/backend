@@ -16,6 +16,9 @@ import (
 // as Admin Skin Review. Enum keys in skin_observations may stay technical.
 const onboardingMorphologyVoiceOverride = "Trong onboarding, thay mọi ví dụ «mày» ở trên bằng «bạn»; luôn xưng «bạn»."
 
+// onboardingSkinVisionIssueNamingEN is appended to the English vision user message (onboarding only).
+const onboardingSkinVisionIssueNamingEN = `issues[] (max 4, most important first) — one row per visible issue: blackheads = tiny dark dots in pores → large_pores tile labelled blackheads only (never a separate acne/comedones tile when blackheads alone); milia = tiny firm white/skin-colored domes, not red → texture (label milia bumps), NOT acne; fine lines / crow's feet → fine_lines + wrinkles only when clearly visible on a relaxed neutral face — do NOT add for young/teen skin where lines are only smile or expression lines; oily shine on forehead/nose/T-zone → oily + oiliness. Do not praise "smooth/flawless/even tone" when any of these are visible.`
+
 func OnboardingSkinVisionPrompt() string {
 	return onboardingSkinVisionLead + "\n\n" + VisionMorphologyRules() + "\n\n" + onboardingMorphologyVoiceOverride + "\n\n" + OnboardingMorphologyJSONMap() + plainWordsUserRule
 }
@@ -73,8 +76,16 @@ Không đưa enum Anh vào mảng này (không "hyperpigmentation", "weak_barrie
 - **Mụn đầu đen ở mũi** → main_concerns + issue **large_pores** (zones gồm nose), **không** tile acne riêng.
 - **Mụn ẩn** → acne (comedones enum), không nhầm với mụn đầu đen.
 
-## Nếp nhăn / fine_lines (BẮT BUỘC khi thấy rõ)
-Đường nhăn **nhìn thấy rõ** (nếp trán, chân chim, rãnh cười, vùng quanh mắt/miệng) → **issues** phải có **fine_lines** + concern_types có **wrinkles**. **CẤM** gọi là texture / da sần.
+## issues[] — tách từng dấu hiệu (tối đa 4, quan trọng nhất trước)
+Mỗi vấn đề nhìn thấy rõ = **một** phần tử issues (không gộp). Gợi ý nhận diện ngắn:
+- **Mụn đầu đen**: chấm đen nhỏ trong lỗ chân lông (thường mũi/cằm/trán) → **large_pores** + nhãn «mụn đầu đen» — **không** tile acne/comedones khi chỉ có mụn đầu đen.
+- **Hạt kê (milia)**: nốt trắng/vàng da nhỏ, cứng, không đỏ không mủ (hay quanh mắt/má) → **texture** + «hạt kê», **không** gán acne.
+- **Nếp nhăn nhỏ**: chỉ ghi **fine_lines** + **wrinkles** khi thấy rõ lúc mặt không biểu cảm; da trẻ/tuổi teen không ghi vì nếp cười hay nếp biểu cảm.
+- **Da bóng dầu**: bóng trán/mũi/chữ T → **oily** + **oiliness**.
+**CẤM** khen «mịn màng» / «đều màu» khi trên ảnh còn một trong các dấu hiệu trên.
+
+## Nếp nhăn / fine_lines (chỉ khi thấy rõ, mặt nghỉ)
+Chỉ ghi **fine_lines** + **wrinkles** khi thấy rõ lúc mặt không biểu cảm (nếp trán, chân chim nhìn rõ). Da trẻ/tuổi teen: **CẤM** ghi vì nếp cười hay nếp biểu cảm. **CẤM** gọi là texture / da sần.
 
 ## Sẹo rỗ / ice-pick / rolling sau mụn
 → issue **texture**, mô tả «sẹo rỗ» hoặc «sẹo lõm» — **CẤM** «nốt nổi cao» / nhầm mụn ẩn.

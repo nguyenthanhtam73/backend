@@ -102,6 +102,19 @@ func mapOnboardingVisionRaw(raw onboardingVisionRaw, locale string, answers Onbo
 		})
 		logOnboardingIssuesAutofilled(autofilledIDs, oilyRaised)
 		applyAutofillDarkSpotsKindFromMainConcerns(&out.Issues, raw.MainConcerns, locale)
+		if added := applyOnboardingMissedIssuesFromVisionProse(
+			&out.Issues,
+			raw.DetailedObservations,
+			nil,
+			obs,
+			locale,
+			answers.Concerns,
+			modelOrder,
+			raw.ConcernTypes,
+			raw.MainConcerns,
+		); len(added) > 0 {
+			logOnboardingIssuesAutofilled(added, false)
+		}
 	}
 	if out.PhotoQuality.Sufficient {
 		guidance, suggestions := BuildOnboardingProductGuidance(
