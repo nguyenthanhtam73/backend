@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"strings"
 	"testing"
 
 	"github.com/dadiary/backend/internal/dto"
@@ -69,21 +70,41 @@ func TestOnboardingPhotoPixelGate_Overexposed(t *testing.T) {
 	}
 }
 
-func TestOnboardingPhotoPixelGate_ColorCastGreen(t *testing.T) {
+func TestOnboardingPhotoPixelGateTips_ColorCastFaceBox(t *testing.T) {
 	t.Parallel()
-	const size = 200
-	img := image.NewRGBA(image.Rect(0, 0, size, size))
-	for y := 0; y < size; y++ {
-		for x := 0; x < size; x++ {
-			img.Set(x, y, color.RGBA{80, 160, 70, 255})
+	fill := func(r, g, b uint8) image.Image {
+		const size = 200
+		img := image.NewRGBA(image.Rect(0, 0, size, size))
+		for y := 0; y < size; y++ {
+			for x := 0; x < size; x++ {
+				img.Set(x, y, color.RGBA{r, g, b, 255})
+			}
 		}
+		return img
 	}
-	reasons, tips := onboardingPhotoPixelGateTips(ComputeOnboardingPhotoPixelMetrics(img), "en")
-	if len(tips) == 0 {
-		t.Fatal("expected color cast")
+	warm := ComputeOnboardingPhotoPixelMetrics(fill(95, 70, 55))
+	if _, tips := onboardingPhotoPixelGateTips(warm, "en"); len(tips) != 0 {
+		t.Fatalf("warm skin should pass: metrics=%+v tips=%v", warm, tips)
 	}
-	if tips[0] != onboardingPhotoGateTip("en", "pixel_color_cast") {
-		t.Fatalf("tips=%v reasons=%v", tips, reasons)
+	mild := ComputeOnboardingPhotoPixelMetrics(fill(90, 95, 85))
+	if _, tips := onboardingPhotoPixelGateTips(mild, "en"); len(tips) != 0 {
+		t.Fatalf("G-R +5 should pass: face_gr=%v tips=%v", mild.FaceBoxMeanGR, tips)
+	}
+	strong := ComputeOnboardingPhotoPixelMetrics(fill(80, 92, 78))
+	if _, tips := onboardingPhotoPixelGateTips(strong, "en"); len(tips) == 0 {
+		t.Fatalf("G-R +12 should fail: face_gr=%v", strong.FaceBoxMeanGR)
+	}
+	led := ComputeOnboardingPhotoPixelMetrics(fill(70, 100, 95))
+	if _, tips := onboardingPhotoPixelGateTips(led, "en"); len(tips) == 0 {
+		t.Fatalf("157-like cast should fail: %+v", led)
+	}
+}
+
+func TestOnboardingPhotoPixelGateTips_BlockRatio250Passes(t *testing.T) {
+	t.Parallel()
+	m := OnboardingPhotoPixelMetrics{BlockInner: 1.0, BlockBoundary: 2.5}
+	if _, tips := onboardingPhotoPixelGateTips(m, "vi"); len(tips) != 0 {
+		t.Fatalf("ratio 2.5 should pass: %+v", m)
 	}
 }
 
@@ -121,26 +142,34 @@ func TestOnboardingPhotoPixelGate_DecodeFailureSkipped(t *testing.T) {
 	}
 }
 
-func TestEvaluateOnboardingPhotoAssessmentGate_FilterMakeupTips(t *testing.T) {
+func TestEvaluateOnboardingPhotoAssessmentGate_LightMakeupSoftTip(t *testing.T) {
 	t.Parallel()
 	raw := onboardingVisionRawJSON(
-		`{"face_count":1,"face_frontal_full":"yes","occlusion":"none","lighting":"ok","sharpness":"ok","compression":"ok","filter":"light","makeup_filter":"light_or_unsure"}`,
+		`{"face_count":1,"face_frontal_full":"yes","occlusion":"none","lighting":"ok","sharpness":"ok","compression":"ok","filter":"none","makeup_filter":"light_or_unsure"}`,
+		"good", `,"summary":"Da rất mịn màng hoàn hảo."`)
+	out := mapAndScrubOnboarding(raw, "vi")
+	if !out.PhotoQuality.Sufficient {
+		t.Fatalf("light_or_unsure should stay sufficient: reason=%q", out.PhotoQuality.LimitedReason)
+	}
+	if out.PhotoQuality.LimitedReason != "" {
+		t.Fatalf("limited_reason=%q", out.PhotoQuality.LimitedReason)
+	}
+	if len(out.PhotoQuality.Tips) != 1 || out.PhotoQuality.Tips[0] != onboardingPhotoGateTip("vi", "makeup_soft") {
+		t.Fatalf("tips=%v", out.PhotoQuality.Tips)
+	}
+	if strings.Contains(strings.ToLower(out.Summary), "mịn màng") {
+		t.Fatalf("summary still praises: %q", out.Summary)
+	}
+}
+
+func TestEvaluateOnboardingPhotoAssessmentGate_MakeupClearInsufficient(t *testing.T) {
+	t.Parallel()
+	raw := onboardingVisionRawJSON(
+		`{"face_count":1,"face_frontal_full":"yes","occlusion":"none","lighting":"ok","sharpness":"ok","compression":"ok","filter":"none","makeup_filter":"clear"}`,
 		"good", "")
 	out := mapAndScrubOnboarding(raw, "vi")
 	if out.PhotoQuality.Sufficient {
-		t.Fatal("want insufficient")
-	}
-	if len(out.PhotoQuality.Tips) != 2 {
-		t.Fatalf("want two tips got %v", out.PhotoQuality.Tips)
-	}
-	want := []string{
-		onboardingPhotoGateTip("vi", "filter_beauty"),
-		onboardingPhotoGateTip("vi", "makeup_retake"),
-	}
-	for i, w := range want {
-		if out.PhotoQuality.Tips[i] != w {
-			t.Fatalf("tip[%d]=%q want %q all=%v", i, out.PhotoQuality.Tips[i], w, out.PhotoQuality.Tips)
-		}
+		t.Fatal("makeup clear must block")
 	}
 }
 
@@ -200,6 +229,38 @@ func TestOnboardingPhotoPixelGate_ENTips(t *testing.T) {
 }
 
 // Ensure pixel gate leaves JSON-marshalable response (smoke).
+func TestOnboardingPhotoPixelGate_KillSwitchDoesNotBlock(t *testing.T) {
+	t.Setenv("DADIARY_ONBOARDING_PIXEL_GATE", "off")
+	const size = 240
+	img := image.NewRGBA(image.Rect(0, 0, size, size))
+	for y := 0; y < size; y++ {
+		for x := 0; x < size; x++ {
+			j := float64((x*3 + y*5) % 11)
+			img.Set(x, y, color.RGBA{R: uint8(245 + j*0.5), G: uint8(240 + j*0.4), B: uint8(230 + j*0.2), A: 255})
+		}
+	}
+	out := mapOnboardingVisionRaw(onboardingVisionRawJSON(
+		`{"face_count":1,"face_frontal_full":"yes","occlusion":"none","lighting":"ok","sharpness":"ok","compression":"ok","filter":"none","makeup_filter":"none"}`,
+		"good", ""), "vi", OnboardingCoachUserAnswers{})
+	applyOnboardingPhotoPixelGate(&out, encodeTestPNG(img), "vi")
+	if !out.PhotoQuality.Sufficient {
+		t.Fatal("kill switch must not block")
+	}
+	m := ComputeOnboardingPhotoPixelMetrics(img)
+	if m.BrightFrac < onboardingPhotoOverexposedBrightFrac {
+		t.Fatalf("test image should trip gate when enabled: %+v", m)
+	}
+}
+
+func TestOnboardingPhotoGateCounters_Increment(t *testing.T) {
+	before := onboardingPhotoGateCountsSinceBoot()
+	recordOnboardingPhotoGateBlock("pixel_blocky")
+	after := onboardingPhotoGateCountsSinceBoot()
+	if before == after || !strings.Contains(after, "pixel_blocky=") {
+		t.Fatalf("counts before=%q after=%q", before, after)
+	}
+}
+
 func TestOnboardingPhotoPixelGate_ResponseJSON(t *testing.T) {
 	t.Parallel()
 	out := mapAndScrubOnboarding(onboardingVisionRawJSON(

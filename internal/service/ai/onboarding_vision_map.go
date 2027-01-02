@@ -36,10 +36,13 @@ func mapOnboardingVisionRaw(raw onboardingVisionRaw, locale string, answers Onbo
 	photoParsed := parseOnboardingPhotoAssessment(raw.PhotoAssessment)
 	limitedReason := ""
 	var gateTips []string
-	if reason, gated, tips := evaluateOnboardingPhotoAssessmentGate(photoParsed, locale); gated {
+	var softMakeupTip string
+	if lr, gated, gt, soft := evaluateOnboardingPhotoAssessmentGate(photoParsed, locale); gated {
 		sufficient = false
-		limitedReason = reason
-		gateTips = tips
+		limitedReason = lr
+		gateTips = gt
+	} else if soft != "" {
+		softMakeupTip = soft
 	}
 
 	out := dto.OnboardingSkinAnalyzeResponse{
@@ -66,6 +69,9 @@ func mapOnboardingVisionRaw(raw onboardingVisionRaw, locale string, answers Onbo
 		out.PhotoQuality.Tips = tips
 	} else {
 		out.PhotoQuality.Tips = tips
+	}
+	if strings.TrimSpace(softMakeupTip) != "" {
+		out.PhotoQuality.Tips = appendOnboardingPhotoGateTips(out.PhotoQuality.Tips, softMakeupTip)
 	}
 	applyStructuredOnboardingFields(
 		&out,

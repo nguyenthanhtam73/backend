@@ -5,10 +5,12 @@ import (
 	"image"
 	_ "image/jpeg"
 	_ "image/png"
+	"log/slog"
 	"math"
 	"sort"
 	"strings"
 
+	"github.com/dadiary/backend/internal/config"
 	"github.com/dadiary/backend/internal/dto"
 	_ "golang.org/x/image/webp"
 )
@@ -22,7 +24,9 @@ const (
 
 	onboardingPhotoBlockInnerMax    = 0.5
 	onboardingPhotoBlockBoundaryMin = 1.0
-	onboardingPhotoBlockRatioMin    = 2.0
+	onboardingPhotoBlockRatioMin    = 3.0
+
+	onboardingPhotoFaceBoxColorCastMin = 8.0
 
 	PhotoLimitedReasonBeautyFilter     = "beauty_filter"
 	PhotoLimitedReasonPixelOverexposed = "pixel_overexposed"
@@ -37,8 +41,18 @@ type OnboardingPhotoPixelMetrics struct {
 	SkinFrac      float64
 	MeanGR        float64
 	MeanBR        float64
+	FaceBoxMeanGR float64
+	FaceBoxMeanBR float64
 	BlockBoundary float64
 	BlockInner    float64
+}
+
+// BlockRatio returns boundary/inner; zero when inner is zero.
+func (m OnboardingPhotoPixelMetrics) BlockRatio() float64 {
+	if m.BlockInner <= 0 {
+		return 0
+	}
+	return m.BlockBoundary / m.BlockInner
 }
 
 // ComputeOnboardingPhotoPixelMetrics measures luminance and blockiness on a decoded image.
@@ -52,14 +66,18 @@ func ComputeOnboardingPhotoPixelMetrics(img image.Image) OnboardingPhotoPixelMet
 
 	x0, x1 := w/5, (4*w)/5
 	y0, y1 := h/5, (4*h)/5
-	if x1 <= x0 || y1 <= y0 {
-		return OnboardingPhotoPixelMetrics{}
+	fx0, fx1 := int(0.3*float64(w)), int(0.7*float64(w))
+	fy0, fy1 := int(0.3*float64(h)), int(0.7*float64(h))
+	if fx1 <= fx0 || fy1 <= fy0 {
+		fx0, fx1 = x0, x1
+		fy0, fy1 = y0, y1
 	}
 
 	var centerL []float64
 	var skinL []float64
 	var sumGR, sumBR float64
-	var centerN int
+	var faceSumGR, faceSumBR float64
+	var centerN, faceN int
 
 	gray := make([][]float64, h)
 	for y := 0; y < h; y++ {
@@ -80,6 +98,11 @@ func ComputeOnboardingPhotoPixelMetrics(img image.Image) OnboardingPhotoPixelMet
 					skinL = append(skinL, L)
 				}
 			}
+			if x >= fx0 && x < fx1 && y >= fy0 && y < fy1 {
+				faceN++
+				faceSumGR += G - R
+				faceSumBR += B - R
+			}
 		}
 	}
 
@@ -95,6 +118,10 @@ func ComputeOnboardingPhotoPixelMetrics(img image.Image) OnboardingPhotoPixelMet
 			}
 		}
 		metrics.BrightFrac = float64(bright) / float64(centerN)
+	}
+	if faceN > 0 {
+		metrics.FaceBoxMeanGR = faceSumGR / float64(faceN)
+		metrics.FaceBoxMeanBR = faceSumBR / float64(faceN)
 	}
 	if len(skinL) > 0 {
 		sort.Float64s(skinL)
@@ -171,7 +198,7 @@ func onboardingPhotoPixelGateTips(m OnboardingPhotoPixelMetrics, locale string) 
 		reasons = append(reasons, PhotoLimitedReasonPixelOverexposed)
 		tips = append(tips, onboardingPhotoGateTip(locale, "pixel_overexposed"))
 	}
-	if m.MeanGR > 0 || m.MeanBR > 0 {
+	if m.FaceBoxMeanGR > onboardingPhotoFaceBoxColorCastMin || m.FaceBoxMeanBR > onboardingPhotoFaceBoxColorCastMin {
 		reasons = append(reasons, PhotoLimitedReasonPixelColorCast)
 		tips = append(tips, onboardingPhotoGateTip(locale, "pixel_color_cast"))
 	}
@@ -195,23 +222,64 @@ func applyOnboardingPhotoPixelGate(out *dto.OnboardingSkinAnalyzeResponse, image
 	if out == nil || len(imageData) == 0 || !out.PhotoQuality.Sufficient {
 		return
 	}
+	visionSufficient := out.PhotoQuality.Sufficient
+	visionFilter, visionMakeup := visionFilterMakeupFromChecks(out.PhotoQuality.Checks)
+
 	img, ok := decodeOnboardingPhotoPixels(imageData)
 	if !ok {
+		slog.Info("onboarding_photo_pixel_gate_decode_failed")
 		return
 	}
 	metrics := ComputeOnboardingPhotoPixelMetrics(img)
 	reasons, tips := onboardingPhotoPixelGateTips(metrics, locale)
-	if len(tips) == 0 {
-		return
+	gateEnabled := config.OnboardingPixelGateEnabled()
+	wouldBlock := len(tips) > 0
+	blocked := wouldBlock && gateEnabled
+
+	if blocked {
+		for _, r := range reasons {
+			switch r {
+			case PhotoLimitedReasonPixelOverexposed:
+				recordOnboardingPhotoGateBlock("pixel_overexposed")
+			case PhotoLimitedReasonPixelColorCast:
+				recordOnboardingPhotoGateBlock("pixel_color_cast")
+			case PhotoLimitedReasonPixelBlocky:
+				recordOnboardingPhotoGateBlock("pixel_blocky")
+			}
+		}
+		out.PhotoQuality.Sufficient = false
+		if out.PhotoQuality.LimitedReason == "" && len(reasons) > 0 {
+			out.PhotoQuality.LimitedReason = reasons[0]
+		}
+		out.PhotoQuality.Tips = appendOnboardingPhotoGateTips(out.PhotoQuality.Tips, tips...)
+		if out.Confidence > 0.4 {
+			out.Confidence = 0.4
+		}
 	}
-	out.PhotoQuality.Sufficient = false
-	if out.PhotoQuality.LimitedReason == "" && len(reasons) > 0 {
-		out.PhotoQuality.LimitedReason = reasons[0]
+
+	slog.Info("onboarding_photo_pixel_gate",
+		"median_skin_l", metrics.MedianSkinL,
+		"bright_frac", metrics.BrightFrac,
+		"skin_frac", metrics.SkinFrac,
+		"face_gr", metrics.FaceBoxMeanGR,
+		"face_br", metrics.FaceBoxMeanBR,
+		"block_ratio", metrics.BlockRatio(),
+		"block_inner", metrics.BlockInner,
+		"blocked", blocked,
+		"reasons", strings.Join(reasons, ","),
+		"gate_enabled", gateEnabled,
+		"vision_sufficient", visionSufficient,
+		"vision_filter", visionFilter,
+		"vision_makeup_filter", visionMakeup,
+		"counts_since_boot", onboardingPhotoGateCountsSinceBoot(),
+	)
+}
+
+func visionFilterMakeupFromChecks(checks *dto.OnboardingPhotoQualityChecks) (filter, makeup string) {
+	if checks == nil {
+		return "", ""
 	}
-	out.PhotoQuality.Tips = appendOnboardingPhotoGateTips(out.PhotoQuality.Tips, tips...)
-	if out.Confidence > 0.4 {
-		out.Confidence = 0.4
-	}
+	return strings.TrimSpace(checks.Filter), strings.TrimSpace(checks.MakeupFilter)
 }
 
 const maxOnboardingPhotoGateTips = 3

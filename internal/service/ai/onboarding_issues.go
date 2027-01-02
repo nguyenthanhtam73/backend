@@ -2166,6 +2166,7 @@ func applyOnboardingPostVisionScrubAndAlign(out *dto.OnboardingSkinAnalyzeRespon
 		scrubInsufficientOnboardingAnalyzeResponse(out, locale)
 	} else {
 		applyAveragePhotoQualityCautiousCopy(out, locale)
+		applyOnboardingLightMakeupCautiousCopy(out, locale)
 	}
 	polishOnboardingIssuesUseAvoidLists(&out.Issues, onboardingUseAvoidPolishParamsFromResponse(out, locale))
 	postProcessOnboardingIssues(&out.Issues, &out.Summary, locale)

@@ -135,9 +135,8 @@ func TestGateOnboardingPhotoAssessment_Reasons(t *testing.T) {
 		{
 			name:           "makeup_light_or_unsure",
 			assessment:     `{"face_count":1,"face_frontal_full":"yes","occlusion":"none","lighting":"ok","sharpness":"ok","compression":"ok","filter":"none","makeup_filter":"light_or_unsure"}`,
-			wantReason:     PhotoLimitedReasonMakeupFilter,
-			wantTipSub:     "Tẩy trang",
-			wantSufficient: false,
+			wantSufficient: true,
+			wantTipSub:     "Nếu được",
 		},
 	}
 	for _, tc := range cases {
@@ -155,7 +154,16 @@ func TestGateOnboardingPhotoAssessment_Reasons(t *testing.T) {
 				if out.PhotoQuality.LimitedReason != tc.wantReason {
 					t.Fatalf("reason=%q want %q", out.PhotoQuality.LimitedReason, tc.wantReason)
 				}
-				if tc.wantTipSub != "" && (len(out.PhotoQuality.Tips) == 0 || !strings.Contains(out.PhotoQuality.Tips[0], tc.wantTipSub)) {
+			}
+			if tc.wantTipSub != "" {
+				found := false
+				for _, tip := range out.PhotoQuality.Tips {
+					if strings.Contains(tip, tc.wantTipSub) {
+						found = true
+						break
+					}
+				}
+				if !found {
 					t.Fatalf("tips=%v want substring %q", out.PhotoQuality.Tips, tc.wantTipSub)
 				}
 			}
@@ -168,7 +176,7 @@ func TestOnboardingPhotoGateTip_EndsWithPeriod(t *testing.T) {
 	keys := []string{
 		"face_count_zero", "occlusion_glasses_glare", "face_count_multi", "occlusion",
 		"framing_crop", "framing", "filter_heavy", "filter_beauty", "makeup_retake",
-		"pixel_overexposed", "pixel_color_cast", "pixel_blocky",
+		"pixel_overexposed", "pixel_color_cast", "pixel_blocky", "makeup_soft",
 		"lighting_backlit", "lighting_overexposed", "lighting_dim",
 		"sharpness", "compression",
 	}
