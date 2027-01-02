@@ -149,6 +149,59 @@ func TestOnboardingSummaryOutputs_NoSlash(t *testing.T) {
 	}
 }
 
+func TestAlignSummary_AutoFilledTileCountsForPhantomCheck(t *testing.T) {
+	t.Parallel()
+	summary := "Có vài nốt mụn ở cằm. Vùng chữ T hơi bóng dầu."
+	issues := []dto.OnboardingSkinIssue{
+		{ID: "acne", Level: "mild", Zones: []string{"chin"}},
+		{ID: "oily", Level: "mild", Zones: []string{"t_zone"}, AutoFilled: true},
+	}
+	got := alignOnboardingSummaryWithIssues(summary, issues, "vi", true, nil)
+	if got != summary {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestAlignSummary_MixedClauseNegationAndAffirmationKept(t *testing.T) {
+	t.Parallel()
+	issues := []dto.OnboardingSkinIssue{{ID: "acne", Level: "mild", Why: "x"}}
+	summary := "Da không có mụn viêm nhưng có vài mụn đầu đen ở cằm."
+	got := alignOnboardingSummaryWithIssues(summary, issues, "vi", true, nil)
+	if got != summary {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestAlignSummary_SingleClauseNegationDropped(t *testing.T) {
+	t.Parallel()
+	issues := []dto.OnboardingSkinIssue{{ID: "acne", Level: "mild", Why: "x"}}
+	got := alignOnboardingSummaryWithIssues("Da không có mụn.", issues, "vi", true, nil)
+	if got == "Da không có mụn." {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestAlignSummary_ZeroTilesNoAffirmativeIssueKept(t *testing.T) {
+	t.Parallel()
+	summary := "Da bạn đều màu, không bóng dầu."
+	got := alignOnboardingSummaryWithIssues(summary, nil, "vi", true, nil)
+	if got != summary {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestOnboardingZonesPlainPhrase_TZoneDropsForeheadNoseChin(t *testing.T) {
+	t.Parallel()
+	got := onboardingZonesPlainPhrase([]string{"t_zone", "forehead"}, "vi")
+	if got != "vùng chữ T" {
+		t.Fatalf("got %q", got)
+	}
+	got2 := onboardingZonesPlainPhrase([]string{"t_zone", "forehead", "cheeks"}, "vi")
+	if got2 != "vùng chữ T và hai má" {
+		t.Fatalf("got %q", got2)
+	}
+}
+
 func TestAlignSummary_KhongMinTexturePhraseKept(t *testing.T) {
 	t.Parallel()
 	issues := []dto.OnboardingSkinIssue{{ID: "texture", Level: "mild", Why: "x"}}

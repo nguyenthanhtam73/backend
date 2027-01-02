@@ -2,6 +2,7 @@ package ai
 
 import (
 	"log/slog"
+	"regexp"
 	"sort"
 	"strings"
 	"unicode"
@@ -784,7 +785,7 @@ func alignOnboardingSummaryWithIssues(summary string, issues []dto.OnboardingSki
 		if summary == "" {
 			return summary
 		}
-		if len(issueIDsMentionedInSummary(summary, locale)) > 0 {
+		if len(issueIDsAffirmativelyMentionedInOnboardingSummary(summary, locale)) > 0 {
 			return neutralEmptyOnboardingSummary(locale)
 		}
 		return summary
@@ -797,13 +798,13 @@ func alignOnboardingSummaryWithIssues(summary string, issues []dto.OnboardingSki
 		return deterministicOnboardingSummaryFromIssues(issues, locale)
 	}
 	filtered := filterOnboardingSummarySentences(summary, issues, alignIssues, locale)
-	if filtered == "" || !onboardingSummaryMatchesIssues(filtered, alignIssues, locale) {
+	if filtered == "" || !onboardingSummaryMatchesIssues(filtered, issues, alignIssues, locale) {
 		return deterministicOnboardingSummaryFromIssues(issues, locale)
 	}
 	return filtered
 }
 
-func filterOnboardingSummarySentences(summary string, allIssues, alignIssues []dto.OnboardingSkinIssue, locale string) string {
+func filterOnboardingSummarySentences(summary string, allIssues, _ []dto.OnboardingSkinIssue, locale string) string {
 	sents := splitOnboardingSummarySentences(summary)
 	if len(sents) == 0 {
 		return strings.TrimSpace(summary)
@@ -813,7 +814,7 @@ func filterOnboardingSummarySentences(summary string, allIssues, alignIssues []d
 		if onboardingSummarySentenceContradictsTiles(sent, allIssues, locale) {
 			continue
 		}
-		if onboardingSummarySentenceMentionsIssueOutsideTiles(sent, alignIssues, locale) {
+		if onboardingSummarySentenceMentionsIssueOutsideTiles(sent, allIssues, locale) {
 			continue
 		}
 		kept = append(kept, sent)
@@ -871,18 +872,85 @@ func onboardingSummarySentenceContradictsTiles(sentence string, issues []dto.Onb
 	if sentence == "" || len(issues) == 0 {
 		return false
 	}
-	tokens := tokenizeForSummaryMatch(sentence)
-	if len(tokens) == 0 {
-		return false
-	}
 	tileIDs := onboardingTileIssueIDSet(issues)
-	protected := issueNamePhraseTokenMask(tokens, locale)
-	mentions := issueMentionSpansInTokens(tokens, locale)
-	for _, m := range mentions {
-		if _, ok := tileIDs[m.id]; !ok {
+	clauses := splitOnboardingSummaryClauses(sentence, locale)
+	if len(clauses) == 0 {
+		clauses = []string{sentence}
+	}
+	negated := map[string]struct{}{}
+	affirmed := map[string]struct{}{}
+	for _, clause := range clauses {
+		clauseNeg, clauseAff := issueMentionPolarityInClause(clause, locale)
+		for id := range clauseNeg {
+			negated[id] = struct{}{}
+		}
+		for id := range clauseAff {
+			affirmed[id] = struct{}{}
+		}
+	}
+	for id := range tileIDs {
+		if _, n := negated[id]; !n {
 			continue
 		}
+		if _, a := affirmed[id]; a {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+var onboardingSummaryClauseSplitRE = regexp.MustCompile(`[,;:]|\s+(?:nhưng|và|but|and)\s+`)
+
+func splitOnboardingSummaryClauses(sentence, locale string) []string {
+	_ = locale
+	parts := onboardingSummaryClauseSplitRE.Split(sentence, -1)
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if s := strings.TrimSpace(p); s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func issueMentionPolarityInClause(clause, locale string) (negated, affirmed map[string]struct{}) {
+	negated = map[string]struct{}{}
+	affirmed = map[string]struct{}{}
+	tokens := tokenizeForSummaryMatch(clause)
+	if len(tokens) == 0 {
+		return negated, affirmed
+	}
+	protected := issueNamePhraseTokenMask(tokens, locale)
+	mentions := issueMentionSpansInTokens(tokens, locale)
+	sort.Slice(mentions, func(i, j int) bool { return mentions[i].start < mentions[j].start })
+	negScope := map[string]bool{}
+	lastEnd := map[string]int{}
+	for _, m := range mentions {
 		if summaryIssueMentionContradictsTiles(tokens, m, locale, protected) {
+			negated[m.id] = struct{}{}
+			negScope[m.id] = true
+		} else if negScope[m.id] && !onboardingClauseContrastBetween(tokens, lastEnd[m.id], m.start, locale) {
+			negated[m.id] = struct{}{}
+		} else {
+			affirmed[m.id] = struct{}{}
+			negScope[m.id] = false
+		}
+		lastEnd[m.id] = m.start + m.width
+	}
+	return negated, affirmed
+}
+
+func onboardingClauseContrastBetween(tokens []string, from, to int, locale string) bool {
+	if from < 0 {
+		from = 0
+	}
+	if to > len(tokens) {
+		to = len(tokens)
+	}
+	for i := from; i < to; i++ {
+		switch tokens[i] {
+		case "nhưng", "but":
 			return true
 		}
 	}
@@ -1215,21 +1283,21 @@ func scrubInsufficientOnboardingAnalyzeResponse(out *dto.OnboardingSkinAnalyzeRe
 	out.CoachingNotes = insufficientPhotoOnboardingCoachingNotes(locale, out.PhotoQuality.Tips)
 }
 
-func onboardingSummaryMatchesIssues(summary string, issues []dto.OnboardingSkinIssue, locale string) bool {
-	if summary == "" || len(issues) == 0 {
+func onboardingSummaryMatchesIssues(summary string, allIssues, alignIssues []dto.OnboardingSkinIssue, locale string) bool {
+	if summary == "" || len(allIssues) == 0 || len(alignIssues) == 0 {
 		return false
 	}
 	mentioned := issueIDsAffirmativelyMentionedInOnboardingSummary(summary, locale)
-	mentioned = reconcileMentionedWithIssueList(mentioned, issues, summary, locale)
+	mentioned = reconcileMentionedWithIssueList(mentioned, allIssues, summary, locale)
 	for id := range mentioned {
-		if !issueListContainsID(issues, id) {
+		if !issueListContainsID(allIssues, id) {
 			return false
 		}
 	}
-	if _, ok := mentioned[issues[0].ID]; !ok {
+	if _, ok := mentioned[alignIssues[0].ID]; !ok {
 		return false
 	}
-	return issueMentionOrderMatchesIssues(summary, issues, locale)
+	return issueMentionOrderMatchesIssues(summary, alignIssues, locale)
 }
 
 func issueMentionOrderMatchesIssues(summary string, issues []dto.OnboardingSkinIssue, locale string) bool {
@@ -1661,10 +1729,12 @@ func deterministicOnboardingSummaryFromIssues(issues []dto.OnboardingSkinIssue, 
 }
 
 func onboardingZonesPlainPhrase(zones []string, locale string) string {
+	zones = onboardingZonesCollapseTZone(zones)
 	if len(zones) == 0 {
 		return ""
 	}
 	names := make([]string, 0, 2)
+	seenName := map[string]struct{}{}
 	for _, z := range zones {
 		if len(names) >= 2 {
 			break
@@ -1672,9 +1742,15 @@ func onboardingZonesPlainPhrase(zones []string, locale string) string {
 		if _, ok := allowedOnboardingIssueZones[z]; !ok {
 			continue
 		}
-		if n := onboardingZoneDisplayName(z, locale); n != "" {
-			names = append(names, n)
+		n := onboardingZoneDisplayName(z, locale)
+		if n == "" {
+			continue
 		}
+		if _, ok := seenName[n]; ok {
+			continue
+		}
+		seenName[n] = struct{}{}
+		names = append(names, n)
 	}
 	if len(names) == 0 {
 		return ""
@@ -1689,6 +1765,35 @@ func onboardingZonesPlainPhrase(zones []string, locale string) string {
 		return names[0]
 	}
 	return names[0] + " và " + names[1]
+}
+
+func onboardingZonesCollapseTZone(zones []string) []string {
+	if len(zones) == 0 {
+		return zones
+	}
+	hasTZone := false
+	for _, z := range zones {
+		if z == "t_zone" {
+			hasTZone = true
+			break
+		}
+	}
+	if !hasTZone {
+		return zones
+	}
+	out := make([]string, 0, len(zones))
+	seen := map[string]struct{}{}
+	for _, z := range zones {
+		if z == "forehead" || z == "nose" || z == "chin" {
+			continue
+		}
+		if _, ok := seen[z]; ok {
+			continue
+		}
+		seen[z] = struct{}{}
+		out = append(out, z)
+	}
+	return out
 }
 
 func onboardingZoneDisplayName(zoneID, locale string) string {
