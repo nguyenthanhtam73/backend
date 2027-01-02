@@ -1,6 +1,7 @@
 package ai
 
 import (
+	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -106,6 +107,30 @@ func replaceStandaloneOnboardingThamPhrases(s, label string) string {
 	}
 	for {
 		next := replaceOneStandaloneOnboardingThamPhrase(s, label)
+		if next == s {
+			return collapseDuplicateOnboardingLabels(s, label)
+		}
+		s = next
+	}
+}
+
+func collapseDuplicateOnboardingLabels(s, label string) string {
+	label = strings.TrimSpace(label)
+	if s == "" || label == "" {
+		return s
+	}
+	esc := regexp.QuoteMeta(label)
+	patterns := []string{
+		`(?is)(` + esc + `)\s+và\s+` + esc,
+		`(?is)(` + esc + `)\s*,\s*` + esc,
+		`(?is)(` + esc + `)\s+hoặc\s+` + esc,
+		`(?is)(` + esc + `)\s+hay\s+` + esc,
+	}
+	for {
+		next := s
+		for _, p := range patterns {
+			next = regexp.MustCompile(p).ReplaceAllString(next, "$1")
+		}
 		if next == s {
 			return s
 		}
@@ -305,10 +330,12 @@ func postProcessOnboardingIssues(issues *[]dto.OnboardingSkinIssue, summary *str
 	if issues == nil {
 		return
 	}
-	out := dropOnboardingDarkCircleOnlyIssues(*issues)
+	out := make([]dto.OnboardingSkinIssue, len(*issues))
+	copy(out, *issues)
 	for i := range out {
 		mergeOnboardingIssueZonesFromWhy(&out[i], locale)
 	}
+	out = dropOnboardingDarkCircleOnlyIssues(out)
 	*issues = out
 	if summary != nil {
 		*summary = alignOnboardingSummaryDarkSpotsLabels(*summary, out, locale)
