@@ -295,6 +295,76 @@ func TestOnboardingZonesPlainPhrase_TZoneDropsForeheadNoseChin(t *testing.T) {
 	}
 }
 
+func TestAlignSummary_KhongConMunReplacedWithAcneTile(t *testing.T) {
+	t.Parallel()
+	issues := []dto.OnboardingSkinIssue{{ID: "acne", Level: "mild", Why: "x"}}
+	for _, summary := range []string{
+		"Da không còn mụn.",
+		"Da không còn mụn ở cằm.",
+	} {
+		got := alignOnboardingSummaryWithIssues(summary, issues, "vi", true, nil)
+		if got == summary {
+			t.Fatalf("must replace %q got %q", summary, got)
+		}
+	}
+}
+
+func TestAlignSummary_KhongConKhoReplacedWithDrynessTile(t *testing.T) {
+	t.Parallel()
+	issues := []dto.OnboardingSkinIssue{{ID: "dryness", Level: "mild", Why: "x"}}
+	got := alignOnboardingSummaryWithIssues("Da không còn khô.", issues, "vi", true, nil)
+	if got == "Da không còn khô." {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestAlignSummary_KhongConMunZeroTilesKept(t *testing.T) {
+	t.Parallel()
+	summary := "Da không còn mụn."
+	got := alignOnboardingSummaryWithIssues(summary, nil, "vi", true, nil)
+	if got != summary {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestAlignSummary_ContrastConStillSplitsClause(t *testing.T) {
+	t.Parallel()
+	issues := []dto.OnboardingSkinIssue{{ID: "oily", Level: "mild", Why: "x"}}
+	summary := "Má không khô, còn vùng chữ T bóng dầu."
+	got := alignOnboardingSummaryWithIssues(summary, issues, "vi", true, nil)
+	if got != summary {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestAlignSummary_MunWithDaSachKept(t *testing.T) {
+	t.Parallel()
+	issues := []dto.OnboardingSkinIssue{{ID: "acne", Level: "mild", Why: "x"}}
+	summary := "Có mụn ở cằm và da đã sạch."
+	got := alignOnboardingSummaryWithIssues(summary, issues, "vi", true, nil)
+	if got != summary {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestAlignSummary_MunDaSachReplaced(t *testing.T) {
+	t.Parallel()
+	issues := []dto.OnboardingSkinIssue{{ID: "acne", Level: "mild", Why: "x"}}
+	got := alignOnboardingSummaryWithIssues("Mụn đã sạch.", issues, "vi", true, nil)
+	if got == "Mụn đã sạch." {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestAlignSummary_DaSachMunReplaced(t *testing.T) {
+	t.Parallel()
+	issues := []dto.OnboardingSkinIssue{{ID: "acne", Level: "mild", Why: "x"}}
+	got := alignOnboardingSummaryWithIssues("Da sạch mụn.", issues, "vi", true, nil)
+	if got == "Da sạch mụn." {
+		t.Fatalf("got %q", got)
+	}
+}
+
 func TestAlignSummary_KhongMinTexturePhraseKept(t *testing.T) {
 	t.Parallel()
 	issues := []dto.OnboardingSkinIssue{{ID: "texture", Level: "mild", Why: "x"}}
