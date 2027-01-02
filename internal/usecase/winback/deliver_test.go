@@ -45,6 +45,7 @@ func setupWinback(t *testing.T, now time.Time) (*Service, *repository.GormUserRe
 		&domain.AuthEmailLimitHit{},
 		&domain.WinbackEmailRunDay{},
 		&domain.WinbackEmailDryRunDay{},
+		&domain.EmailSendReceipt{},
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -70,6 +71,7 @@ func setupWinback(t *testing.T, now time.Time) (*Service, *repository.GormUserRe
 	authSvc.AttachSessions(repository.NewRefreshSessionRepository(db))
 	quick := authuc.NewQuickLinks(authSvc, repository.NewAuthQuickLinkRepository(db), svc.staff)
 	svc.AttachOutbound(mailer, email.NewUnsubscribeSigner("secret", "https://api.test"), quick)
+	svc.AttachReceipts(repository.NewEmailSendReceiptRepository(db))
 	return svc, users, checks, db, mailer
 }
 
@@ -111,6 +113,7 @@ func setupWinbackDB(t *testing.T, now time.Time) (*gorm.DB, *gateMailer) {
 		&domain.AuthEmailLimitHit{},
 		&domain.WinbackEmailRunDay{},
 		&domain.WinbackEmailDryRunDay{},
+		&domain.EmailSendReceipt{},
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -138,6 +141,7 @@ func newWinbackFromDB(t *testing.T, db *gorm.DB, now time.Time, mailer *gateMail
 	authSvc.AttachSessions(repository.NewRefreshSessionRepository(db))
 	quick := authuc.NewQuickLinks(authSvc, repository.NewAuthQuickLinkRepository(db), nil)
 	svc.AttachOutbound(mailer, email.NewUnsubscribeSigner("secret", "https://api.test"), quick)
+	svc.AttachReceipts(repository.NewEmailSendReceiptRepository(db))
 	return svc
 }
 
@@ -174,10 +178,10 @@ func insertCheck(t *testing.T, checks *repository.GormSkinCheckRepository, user 
 }
 
 type stubMailer struct {
-	ready         bool
-	sendErr       error
-	failOnAttempt int
-	sent          []email.Message
+	ready          bool
+	sendErr        error
+	failOnAttempt  int
+	sent           []email.Message
 	attempts       int
 	hookAfterSend  func()
 	hookBeforeFail func()
@@ -225,6 +229,13 @@ func TestDeliverWinback_D1AfterSignupNoCheckIn(t *testing.T) {
 	if res.EmailSent != 1 || len(mailer.sent) != 1 {
 		t.Fatalf("sent=%d mails=%d", res.EmailSent, len(mailer.sent))
 	}
+	var rec domain.EmailSendReceipt
+	if err := db.Where("user_id = ? AND kind = ?", u.ID, "winback_d1").First(&rec).Error; err != nil {
+		t.Fatalf("winback receipt: %v", err)
+	}
+	if rec.ResendEmailID != "re_stub" {
+		t.Fatalf("resend id=%q", rec.ResendEmailID)
+	}
 	if !strings.Contains(mailer.sent[0].Subject, "Bé Da để dành chỗ cho bạn nè") {
 		t.Fatalf("subject=%q", mailer.sent[0].Subject)
 	}
@@ -248,12 +259,34 @@ func TestDeliverWinback_SkipsAfterLaterCheckIn(t *testing.T) {
 	}
 }
 
+func TestDeliverWinback_EligibleAfterEmailChangeDespiteSuppression(t *testing.T) {
+	now := vnAt(2026, 10, 6, 19, 45)
+	svc, users, _, db, mailer := setupWinback(t, now)
+	old := "old@users.fixture.net"
+	u := createUser(t, users, old, vnAt(2026, 10, 5, 10, 0))
+	sup := time.Now().UTC()
+	if err := users.SaveReminderEmailState(context.Background(), u.ID, domain.ReminderSuppressAfterRejections, email.AddressHash(old), &sup); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&domain.User{}).Where("id = ?", u.ID).Update("email", "fresh@users.fixture.net").Error; err != nil {
+		t.Fatal(err)
+	}
+	res, err := svc.DeliverWinbackEmails(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.EmailSent != 1 || len(mailer.sent) != 1 {
+		t.Fatalf("new email eligible for win-back: %+v", res)
+	}
+}
+
 func TestDeliverWinback_ExcludesSuppressedFromCandidates(t *testing.T) {
 	now := vnAt(2026, 10, 6, 19, 45)
 	svc, users, _, _, mailer := setupWinback(t, now)
 	u := createUser(t, users, "muted@users.fixture.net", vnAt(2026, 10, 5, 10, 0))
 	sup := time.Now().UTC()
-	if err := users.SaveReminderEmailState(context.Background(), u.ID, 0, "", &sup); err != nil {
+	hash := email.AddressHash(u.Email)
+	if err := users.SaveReminderEmailState(context.Background(), u.ID, domain.ReminderSuppressAfterRejections, hash, &sup); err != nil {
 		t.Fatal(err)
 	}
 	res, err := svc.DeliverWinbackEmails(context.Background())

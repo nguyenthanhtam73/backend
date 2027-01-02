@@ -205,7 +205,11 @@ func (s *Service) suppressRecipient(ctx context.Context, payload resendEvent, at
 				return err
 			}
 			if account != nil {
-				return s.users.SuppressReminderEmail(ctx, account.ID, at)
+				addr := strings.TrimSpace(account.Email)
+				if addr == "" {
+					addr = recipientFromEvent(payload)
+				}
+				return s.users.SuppressReminderEmail(ctx, account.ID, addr, at)
 			}
 		}
 	}
@@ -220,7 +224,7 @@ func (s *Service) suppressRecipient(ctx context.Context, payload resendEvent, at
 	if user == nil {
 		return nil
 	}
-	return s.users.SuppressReminderEmail(ctx, user.ID, at)
+	return s.users.SuppressReminderEmail(ctx, user.ID, addr, at)
 }
 
 func trimLink(raw string) string {

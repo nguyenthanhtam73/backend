@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -39,6 +40,7 @@ type Service struct {
 	steps      *repository.WinbackEmailRepository
 	daily      *repository.ReminderEmailDailyRepository
 	authSends  *repository.AuthEmailCodeRepository
+	receipts   *repository.EmailSendReceiptRepository
 	quickLinks *authuc.QuickLinks
 	mailer     email.Sender
 	unsub      *email.UnsubscribeSigner
@@ -91,6 +93,14 @@ func (s *Service) AttachOutbound(mailer email.Sender, unsub *email.UnsubscribeSi
 	s.mailer = mailer
 	s.unsub = unsub
 	s.quickLinks = quick
+}
+
+// AttachReceipts wires Resend email id storage for bounce/click correlation.
+func (s *Service) AttachReceipts(receipts *repository.EmailSendReceiptRepository) {
+	if s == nil {
+		return
+	}
+	s.receipts = receipts
 }
 
 // DeliverWinbackEmails runs the 19:30 win-back pass.
@@ -384,7 +394,24 @@ func (s *Service) deliverOne(ctx context.Context, u *domain.User, step Step, sin
 		)
 		return false, ErrStopWinbackRun
 	}
-	_ = providerID
+	if s.receipts != nil {
+		kind := winbackReceiptKind(step)
+		if _, claimErr := s.receipts.TryClaim(ctx, u.ID, kind); claimErr != nil {
+			slog.Error("winback_email_job: receipt claim failed",
+				"user_id", u.ID.String(),
+				"kind", kind,
+				"err", claimErr,
+			)
+		} else if providerID != "" {
+			if setErr := s.receipts.SetResendEmailID(ctx, u.ID, kind, providerID); setErr != nil {
+				slog.Error("winback_email_job: store resend email id failed",
+					"user_id", u.ID.String(),
+					"kind", kind,
+					"err", setErr,
+				)
+			}
+		}
+	}
 	slog.Info("winback_email_job: sent",
 		"user_id", u.ID.String(),
 		"email_hash", maskEmailHash(u.Email),
@@ -413,6 +440,19 @@ func (s *Service) clock() time.Time {
 		return s.now()
 	}
 	return time.Now()
+}
+
+func winbackReceiptKind(step Step) string {
+	switch step {
+	case StepD1:
+		return "winback_d1"
+	case StepD3:
+		return "winback_d3"
+	case StepD7:
+		return "winback_d7"
+	default:
+		return "winback_d" + strconv.Itoa(int(step))
+	}
 }
 
 func maskEmailHash(addr string) string {

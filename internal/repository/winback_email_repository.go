@@ -136,7 +136,6 @@ func (r *WinbackEmailRepository) ListCandidates(
 		Where("users.email_unsubscribed_at IS NULL").
 		Where("(users.email <> '' AND users.email IS NOT NULL)")
 	q = reminder.ExcludeMuted(ctx, q, "users.id", reminder.JobWinbackEmail)
-	q = q.Where("users.email_reminder_suppressed_at IS NULL")
 	q = excludePlusLocalPartFromEmail(q, db)
 	if db.Dialector != nil && db.Dialector.Name() == "postgres" {
 		q = q.Where(

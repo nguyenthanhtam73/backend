@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/dadiary/backend/internal/domain"
+	"github.com/dadiary/backend/internal/service/email"
 	"github.com/dadiary/backend/internal/testaccount"
 )
 
@@ -34,7 +35,7 @@ func ExcludeUser(u *domain.User, staff StaffFilter) ExcludeReason {
 	if u.EmailUnsubscribedAt != nil {
 		return ExcludeUnsubscribed
 	}
-	if u.EmailReminderSuppressedAt != nil {
+	if reminderSuppressedForCurrentEmail(u) {
 		return ExcludeReminderSuppressed
 	}
 	addr := strings.TrimSpace(u.Email)
@@ -65,4 +66,16 @@ func emailLocalPartContainsPlus(addr string) bool {
 		local = addr[:at]
 	}
 	return strings.Contains(local, "+")
+}
+
+// reminderSuppressedForCurrentEmail mirrors checkinreminder.reminderEmailBlocked:
+// suppression applies only while the stored hash matches the user's current email,
+// so a changed address can receive win-back and D0/D1/D3 again. ListCandidates
+// does not filter on hash in SQL (no portable hash of email in the query).
+func reminderSuppressedForCurrentEmail(u *domain.User) bool {
+	if u == nil || u.EmailReminderSuppressedAt == nil {
+		return false
+	}
+	hash := email.AddressHash(strings.TrimSpace(u.Email))
+	return hash != "" && u.EmailReminderHash == hash
 }

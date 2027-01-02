@@ -5,11 +5,13 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/dadiary/backend/internal/domain"
 	"github.com/dadiary/backend/internal/repository"
+	"github.com/dadiary/backend/internal/service/email"
 	"github.com/glebarez/sqlite"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -67,6 +69,9 @@ func TestResendHook_HardBounceSuppressesUser(t *testing.T) {
 	loaded, err := users.GetByID(context.Background(), u.ID)
 	if err != nil || loaded == nil || loaded.EmailReminderSuppressedAt == nil {
 		t.Fatalf("expected suppression loaded=%+v err=%v", loaded, err)
+	}
+	if loaded.EmailReminderHash != email.AddressHash(u.Email) {
+		t.Fatalf("hash=%q want %q", loaded.EmailReminderHash, email.AddressHash(u.Email))
 	}
 }
 
@@ -161,5 +166,87 @@ func TestResendHook_ComplaintSuppressesUser(t *testing.T) {
 	loaded, err := users.GetByID(context.Background(), u.ID)
 	if err != nil || loaded == nil || loaded.EmailReminderSuppressedAt == nil {
 		t.Fatalf("complaint should suppress loaded=%+v err=%v", loaded, err)
+	}
+	if loaded.EmailReminderHash != email.AddressHash(u.Email) {
+		t.Fatal("complaint must set address hash")
+	}
+}
+
+func TestResendHook_BounceToAsJSONArray(t *testing.T) {
+	svc, db := setupResendHook(t, "whsec_ERERERERERERERERERERERERERERERER")
+	ctx := context.Background()
+	users := repository.NewUserRepository(db)
+	u := &domain.User{Email: "arr@test.com", Username: "arr", IsActive: true}
+	if err := users.Create(context.Background(), u); err != nil {
+		t.Fatal(err)
+	}
+	body := []byte(`{"type":"email.bounced","created_at":"2023-11-14T22:13:20Z","data":{"email_id":"re_arr","to":["arr@test.com"],"bounce":{"type":"Permanent"}}}`)
+	sig := signTestResendBody(t, "msg_arr", "1700000000", body)
+	out, err := svc.Handle(ctx, "msg_arr", "1700000000", sig, body)
+	if err != nil || !out.Stored {
+		t.Fatalf("out=%+v err=%v", out, err)
+	}
+	loaded, _ := users.GetByID(ctx, u.ID)
+	if loaded == nil || loaded.EmailReminderSuppressedAt == nil {
+		t.Fatal("array to should suppress")
+	}
+	_ = db
+}
+
+func TestResendHook_BounceRecipientCaseInsensitive(t *testing.T) {
+	svc, db := setupResendHook(t, "whsec_ERERERERERERERERERERERERERERERER")
+	ctx := context.Background()
+	users := repository.NewUserRepository(db)
+	u := &domain.User{Email: "mixed@test.com", Username: "mix", IsActive: true}
+	if err := users.Create(context.Background(), u); err != nil {
+		t.Fatal(err)
+	}
+	body := []byte(`{"type":"email.bounced","created_at":"2023-11-14T22:13:20Z","data":{"email_id":"re_mix","to":"Mixed@Test.com","bounce":{"type":"Permanent"}}}`)
+	sig := signTestResendBody(t, "msg_mix", "1700000000", body)
+	out, err := svc.Handle(ctx, "msg_mix", "1700000000", sig, body)
+	if err != nil || !out.Stored {
+		t.Fatalf("out=%+v err=%v", out, err)
+	}
+	loaded, _ := users.GetByID(ctx, u.ID)
+	if loaded == nil || loaded.EmailReminderSuppressedAt == nil {
+		t.Fatal("case-insensitive match should suppress")
+	}
+	_ = db
+}
+
+func TestResendHook_UnknownRecipientNoErrorNoSuppress(t *testing.T) {
+	svc, db := setupResendHook(t, "whsec_ERERERERERERERERERERERERERERERER")
+	ctx := context.Background()
+	body := []byte(`{"type":"email.bounced","created_at":"2023-11-14T22:13:20Z","data":{"email_id":"re_none","to":"nobody@example.com","bounce":{"type":"Permanent"}}}`)
+	sig := signTestResendBody(t, "msg_nobody", "1700000000", body)
+	out, err := svc.Handle(ctx, "msg_nobody", "1700000000", sig, body)
+	if err != nil || !out.Stored {
+		t.Fatalf("unknown recipient is no-op success: out=%+v err=%v", out, err)
+	}
+	var n int64
+	db.Model(&domain.User{}).Where("email_reminder_suppressed_at IS NOT NULL").Count(&n)
+	if n != 0 {
+		t.Fatalf("unexpected suppressions=%d", n)
+	}
+}
+
+func TestResendHook_BadSignatureRejected(t *testing.T) {
+	svc, db := setupResendHook(t, "whsec_ERERERERERERERERERERERERERERERER")
+	ctx := context.Background()
+	u := &domain.User{Email: "victim@test.com", Username: "v", IsActive: true}
+	if err := db.Create(u).Error; err != nil {
+		t.Fatal(err)
+	}
+	body := []byte(`{"type":"email.bounced","created_at":"2023-11-14T22:13:20Z","data":{"email_id":"re_bad","to":"victim@test.com","bounce":{"type":"Permanent"}}}`)
+	_, err := svc.Handle(ctx, "msg_bad", "1700000000", "v1,invalid", body)
+	if err == nil || !errors.Is(err, ErrInvalidSignature) {
+		t.Fatalf("want ErrInvalidSignature, got %v", err)
+	}
+	var loaded domain.User
+	if err := db.First(&loaded, "id = ?", u.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if loaded.EmailReminderSuppressedAt != nil {
+		t.Fatal("bad signature must not suppress")
 	}
 }

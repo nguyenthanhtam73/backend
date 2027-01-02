@@ -10,6 +10,7 @@ import (
 
 	"github.com/dadiary/backend/internal/domain"
 	"github.com/dadiary/backend/internal/reminder"
+	"github.com/dadiary/backend/internal/service/email"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -166,8 +167,14 @@ func (r *GormUserRepository) SaveReminderEmailState(
 	).Error
 }
 
-// SuppressReminderEmail sets email_reminder_suppressed_at when still unset (idempotent).
-func (r *GormUserRepository) SuppressReminderEmail(ctx context.Context, userID uuid.UUID, at time.Time) error {
+// SuppressReminderEmail records webhook bounce/complaint suppression for address
+// (hash + timestamp). Idempotent while already suppressed.
+func (r *GormUserRepository) SuppressReminderEmail(
+	ctx context.Context,
+	userID uuid.UUID,
+	address string,
+	at time.Time,
+) error {
 	db, err := r.dbOrErr()
 	if err != nil {
 		return err
@@ -178,10 +185,14 @@ func (r *GormUserRepository) SuppressReminderEmail(ctx context.Context, userID u
 	if at.IsZero() {
 		at = time.Now().UTC()
 	}
+	hash := email.AddressHash(address)
 	return db.WithContext(ctx).Exec(
-		`UPDATE users SET email_reminder_suppressed_at = ?
+		`UPDATE users
+		 SET email_reminder_suppressed_at = ?,
+		     email_reminder_hash = ?,
+		     email_reminder_fail_count = ?
 		 WHERE id = ? AND deleted_at IS NULL AND email_reminder_suppressed_at IS NULL`,
-		at, userID,
+		at, hash, domain.ReminderSuppressAfterRejections, userID,
 	).Error
 }
 
