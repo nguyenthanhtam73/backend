@@ -35,11 +35,11 @@ func mapOnboardingVisionRaw(raw onboardingVisionRaw, locale string, answers Onbo
 	sufficient, confidence, tips := mapOnboardingPhotoQuality(raw.PhotoQuality, locale)
 	photoParsed := parseOnboardingPhotoAssessment(raw.PhotoAssessment)
 	limitedReason := ""
-	gateTip := ""
-	if dec, gated := gateOnboardingPhotoAssessment(photoParsed, locale); gated {
+	var gateTips []string
+	if reason, gated, tips := evaluateOnboardingPhotoAssessmentGate(photoParsed, locale); gated {
 		sufficient = false
-		limitedReason = dec.Reason
-		gateTip = dec.Tip
+		limitedReason = reason
+		gateTips = tips
 	}
 
 	out := dto.OnboardingSkinAnalyzeResponse{
@@ -60,8 +60,8 @@ func mapOnboardingVisionRaw(raw onboardingVisionRaw, locale string, answers Onbo
 	out.PhotoQuality.LimitedReason = limitedReason
 	out.PhotoQuality.ModelPhotoQuality = normLower(raw.PhotoQuality)
 	out.PhotoQuality.Checks = photoParsed.toDTO()
-	if !sufficient && strings.TrimSpace(gateTip) != "" {
-		out.PhotoQuality.Tips = []string{gateTip}
+	if !sufficient && len(gateTips) > 0 {
+		out.PhotoQuality.Tips = append([]string(nil), gateTips...)
 	} else if !sufficient && len(tips) > 0 {
 		out.PhotoQuality.Tips = tips
 	} else {

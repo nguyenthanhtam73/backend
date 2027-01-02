@@ -186,18 +186,6 @@ func gateOnboardingPhotoAssessment(parsed onboardingPhotoAssessmentParsed, local
 			},
 		},
 		{
-			reason: PhotoLimitedReasonMakeupFilter,
-			ok: func() bool {
-				return parsed.filter == "heavy" || parsed.makeupFilter == MakeupFilterClear
-			},
-			tip: func() string {
-				if line := ClarifyRetakeLine(PhotoLimitedReasonMakeupFilter, locale); line != "" {
-					return line
-				}
-				return onboardingPhotoGateTip(locale, "filter_heavy")
-			},
-		},
-		{
 			reason: PhotoLimitedReasonLighting,
 			ok: func() bool {
 				switch parsed.lighting {
@@ -226,6 +214,39 @@ func gateOnboardingPhotoAssessment(parsed onboardingPhotoAssessmentParsed, local
 		}
 	}
 	return onboardingPhotoGateDecision{}, false
+}
+
+func evaluateOnboardingPhotoAssessmentGate(parsed onboardingPhotoAssessmentParsed, locale string) (limitedReason string, insufficient bool, tips []string) {
+	if dec, gated := gateOnboardingPhotoAssessment(parsed, locale); gated {
+		insufficient = true
+		limitedReason = dec.Reason
+		tips = appendOnboardingPhotoGateTips(tips, dec.Tip)
+	}
+	if photoAssessmentBeautyFilterActive(parsed.filter) {
+		insufficient = true
+		if limitedReason == "" {
+			limitedReason = PhotoLimitedReasonBeautyFilter
+		}
+		tips = appendOnboardingPhotoGateTips(tips, onboardingPhotoGateTip(locale, "filter_beauty"))
+	}
+	if photoAssessmentMakeupGateActive(parsed.makeupFilter) {
+		insufficient = true
+		if limitedReason == "" {
+			limitedReason = PhotoLimitedReasonMakeupFilter
+		}
+		tips = appendOnboardingPhotoGateTips(tips, onboardingPhotoGateTip(locale, "makeup_retake"))
+	}
+	return limitedReason, insufficient, tips
+}
+
+func photoAssessmentBeautyFilterActive(filter string) bool {
+	f := normLower(strings.TrimSpace(filter))
+	return f != "" && f != "none"
+}
+
+func photoAssessmentMakeupGateActive(makeup string) bool {
+	m := normLower(strings.TrimSpace(makeup))
+	return m != "" && m != "none"
 }
 
 func onboardingPhotoGateTip(locale, key string) string {
@@ -266,6 +287,31 @@ func onboardingPhotoGateTip(locale, key string) string {
 			return "Turn off beauty filters and retake a natural photo."
 		}
 		return "Tắt filter làm đẹp rồi chụp lại ảnh tự nhiên."
+	case "filter_beauty":
+		if en {
+			return "Turn off beauty filters and retake."
+		}
+		return "Tắt filter làm đẹp rồi chụp lại"
+	case "makeup_retake":
+		if en {
+			return "Remove makeup and retake so your skin shows clearly."
+		}
+		return "Tẩy trang rồi chụp lại để thấy rõ da"
+	case "pixel_overexposed":
+		if en {
+			return "Avoid harsh glare; use soft, even light."
+		}
+		return "Tránh chỗ quá chói, chụp nơi sáng dịu"
+	case "pixel_color_cast":
+		if en {
+			return "Turn off colored lights and use white light."
+		}
+		return "Tắt đèn màu, chụp dưới ánh sáng trắng"
+	case "pixel_blocky":
+		if en {
+			return "Retake with the camera; avoid compressed images or screenshots."
+		}
+		return "Chụp lại bằng camera, đừng gửi ảnh đã nén hay chụp màn hình"
 	case "lighting_backlit":
 		if en {
 			return "Avoid backlighting; turn your face toward the light."

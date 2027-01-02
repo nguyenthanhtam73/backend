@@ -121,7 +121,22 @@ func TestGateOnboardingPhotoAssessment_Reasons(t *testing.T) {
 		{
 			name:           "filter_heavy",
 			assessment:     `{"face_count":1,"face_frontal_full":"yes","occlusion":"none","lighting":"ok","sharpness":"ok","compression":"ok","filter":"heavy","makeup_filter":"none"}`,
+			wantReason:     PhotoLimitedReasonBeautyFilter,
+			wantTipSub:     "filter",
+			wantSufficient: false,
+		},
+		{
+			name:           "filter_light",
+			assessment:     `{"face_count":1,"face_frontal_full":"yes","occlusion":"none","lighting":"ok","sharpness":"ok","compression":"ok","filter":"light","makeup_filter":"none"}`,
+			wantReason:     PhotoLimitedReasonBeautyFilter,
+			wantTipSub:     "filter",
+			wantSufficient: false,
+		},
+		{
+			name:           "makeup_light_or_unsure",
+			assessment:     `{"face_count":1,"face_frontal_full":"yes","occlusion":"none","lighting":"ok","sharpness":"ok","compression":"ok","filter":"none","makeup_filter":"light_or_unsure"}`,
 			wantReason:     PhotoLimitedReasonMakeupFilter,
+			wantTipSub:     "Tẩy trang",
 			wantSufficient: false,
 		},
 	}
@@ -170,7 +185,7 @@ func TestGateOnboardingPhotoAssessment_MissingFaceInFrameNoReject(t *testing.T) 
 
 func TestGateOnboardingPhotoAssessment_MissingUnknownNoReject(t *testing.T) {
 	t.Parallel()
-	assessment := `{"makeup_filter":"none","face_frontal_full":"unknown","occlusion":"minor","lighting":"weird","sharpness":"soft","filter":"light"}`
+	assessment := `{"makeup_filter":"none","face_frontal_full":"unknown","occlusion":"minor","lighting":"weird","sharpness":"soft","filter":"none"}`
 	raw := onboardingVisionRawJSON(assessment, "good", "")
 	out := mapOnboardingVisionRaw(raw, "vi", OnboardingCoachUserAnswers{})
 	if !out.PhotoQuality.Sufficient {

@@ -28,6 +28,7 @@ func TestOnboardingVisionRaw_PhotoAssessmentShapes(t *testing.T) {
 		{
 			name:         "object light_or_unsure",
 			photoPrefix:  `"photo_assessment":{"makeup_filter":"light_or_unsure"},`,
+			wantLimited:  true,
 			wantSkinType: "oily",
 			wantConcerns: 1,
 		},
