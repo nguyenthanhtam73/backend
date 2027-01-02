@@ -192,7 +192,7 @@ func onboardingPhotoPixelGateTips(m OnboardingPhotoPixelMetrics, locale string) 
 }
 
 func applyOnboardingPhotoPixelGate(out *dto.OnboardingSkinAnalyzeResponse, imageData []byte, locale string) {
-	if out == nil || len(imageData) == 0 {
+	if out == nil || len(imageData) == 0 || !out.PhotoQuality.Sufficient {
 		return
 	}
 	img, ok := decodeOnboardingPhotoPixels(imageData)

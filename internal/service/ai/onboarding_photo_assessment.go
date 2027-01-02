@@ -291,27 +291,27 @@ func onboardingPhotoGateTip(locale, key string) string {
 		if en {
 			return "Turn off beauty filters and retake."
 		}
-		return "Tắt filter làm đẹp rồi chụp lại"
+		return "Tắt filter làm đẹp rồi chụp lại."
 	case "makeup_retake":
 		if en {
 			return "Remove makeup and retake so your skin shows clearly."
 		}
-		return "Tẩy trang rồi chụp lại để thấy rõ da"
+		return "Tẩy trang rồi chụp lại để thấy rõ da."
 	case "pixel_overexposed":
 		if en {
 			return "Avoid harsh glare; use soft, even light."
 		}
-		return "Tránh chỗ quá chói, chụp nơi sáng dịu"
+		return "Tránh chỗ quá chói, chụp nơi sáng dịu."
 	case "pixel_color_cast":
 		if en {
 			return "Turn off colored lights and use white light."
 		}
-		return "Tắt đèn màu, chụp dưới ánh sáng trắng"
+		return "Tắt đèn màu, chụp dưới ánh sáng trắng."
 	case "pixel_blocky":
 		if en {
 			return "Retake with the camera; avoid compressed images or screenshots."
 		}
-		return "Chụp lại bằng camera, đừng gửi ảnh đã nén hay chụp màn hình"
+		return "Chụp lại bằng camera, đừng gửi ảnh đã nén hay chụp màn hình."
 	case "lighting_backlit":
 		if en {
 			return "Avoid backlighting; turn your face toward the light."

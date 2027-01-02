@@ -163,6 +163,28 @@ func TestGateOnboardingPhotoAssessment_Reasons(t *testing.T) {
 	}
 }
 
+func TestOnboardingPhotoGateTip_EndsWithPeriod(t *testing.T) {
+	t.Parallel()
+	keys := []string{
+		"face_count_zero", "occlusion_glasses_glare", "face_count_multi", "occlusion",
+		"framing_crop", "framing", "filter_heavy", "filter_beauty", "makeup_retake",
+		"pixel_overexposed", "pixel_color_cast", "pixel_blocky",
+		"lighting_backlit", "lighting_overexposed", "lighting_dim",
+		"sharpness", "compression",
+	}
+	for _, locale := range []string{"vi", "en"} {
+		for _, key := range keys {
+			tip := onboardingPhotoGateTip(locale, key)
+			if tip == "" {
+				t.Fatalf("empty tip locale=%s key=%s", locale, key)
+			}
+			if !strings.HasSuffix(tip, ".") {
+				t.Fatalf("tip %q locale=%s key=%s must end with period", tip, locale, key)
+			}
+		}
+	}
+}
+
 func TestGateOnboardingPhotoAssessment_Priority(t *testing.T) {
 	t.Parallel()
 	assessment := `{"face_count":2,"face_frontal_full":"no","face_in_frame":"full","occlusion":"major","lighting":"backlit","sharpness":"blurry","compression":"heavy","filter":"heavy","makeup_filter":"clear"}`

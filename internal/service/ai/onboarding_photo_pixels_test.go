@@ -155,6 +155,40 @@ func TestEvaluateOnboardingPhotoAssessmentGate_FilterNoneMakeupNone(t *testing.T
 	}
 }
 
+func TestOnboardingPhotoPixelGate_SkipsWhenAlreadyInsufficient(t *testing.T) {
+	t.Parallel()
+	raw := onboardingVisionRawJSON(
+		`{"face_count":1,"face_frontal_full":"yes","occlusion":"none","lighting":"overexposed","sharpness":"ok","compression":"ok","filter":"none","makeup_filter":"none"}`,
+		"good", "")
+	out := mapOnboardingVisionRaw(raw, "vi", OnboardingCoachUserAnswers{})
+	if out.PhotoQuality.Sufficient {
+		t.Fatal("want vision insufficient")
+	}
+	wantReason := out.PhotoQuality.LimitedReason
+	wantTips := append([]string(nil), out.PhotoQuality.Tips...)
+
+	const size = 240
+	img := image.NewRGBA(image.Rect(0, 0, size, size))
+	for y := 0; y < size; y++ {
+		for x := 0; x < size; x++ {
+			j := float64((x*3 + y*5) % 11)
+			img.Set(x, y, color.RGBA{R: uint8(245 + j*0.5), G: uint8(240 + j*0.4), B: uint8(230 + j*0.2), A: 255})
+		}
+	}
+	applyOnboardingPhotoPixelGate(&out, encodeTestPNG(img), "vi")
+	if out.PhotoQuality.LimitedReason != wantReason {
+		t.Fatalf("reason=%q want %q", out.PhotoQuality.LimitedReason, wantReason)
+	}
+	if len(out.PhotoQuality.Tips) != len(wantTips) {
+		t.Fatalf("tips=%v want %v", out.PhotoQuality.Tips, wantTips)
+	}
+	for i := range wantTips {
+		if out.PhotoQuality.Tips[i] != wantTips[i] {
+			t.Fatalf("tip[%d]=%q want %q", i, out.PhotoQuality.Tips[i], wantTips[i])
+		}
+	}
+}
+
 func TestOnboardingPhotoPixelGate_ENTips(t *testing.T) {
 	t.Parallel()
 	if got := onboardingPhotoGateTip("en", "filter_beauty"); got != "Turn off beauty filters and retake." {
