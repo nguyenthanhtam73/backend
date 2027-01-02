@@ -587,10 +587,10 @@ func TestPolishUseAvoid_AcneAIUsePreserved_Table(t *testing.T) {
 		{"sensitive", []func(*onboardingUseAvoidPolishParams){withSensitive()}},
 	}
 	cases := []struct {
-		name           string
-		locale         string
-		use            []string
-		skipSensitive  bool
+		name          string
+		locale        string
+		use           []string
+		skipSensitive bool
 	}{
 		{"vi_gel_diu", "vi", []string{"Gel rửa mặt dịu nhẹ", "Kem dưỡng không dầu"}, false},
 		{"vi_bha_spot", "vi", []string{"Gel chấm mụn có BHA nồng độ thấp (giảm sưng mụn)", "Kem dưỡng ẩm dạng gel"}, true},
@@ -671,13 +671,35 @@ func TestPolishUseAvoid_AcneEmptyTopUp_TreatmentPlusGentle(t *testing.T) {
 				t.Fatalf("want preferred treatment %q in %v", m.wantTreat, issues[0].Use)
 			}
 			nTreat := 0
+			nCleanser := 0
 			for _, u := range issues[0].Use {
 				if onboardingIssueListItemIsAcneTreatment(u) {
 					nTreat++
 				}
+				if onboardingIssueListItemIsCleanser(u) {
+					nCleanser++
+				}
 			}
 			if nTreat != 1 {
 				t.Fatalf("want 1 treatment got %d: %v", nTreat, issues[0].Use)
+			}
+			if nCleanser >= 2 {
+				t.Fatalf("want treatment cleanser + moisturizer, got two cleansers: %v", issues[0].Use)
+			}
+			if onboardingIssueListItemIsCleanser(m.wantTreat) {
+				hasMoist := false
+				for _, u := range issues[0].Use {
+					if onboardingIssueListItemIsCleanser(u) {
+						continue
+					}
+					if strings.Contains(onboardingIssueListMatchKey(u), "duong") ||
+						strings.Contains(onboardingIssueListMatchKey(u), "moisturizer") {
+						hasMoist = true
+					}
+				}
+				if !hasMoist {
+					t.Fatalf("want non-cleanser moisturizer in %v", issues[0].Use)
+				}
 			}
 		})
 	}
@@ -709,6 +731,30 @@ func TestOnboardingRetinolPregnancyCaveat_IndependentOfSchedule(t *testing.T) {
 	}
 	if onboardingListItemHasRetinolPregnancyCaveat("chỉ dùng 2–3 tối mỗi tuần") {
 		t.Fatal("schedule alone must not count as full caveat")
+	}
+	got := onboardingEnsureRetinolPregnancyNote("Retinol nhẹ 2–3 tối mỗi tuần", "vi")
+	want := "Retinol nhẹ 2–3 tối mỗi tuần (không dùng khi mang thai)"
+	if got != want {
+		t.Fatalf("schedule duplicate: got %q want %q", got, want)
+	}
+	if onboardingIssueListItemRunes(got) > maxOnboardingIssueItemRunes {
+		t.Fatalf("too long: %d", onboardingIssueListItemRunes(got))
+	}
+	if onboardingEnsureRetinolPregnancyNote(got, "vi") != got {
+		t.Fatal("not idempotent after schedule-only suffix")
+	}
+}
+
+func TestPolishUseAvoid_Photo13_OilyAcneGelCleansersDistinct(t *testing.T) {
+	t.Parallel()
+	issues := []dto.OnboardingSkinIssue{
+		{ID: "oily", Why: "x", Use: []string{"gel rửa mặt kiểm soát dầu", "kem dưỡng ẩm nhẹ"}, Avoid: []string{"a", "b"}},
+		{ID: "acne", Why: "y", Use: []string{"gel rửa mặt dịu nhẹ", "kem dưỡng không gây bít tắc"}, Avoid: []string{"c", "d"}},
+	}
+	polishIssues(&issues, "vi")
+	want := expectedPolishedUse([]string{"gel rửa mặt dịu nhẹ", "kem dưỡng không gây bít tắc"})
+	if issues[1].Use[0] != want[0] || issues[1].Use[1] != want[1] {
+		t.Fatalf("acne=%v want %v", issues[1].Use, want)
 	}
 }
 
@@ -768,11 +814,11 @@ func TestPolishUseAvoid_SensitiveNoCrossTileDuplicateUse(t *testing.T) {
 	}
 }
 
-func TestOnboardingIssueList_GelMoisturizerNotMergedWithGelCleanser(t *testing.T) {
+func TestOnboardingIssueList_DifferentGelCleansersNotDuplicates(t *testing.T) {
 	t.Parallel()
-	a := "Gel rửa mặt dịu nhẹ"
-	b := "Kem dưỡng dạng gel không dầu"
+	a := "gel rửa mặt kiểm soát dầu"
+	b := "gel rửa mặt dịu nhẹ"
 	if onboardingIssueListItemsSemanticallyDuplicate(a, b) {
-		t.Fatal("gel cleanser vs gel moisturizer must not dup")
+		t.Fatal("different gel cleansers must not merge")
 	}
 }

@@ -107,11 +107,26 @@ func onboardingListItemHasRetinolCaveat(item string) bool {
 	return onboardingListItemHasRetinolPregnancyCaveat(item)
 }
 
+func onboardingListItemHasRetinolSchedule(item string) bool {
+	low := strings.ToLower(item)
+	return strings.Contains(low, "2-3") || strings.Contains(low, "2–3") ||
+		strings.Contains(low, "tối/tuần") || strings.Contains(low, "tối mỗi tuần") ||
+		strings.Contains(low, "mỗi tuần") || strings.Contains(low, "nights/week") ||
+		strings.Contains(low, "nights per week") || strings.Contains(low, "nights")
+}
+
 func onboardingRetinolCaveatSuffix(locale string) string {
 	if stringsEqualFoldLocale(locale, "en") {
 		return " (2–3 nights/week, not in pregnancy)"
 	}
 	return " (2–3 tối mỗi tuần, không dùng khi mang thai)"
+}
+
+func onboardingRetinolPregnancyOnlySuffix(locale string) string {
+	if stringsEqualFoldLocale(locale, "en") {
+		return " (not in pregnancy)"
+	}
+	return " (không dùng khi mang thai)"
 }
 
 func onboardingEnsureRetinolPregnancyNote(item, locale string) string {
@@ -123,6 +138,9 @@ func onboardingEnsureRetinolPregnancyNote(item, locale string) string {
 		return item
 	}
 	caveat := onboardingRetinolCaveatSuffix(locale)
+	if onboardingListItemHasRetinolSchedule(item) {
+		caveat = onboardingRetinolPregnancyOnlySuffix(locale)
+	}
 	head := strings.TrimSpace(strings.TrimRight(item, "."))
 	maxHead := maxOnboardingIssueItemRunes - utf8.RuneCountInString(caveat)
 	if maxHead < 8 {

@@ -97,25 +97,39 @@ func onboardingIssueListItemIsBenzoyl(item string) bool {
 	return strings.Contains(onboardingIssueListMatchKey(item), "benzoyl")
 }
 
-func onboardingIssueListItemIsAcneGentle(item string) bool {
-	if onboardingIssueListItemIsAcneTreatment(item) {
-		return false
+func onboardingAcnePreferredMoisturizer(locale string) string {
+	if stringsEqualFoldLocale(locale, "en") {
+		return "Oil-free non-comedogenic moisturizer"
 	}
-	key := onboardingIssueListMatchKey(item)
-	return strings.Contains(key, "rua mat") || strings.Contains(key, "cleanser") ||
-		strings.Contains(key, "gel rua") || strings.Contains(key, "sua rua") ||
-		strings.Contains(key, "duong") || strings.Contains(key, "moisturizer") ||
-		strings.Contains(key, "ceramide")
+	return "Kem dưỡng không dầu, không gây bít tắc"
+}
+
+func onboardingIssueListItemIsCleanser(item string) bool {
+	return onboardingIssueListItemLooksLikeCleanser(onboardingIssueListMatchKey(item))
+}
+
+func onboardingAcneListAlreadyHasCleanser(items []string) bool {
+	for _, it := range items {
+		if onboardingIssueListItemIsCleanser(it) {
+			return true
+		}
+	}
+	return false
 }
 
 func onboardingAcneUseTopUpCandidateOrder(items []string, locale string, p onboardingUseAvoidPolishParams) []string {
 	hasTreatment := onboardingIssueListHasAcneTreatment(items)
 	var ordered []string
 	if !hasTreatment {
-		ordered = append(ordered, onboardingAcnePreferredTreatmentProduct(locale, p.SensitiveSkin))
+		treat := onboardingAcnePreferredTreatmentProduct(locale, p.SensitiveSkin)
+		ordered = append(ordered, treat)
+		if onboardingIssueListItemIsCleanser(treat) {
+			ordered = append(ordered, onboardingAcnePreferredMoisturizer(locale))
+		}
 	}
 	for _, cand := range onboardingIssueUseAvoidCandidates("acne", true, locale) {
-		if onboardingIssueListItemIsAcneGentle(cand) {
+		key := onboardingIssueListMatchKey(cand)
+		if strings.Contains(key, "duong") || strings.Contains(key, "moisturizer") || strings.Contains(key, "ceramide") {
 			ordered = append(ordered, cand)
 		}
 	}

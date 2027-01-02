@@ -290,9 +290,6 @@ func onboardingIssueListItemDedupeKey(s string) string {
 	if onboardingIssueListMatchKeyIsAlcohol(n) {
 		return "alcohol_ref"
 	}
-	if onboardingIssueListItemLooksLikeCleanser(n) && strings.Contains(n, "gel") {
-		return "gel_cleanser"
-	}
 	return n
 }
 
@@ -320,11 +317,6 @@ func onboardingIssueListItemsSemanticallyDuplicate(a, b string) bool {
 	ka := onboardingIssueListItemDedupeKey(a)
 	kb := onboardingIssueListItemDedupeKey(b)
 	if ka != "" && kb != "" && ka == kb {
-		if ka == "gel_cleanser" {
-			na := onboardingIssueListMatchKey(a)
-			nb := onboardingIssueListMatchKey(b)
-			return onboardingIssueListItemLooksLikeCleanser(na) && onboardingIssueListItemLooksLikeCleanser(nb)
-		}
 		return true
 	}
 	na := normalizeOnboardingIssueListItemNFC(a)

@@ -155,6 +155,9 @@ func onboardingTopUpCandidateAllowed(cand, issueID string, items []string, seen 
 			}
 		}
 	}
+	if issueID == "acne" && isUse && onboardingAcneListAlreadyHasCleanser(items) && onboardingIssueListItemIsCleanser(cand) {
+		return false
+	}
 	if itemSeenOrDuplicate(cand, append(seen, items...)) {
 		return false
 	}
