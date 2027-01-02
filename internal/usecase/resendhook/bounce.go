@@ -17,7 +17,7 @@ func bounceTypeSuppresses(bounceType string) bool {
 	switch t {
 	case "permanent", "hard", "blocked", "suppress":
 		return true
-	case "temporary", "soft", "transient":
+	case "temporary", "soft", "transient", "undetermined":
 		return false
 	default:
 		return strings.Contains(t, "permanent") || strings.Contains(t, "hard")

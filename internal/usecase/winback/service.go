@@ -144,6 +144,7 @@ func (s *Service) DeliverWinbackEmails(ctx context.Context) (DeliveryResult, err
 	if err := s.checkResendCeiling(ctx, since, vnToday); err != nil {
 		if errors.Is(err, ErrResendCeiling) {
 			slog.Warn("winback_email_job: stopped — near shared Resend quota before send")
+			_ = s.persistRunDay(vnToday, true)
 			return out, nil
 		}
 		return out, err
@@ -201,7 +202,12 @@ func (s *Service) DeliverWinbackEmails(ctx context.Context) (DeliveryResult, err
 
 		if sent, err := s.deliverOne(ctx, u, step, since, vnToday); err != nil {
 			if errors.Is(err, ErrResendCeiling) {
-				closePass = true
+				_ = s.persistRunDay(vnToday, true)
+				break
+			}
+			if errors.Is(err, ErrStopWinbackRun) {
+				out.EmailFailed++
+				_ = s.persistRunDay(vnToday, true)
 				break
 			}
 			out.EmailFailed++
@@ -233,6 +239,9 @@ func (s *Service) DeliverWinbackEmails(ctx context.Context) (DeliveryResult, err
 
 // ErrResendCeiling means the shared daily send budget is full (no provider error).
 var ErrResendCeiling = errors.New("winback: shared resend ceiling")
+
+// ErrStopWinbackRun means the evening pass must stop for today after a provider fault (claims kept).
+var ErrStopWinbackRun = errors.New("winback: halt pass for vn day")
 
 func (s *Service) evaluateUser(ctx context.Context, u *domain.User, today time.Time) (Step, bool, bool) {
 	if reason := ExcludeUser(u, s.staff); reason != ExcludeNone {
@@ -367,13 +376,13 @@ func (s *Service) deliverOne(ctx context.Context, u *domain.User, step Step, sin
 			_ = s.daily.Release(ctx, u.ID, vnToday)
 			return false, nil
 		}
-		slog.Warn("winback_email_job: ambiguous send outcome — keeping step claim",
+		slog.Warn("winback_email_job: ambiguous send outcome — keeping step claim, halting pass",
 			"user_id", u.ID.String(),
 			"step", int(step),
 			"class", class,
 			"err", err,
 		)
-		return false, nil
+		return false, ErrStopWinbackRun
 	}
 	_ = providerID
 	slog.Info("winback_email_job: sent",

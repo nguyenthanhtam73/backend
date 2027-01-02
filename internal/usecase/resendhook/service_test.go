@@ -70,6 +70,53 @@ func TestResendHook_HardBounceSuppressesUser(t *testing.T) {
 	}
 }
 
+func TestResendHook_UndeterminedBounceDoesNotSuppress(t *testing.T) {
+	svc, db := setupResendHook(t, "whsec_ERERERERERERERERERERERERERERERER")
+	ctx := context.Background()
+	u := &domain.User{Email: "unk@test.com", Username: "unk", IsActive: true}
+	if err := db.Create(u).Error; err != nil {
+		t.Fatal(err)
+	}
+	body := []byte(`{"type":"email.bounced","created_at":"2023-11-14T22:13:20Z","data":{"email_id":"re_u1","to":"unk@test.com","bounce":{"type":"Undetermined"}}}`)
+	sig := signTestResendBody(t, "msg_u1", "1700000000", body)
+	out, err := svc.Handle(ctx, "msg_u1", "1700000000", sig, body)
+	if err != nil || !out.Ignored {
+		t.Fatalf("non-suppressing bounce ignored: out=%+v err=%v", out, err)
+	}
+	var loaded domain.User
+	if err := db.First(&loaded, "id = ?", u.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if loaded.EmailReminderSuppressedAt != nil {
+		t.Fatal("undetermined bounce must not suppress")
+	}
+}
+
+func TestResendHook_BounceViaReceiptEmailIDSuppressesUser(t *testing.T) {
+	svc, db := setupResendHook(t, "whsec_ERERERERERERERERERERERERERERERER")
+	ctx := context.Background()
+	users := repository.NewUserRepository(db)
+	u := &domain.User{Email: "receipt-only@example.com", Username: "rcpt", IsActive: true}
+	if err := users.Create(context.Background(), u); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&domain.EmailSendReceipt{
+		UserID: u.ID, Kind: "winback_d1", ResendEmailID: "re_rcpt_99", CreatedAt: time.Now().UTC(),
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	body := []byte(`{"type":"email.bounced","created_at":"2023-11-14T22:13:20Z","data":{"email_id":"re_rcpt_99","bounce":{"type":"Permanent"}}}`)
+	sig := signTestResendBody(t, "msg_rcpt", "1700000000", body)
+	out, err := svc.Handle(ctx, "msg_rcpt", "1700000000", sig, body)
+	if err != nil || !out.Stored {
+		t.Fatalf("out=%+v err=%v", out, err)
+	}
+	loaded, err := users.GetByID(context.Background(), u.ID)
+	if err != nil || loaded == nil || loaded.EmailReminderSuppressedAt == nil {
+		t.Fatalf("receipt user should be suppressed loaded=%+v err=%v", loaded, err)
+	}
+}
+
 func TestResendHook_SoftBounceDoesNotSuppress(t *testing.T) {
 	svc, db := setupResendHook(t, "whsec_ERERERERERERERERERERERERERERERER")
 	ctx := context.Background()
