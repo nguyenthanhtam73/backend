@@ -82,7 +82,7 @@ func TestAlignSummary_ZeroTilesNamesIssueNeutral(t *testing.T) {
 
 func TestAlignSummary_ZeroTilesNoIssueKept(t *testing.T) {
 	t.Parallel()
-	summary := "Da trông khỏe và tươi."
+	summary := "Da bạn trông khỏe, không có dấu hiệu mụn hay kích ứng."
 	got := alignOnboardingSummaryWithIssues(summary, nil, "vi", true, nil)
 	if got != summary {
 		t.Fatalf("got %q", got)
@@ -110,7 +110,7 @@ func TestDeterministicSummary_EnglishZones(t *testing.T) {
 	t.Parallel()
 	issues := []dto.OnboardingSkinIssue{{ID: "acne", Level: "mild", Zones: []string{"cheeks", "nose"}}}
 	got := deterministicOnboardingSummaryFromIssues(issues, "en")
-	if !strings.Contains(got, "cheeks and nose") || !strings.Contains(got, "main thing Bé Da sees") {
+	if !strings.Contains(got, "on the cheeks and on the nose") || !strings.Contains(got, "main thing Bé Da sees") {
 		t.Fatalf("got %q", got)
 	}
 }
@@ -146,6 +146,99 @@ func TestOnboardingSummaryOutputs_NoSlash(t *testing.T) {
 				t.Fatalf("%s deterministic has slash: %v", loc, iss)
 			}
 		}
+	}
+}
+
+func TestNegationScope_DauHieuMunHayKichUng(t *testing.T) {
+	t.Parallel()
+	_, aff := issueMentionPolarityInClause("không có dấu hiệu mụn hay kích ứng", "vi")
+	if len(aff) != 0 {
+		t.Fatalf("aff=%v", aff)
+	}
+	neg, _ := issueMentionPolarityInClause("không có dấu hiệu mụn hay kích ứng", "vi")
+	if _, ok := neg["acne"]; !ok {
+		t.Fatal("acne negated")
+	}
+	if _, ok := neg["redness"]; !ok {
+		t.Fatal("redness negated")
+	}
+}
+
+func TestNegationScope_KhongCoDauHieuCuaMun(t *testing.T) {
+	t.Parallel()
+	neg, aff := issueMentionPolarityInClause("Da không hề có dấu hiệu của mụn", "vi")
+	if _, ok := aff["acne"]; ok {
+		t.Fatal("should not affirm acne")
+	}
+	if _, ok := neg["acne"]; !ok {
+		t.Fatal("acne negated")
+	}
+}
+
+func TestNegationScope_CommaSplitsOrRedSeparate(t *testing.T) {
+	t.Parallel()
+	clauses := splitOnboardingSummaryClauses("không thấy mụn, hoặc đỏ", "vi")
+	if len(clauses) != 2 {
+		t.Fatalf("clauses=%v", clauses)
+	}
+	_, aff := issueMentionPolarityInClause(clauses[0], "vi")
+	neg0, _ := issueMentionPolarityInClause(clauses[0], "vi")
+	if _, ok := neg0["acne"]; !ok {
+		t.Fatal("mụn negated in first clause")
+	}
+	if _, ok := aff["redness"]; ok {
+		t.Fatal("redness should not be in first clause")
+	}
+	_, aff2 := issueMentionPolarityInClause(clauses[1], "vi")
+	if _, ok := aff2["redness"]; !ok {
+		t.Fatalf("second clause redness aff=%v", aff2)
+	}
+}
+
+func TestNegationScope_OrderBeforeAndAfterInOneClause(t *testing.T) {
+	t.Parallel()
+	neg, aff := issueMentionPolarityInClause("Có mụn ở cằm và da không khô", "vi")
+	if _, ok := aff["acne"]; !ok {
+		t.Fatal("mụn affirmative")
+	}
+	if _, ok := neg["dryness"]; !ok {
+		t.Fatal("khô negated")
+	}
+	neg2, aff2 := issueMentionPolarityInClause("Da không khô và có mụn", "vi")
+	if _, ok := neg2["dryness"]; !ok {
+		t.Fatalf("dry neg=%v aff=%v", neg2, aff2)
+	}
+	if _, ok := aff2["acne"]; !ok {
+		t.Fatalf("neg=%v aff=%v", neg2, aff2)
+	}
+}
+
+func TestAlignSummary_KeepsDryAndAcneWhenAcneTileOnly(t *testing.T) {
+	t.Parallel()
+	issues := []dto.OnboardingSkinIssue{{ID: "acne", Level: "mild", Why: "x"}}
+	summary := "Da khô và có mụn ở má."
+	got := alignOnboardingSummaryWithIssues(summary, issues, "vi", true, nil)
+	if got != summary {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestAlignSummary_OilyOnlyTileKeepsMixedZoneSentence(t *testing.T) {
+	t.Parallel()
+	issues := []dto.OnboardingSkinIssue{{ID: "oily", Level: "mild", Why: "x"}}
+	summary := "Vùng chữ T bóng dầu, hai má khô."
+	got := alignOnboardingSummaryWithIssues(summary, issues, "vi", true, nil)
+	if got != summary {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestAlignSummary_MunDaHetReplacedWithAcneTile(t *testing.T) {
+	t.Parallel()
+	issues := []dto.OnboardingSkinIssue{{ID: "acne", Level: "mild", Why: "x"}}
+	got := alignOnboardingSummaryWithIssues("Mụn ở cằm đã hết.", issues, "vi", true, nil)
+	if got == "Mụn ở cằm đã hết." {
+		t.Fatalf("got %q", got)
 	}
 }
 

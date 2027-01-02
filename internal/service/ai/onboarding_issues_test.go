@@ -340,6 +340,7 @@ func TestAlignSummary_NegationHardRuleMustReplace(t *testing.T) {
 		{"en", []string{"oily"}, "Skin isn't oily."},
 		{"vi", []string{"redness", "acne"}, "Má hơi đỏ nhưng không có mụn."},
 		{"en", []string{"acne", "dryness"}, "No breakouts, slightly dry cheeks."},
+		{"vi", []string{"acne"}, "Da đâu có mụn."},
 		{"vi", []string{"acne"}, "Da ko có mụn."},
 		{"vi", []string{"acne"}, "Mụn đã hết."},
 		{"vi", []string{"acne"}, "Da sạch mụn."},
@@ -532,10 +533,8 @@ func TestAlignSummary_TableKeepAndReplace(t *testing.T) {
 		id     string
 		s      string
 	}{
-		{"vi", "acne", "Hai má đỏ nhẹ và có mụn."},
 		{"vi", "acne", "Da bạn đang khô và bong tróc nhiều."},
 		{"vi", "redness", "Trán có mụn viêm và bóng dầu."},
-		{"en", "acne", "Cheeks look quite red with a few pimples."},
 		{"en", "dark_spots", "A few breakouts and dry flaky skin."},
 	}
 	for _, tc := range replace {
@@ -987,6 +986,7 @@ func assertInsufficientOnboardingReadFieldsScrubbed(t *testing.T, out *dto.Onboa
 func TestApplyPostVisionScrub_SufficientEmptyIssuesKeepsAISummary(t *testing.T) {
 	t.Parallel()
 	aiSummary := "Da bạn hiện tại rất mịn màng và không có dấu hiệu mụn hay kích ứng."
+	affirmSummary := "Má có vài nốt mụn nhỏ trên ảnh."
 	out := &dto.OnboardingSkinAnalyzeResponse{
 		Summary:              aiSummary,
 		Issues:               []dto.OnboardingSkinIssue{},
@@ -996,9 +996,20 @@ func TestApplyPostVisionScrub_SufficientEmptyIssuesKeepsAISummary(t *testing.T) 
 	}
 	out.PhotoQuality.Sufficient = true
 	applyOnboardingPostVisionScrubAndAlign(out, "vi")
+	if out.Summary != aiSummary {
+		t.Fatalf("negated wording with 0 tiles keeps summary: %q", out.Summary)
+	}
+	aiNegated := "Da bạn trông khỏe, không có dấu hiệu mụn hay kích ứng."
+	out.Summary = aiNegated
+	applyOnboardingPostVisionScrubAndAlign(out, "vi")
+	if out.Summary != aiNegated {
+		t.Fatalf("negated issues with 0 tiles should keep summary: got %q", out.Summary)
+	}
+	out.Summary = affirmSummary
+	applyOnboardingPostVisionScrubAndAlign(out, "vi")
 	want := neutralEmptyOnboardingSummary("vi")
 	if out.Summary != want {
-		t.Fatalf("summary naming issues with no tiles → neutral: got %q want %q", out.Summary, want)
+		t.Fatalf("affirmative issue with no tiles → neutral: got %q want %q", out.Summary, want)
 	}
 	if out.CoachingNotes == "" {
 		t.Fatal("coaching unchanged path")
