@@ -2,6 +2,7 @@ package ai
 
 import (
 	"log/slog"
+	"regexp"
 	"sort"
 	"strings"
 	"unicode"
@@ -781,6 +782,12 @@ func alignOnboardingSummaryWithIssues(summary string, issues []dto.OnboardingSki
 		return neutralEmptyOnboardingSummary(locale)
 	}
 	if len(issues) == 0 {
+		if summary == "" {
+			return summary
+		}
+		if len(issueIDsAffirmativelyMentionedInOnboardingSummary(summary, locale)) > 0 {
+			return neutralEmptyOnboardingSummary(locale)
+		}
 		return summary
 	}
 	alignIssues := onboardingIssuesForSummaryAlignment(issues)
@@ -790,13 +797,603 @@ func alignOnboardingSummaryWithIssues(summary string, issues []dto.OnboardingSki
 	if summary == "" {
 		return deterministicOnboardingSummaryFromIssues(issues, locale)
 	}
-	if onboardingAISummaryContainsNegation(summary, locale) {
+	filtered := filterOnboardingSummarySentences(summary, issues, alignIssues, locale)
+	if filtered == "" || !onboardingSummaryMatchesIssues(filtered, issues, alignIssues, locale) {
 		return deterministicOnboardingSummaryFromIssues(issues, locale)
 	}
-	if onboardingSummaryMatchesIssues(summary, alignIssues, locale) {
-		return summary
+	return filtered
+}
+
+func filterOnboardingSummarySentences(summary string, allIssues, _ []dto.OnboardingSkinIssue, locale string) string {
+	sents := splitOnboardingSummarySentences(summary)
+	if len(sents) == 0 {
+		return strings.TrimSpace(summary)
 	}
-	return deterministicOnboardingSummaryFromIssues(issues, locale)
+	kept := make([]string, 0, len(sents))
+	for _, sent := range sents {
+		if onboardingSummarySentenceContradictsTiles(sent, allIssues, locale) {
+			continue
+		}
+		if onboardingSummarySentenceMentionsIssueOutsideTiles(sent, allIssues, locale) {
+			continue
+		}
+		kept = append(kept, sent)
+	}
+	return joinOnboardingSummarySentences(kept)
+}
+
+func splitOnboardingSummarySentences(summary string) []string {
+	summary = strings.ReplaceAll(summary, "\r\n", "\n")
+	var out []string
+	var b strings.Builder
+	rs := []rune(summary)
+	flush := func() {
+		if seg := strings.TrimSpace(b.String()); seg != "" {
+			out = append(out, seg)
+		}
+		b.Reset()
+	}
+	for i := 0; i < len(rs); i++ {
+		r := rs[i]
+		if r == '\n' {
+			flush()
+			continue
+		}
+		if r != '.' && r != '!' && r != '?' {
+			b.WriteRune(r)
+			continue
+		}
+		if r == '.' && i > 0 && i+1 < len(rs) && unicode.IsDigit(rs[i-1]) && unicode.IsDigit(rs[i+1]) {
+			b.WriteRune(r)
+			continue
+		}
+		flush()
+	}
+	flush()
+	return out
+}
+
+func joinOnboardingSummarySentences(sents []string) string {
+	parts := make([]string, 0, len(sents))
+	for _, s := range sents {
+		s = strings.TrimSpace(s)
+		if s == "" {
+			continue
+		}
+		if !strings.HasSuffix(s, ".") && !strings.HasSuffix(s, "!") && !strings.HasSuffix(s, "?") {
+			s += "."
+		}
+		parts = append(parts, s)
+	}
+	return strings.Join(parts, " ")
+}
+
+func onboardingSummarySentenceContradictsTiles(sentence string, issues []dto.OnboardingSkinIssue, locale string) bool {
+	if sentence == "" || len(issues) == 0 {
+		return false
+	}
+	tileIDs := onboardingTileIssueIDSet(issues)
+	clauses := splitOnboardingSummaryClauses(sentence, locale)
+	if len(clauses) == 0 {
+		clauses = []string{sentence}
+	}
+	negated := map[string]struct{}{}
+	affirmed := map[string]struct{}{}
+	for _, clause := range clauses {
+		clauseNeg, clauseAff := issueMentionPolarityInClause(clause, locale)
+		for id := range clauseNeg {
+			negated[id] = struct{}{}
+		}
+		for id := range clauseAff {
+			affirmed[id] = struct{}{}
+		}
+	}
+	for id := range tileIDs {
+		if _, n := negated[id]; !n {
+			continue
+		}
+		if _, a := affirmed[id]; a {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+var (
+	onboardingClauseSplitPunctRE    = regexp.MustCompile(`[,;:]`)
+	onboardingClauseSplitContrastRE = regexp.MustCompile(`(?i)\s+(?:nhưng|mà|tuy|song|but|while|although)\s+`)
+	onboardingClauseSplitConViRE    = regexp.MustCompile(`(?i)\s+còn\s+`)
+	onboardingClauseSplitAffAndViRE = regexp.MustCompile(`(?i)\s+và\s+`)
+	onboardingClauseSplitAffAndEnRE = regexp.MustCompile(`(?i)\s+and\s+`)
+)
+
+func splitOnboardingSummaryClauses(sentence, locale string) []string {
+	sentence = strings.TrimSpace(sentence)
+	if sentence == "" {
+		return nil
+	}
+	return splitOnboardingSummaryClausesRecursive(sentence, locale)
+}
+
+func splitOnboardingSummaryClausesRecursive(sentence, locale string) []string {
+	sentence = strings.TrimSpace(sentence)
+	if sentence == "" {
+		return nil
+	}
+	idx, sepLen := earliestOnboardingClauseSplit(sentence, locale)
+	if idx < 0 {
+		return []string{sentence}
+	}
+	left := strings.TrimSpace(sentence[:idx])
+	right := strings.TrimSpace(sentence[idx+sepLen:])
+	var out []string
+	out = append(out, splitOnboardingSummaryClausesRecursive(left, locale)...)
+	out = append(out, splitOnboardingSummaryClausesRecursive(right, locale)...)
+	return out
+}
+
+func earliestOnboardingClauseSplit(sentence, locale string) (index, length int) {
+	best, bestLen := -1, 0
+	record := func(i, l int) {
+		if i < 0 {
+			return
+		}
+		if best < 0 || i < best {
+			best, bestLen = i, l
+		}
+	}
+	lower := strings.ToLower(sentence)
+	for _, m := range onboardingClauseSplitPunctRE.FindAllStringIndex(sentence, -1) {
+		record(m[0], m[1]-m[0])
+	}
+	for _, m := range onboardingClauseSplitContrastRE.FindAllStringIndex(sentence, -1) {
+		record(m[0], m[1]-m[0])
+	}
+	for _, m := range onboardingClauseSplitConViRE.FindAllStringIndex(lower, -1) {
+		if viContrastConAfterKhongOrChua(lower[:m[0]]) {
+			continue
+		}
+		record(m[0], m[1]-m[0])
+	}
+	aff := onboardingAffirmativeClauseMarkers(locale)
+	var andRE *regexp.Regexp
+	if strings.EqualFold(locale, "en") {
+		andRE = onboardingClauseSplitAffAndEnRE
+	} else {
+		andRE = onboardingClauseSplitAffAndViRE
+	}
+	for _, m := range andRE.FindAllStringSubmatchIndex(lower, -1) {
+		after := strings.TrimSpace(lower[m[1]:])
+		word := firstTokenLower(after)
+		if _, ok := aff[word]; ok {
+			record(m[0], m[1]-m[0])
+		}
+	}
+	return best, bestLen
+}
+
+func viContrastConAfterKhongOrChua(before string) bool {
+	toks := tokenizeForSummaryMatch(before)
+	if len(toks) == 0 {
+		return false
+	}
+	switch toks[len(toks)-1] {
+	case "không", "chưa":
+		return true
+	default:
+		return false
+	}
+}
+
+func firstTokenLower(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	tok := tokenizeForSummaryMatch(s)
+	if len(tok) == 0 {
+		return ""
+	}
+	return tok[0]
+}
+
+func onboardingAffirmativeClauseMarkers(locale string) map[string]struct{} {
+	if strings.EqualFold(locale, "en") {
+		return map[string]struct{}{
+			"has": {}, "shows": {}, "there": {},
+		}
+	}
+	return map[string]struct{}{
+		"có": {}, "bị": {}, "hơi": {}, "thấy": {}, "trông": {}, "lại": {},
+	}
+}
+
+func issueMentionPolarityInClause(clause, locale string) (negated, affirmed map[string]struct{}) {
+	negated = map[string]struct{}{}
+	affirmed = map[string]struct{}{}
+	tokens := tokenizeForSummaryMatch(clause)
+	if len(tokens) == 0 {
+		return negated, affirmed
+	}
+	mask := issueNamePhraseTokenMask(tokens, locale)
+	scopes := negationScopeRangesInClause(tokens, locale, mask)
+	mentions := issueMentionSpansInTokens(tokens, locale)
+	sort.Slice(mentions, func(i, j int) bool { return mentions[i].start < mentions[j].start })
+	for _, m := range mentions {
+		if mentionPolarityNegated(tokens, m, locale, mask, scopes) {
+			negated[m.id] = struct{}{}
+		} else {
+			affirmed[m.id] = struct{}{}
+		}
+	}
+	return negated, affirmed
+}
+
+func mentionPolarityNegated(tokens []string, m summaryIssueMention, locale string, mask []bool, scopes [][2]int) bool {
+	if preIssueClearanceBefore(tokens, m, locale) {
+		return true
+	}
+	if postIssueNegationAfter(tokens, m, locale) {
+		return true
+	}
+	for _, rg := range scopes {
+		if m.start >= rg[0] && m.start < rg[1] {
+			return true
+		}
+	}
+	return false
+}
+
+func negationScopeRangesInClause(tokens []string, locale string, mask []bool) [][2]int {
+	var ranges [][2]int
+	i := 0
+	for i < len(tokens) {
+		if i < len(mask) && mask[i] {
+			i++
+			continue
+		}
+		plen, ok := negationScopeStartAt(tokens, i, locale, mask)
+		if !ok {
+			i++
+			continue
+		}
+		scopeBegin := i + plen
+		end := len(tokens)
+		for j := scopeBegin; j < len(tokens); j++ {
+			if scopeEndsAtToken(tokens, j, locale, mask) {
+				end = j
+				break
+			}
+		}
+		if scopeBegin < end {
+			ranges = append(ranges, [2]int{scopeBegin, end})
+		}
+		i = scopeBegin
+	}
+	return ranges
+}
+
+func scopeEndsAtToken(tokens []string, j int, locale string, mask []bool) bool {
+	if j < len(mask) && mask[j] {
+		return false
+	}
+	if strings.EqualFold(locale, "en") {
+		switch tokens[j] {
+		case "but", "while", "although":
+			return true
+		}
+	} else {
+		switch tokens[j] {
+		case "nhưng", "mà", "tuy", "song":
+			return true
+		case "còn":
+			if j > 0 && (tokens[j-1] == "không" || tokens[j-1] == "chưa") {
+				return false
+			}
+			return true
+		}
+	}
+	tok := tokens[j]
+	if tok == "và" || tok == "and" {
+		if j+1 < len(tokens) {
+			if _, ok := onboardingAffirmativeClauseMarkers(locale)[tokens[j+1]]; ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func negationScopeStartAt(tokens []string, i int, locale string, mask []bool) (length int, ok bool) {
+	if i < len(mask) && mask[i] {
+		return 0, false
+	}
+	if strings.EqualFold(locale, "en") {
+		return negationScopeStartAtEN(tokens, i)
+	}
+	return negationScopeStartAtVI(tokens, i)
+}
+
+func negationScopeStartAtVI(tokens []string, i int) (int, bool) {
+	phrases := []string{
+		"không hề", "không thấy", "không có", "không còn", "chưa còn",
+	}
+	for _, p := range phrases {
+		if plen, ok := phraseTokenMatchAt(tokens, i, p); ok {
+			return plen, true
+		}
+	}
+	if i+1 < len(tokens) && tokens[i] == "đâu" && tokens[i+1] == "có" {
+		return 2, true
+	}
+	switch tokens[i] {
+	case "không", "chẳng", "chả", "chưa", "hề", "ko", "hổng", "hông":
+		return 1, true
+	}
+	return 0, false
+}
+
+func negationScopeStartAtEN(tokens []string, i int) (int, bool) {
+	if plen, ok := phraseTokenMatchAt(tokens, i, "no signs of"); ok {
+		return plen, true
+	}
+	if plen, ok := phraseTokenMatchAt(tokens, i, "no sign of"); ok {
+		return plen, true
+	}
+	tok := tokens[i]
+	switch tok {
+	case "no", "not", "none", "never", "without":
+		return 1, true
+	}
+	if strings.HasSuffix(tok, "n't") || strings.HasSuffix(tok, "-free") {
+		return 1, true
+	}
+	if tok == "free" && i+1 < len(tokens) && tokens[i+1] == "of" {
+		return 2, true
+	}
+	if tok == "clear" && i+1 < len(tokens) && tokens[i+1] == "of" {
+		return 2, true
+	}
+	return 0, false
+}
+
+func phraseTokenMatchAt(tokens []string, i int, phrase string) (int, bool) {
+	pt := tokenizeForSummaryMatch(phrase)
+	if len(pt) == 0 || i+len(pt) > len(tokens) {
+		return 0, false
+	}
+	for j := range pt {
+		if tokens[i+j] != pt[j] {
+			return 0, false
+		}
+	}
+	return len(pt), true
+}
+
+func preIssueClearanceBefore(tokens []string, m summaryIssueMention, locale string) bool {
+	from := m.start - 3
+	if from < 0 {
+		from = 0
+	}
+	for j := from; j < m.start; j++ {
+		if sachClearanceAdjacentBeforeIssue(tokens, j, m) {
+			return true
+		}
+		if _, ok := postIssueNonSachClearancePhraseAt(tokens, j, locale); ok {
+			return true
+		}
+	}
+	return false
+}
+
+func postIssueNegationAfter(tokens []string, m summaryIssueMention, locale string) bool {
+	start := m.start + m.width
+	for j := start; j < len(tokens); j++ {
+		if sachClearanceAdjacentAfterIssue(tokens, j, m) {
+			return true
+		}
+		if _, ok := postIssueNonSachClearancePhraseAt(tokens, j, locale); ok {
+			return true
+		}
+	}
+	return false
+}
+
+func sachRejectedByDaOrRua(tokens []string, j int) bool {
+	if j <= 0 {
+		return false
+	}
+	switch tokens[j-1] {
+	case "da", "rửa":
+		return true
+	default:
+		return false
+	}
+}
+
+func sachClearanceAdjacentAfterIssue(tokens []string, j int, m summaryIssueMention) bool {
+	start := m.start + m.width
+	if tokens[j] != "sạch" {
+		return false
+	}
+	if j != start && !(j == start+1 && tokens[start] == "đã") {
+		return false
+	}
+	if j > 0 && tokens[j-1] == "rửa" {
+		return false
+	}
+	if j > 0 && tokens[j-1] == "da" {
+		return false
+	}
+	return true
+}
+
+func sachClearanceAdjacentBeforeIssue(tokens []string, j int, m summaryIssueMention) bool {
+	return tokens[j] == "sạch" && j == m.start-1
+}
+
+func postIssueNonSachClearancePhraseAt(tokens []string, i int, locale string) (int, bool) {
+	if strings.EqualFold(locale, "en") {
+		switch tokens[i] {
+		case "gone", "cleared":
+			return 1, true
+		}
+		return 0, false
+	}
+	phrases := []string{
+		"đã hết", "không còn", "đã lặn", "đã khỏi",
+	}
+	for _, p := range phrases {
+		if plen, ok := phraseTokenMatchAt(tokens, i, p); ok {
+			return plen, true
+		}
+	}
+	switch tokens[i] {
+	case "hết", "lặn":
+		return 1, true
+	}
+	return 0, false
+}
+
+func onboardingSummarySentenceMentionsIssueOutsideTiles(sentence string, issues []dto.OnboardingSkinIssue, locale string) bool {
+	if sentence == "" || len(issues) == 0 {
+		return false
+	}
+	mentioned := issueIDsAffirmativelyMentionedInSummary(sentence, locale)
+	mentioned = reconcileMentionedWithIssueList(mentioned, issues, sentence, locale)
+	if len(mentioned) == 0 {
+		return false
+	}
+	for id := range mentioned {
+		if issueListContainsID(issues, id) {
+			return false
+		}
+	}
+	return true
+}
+
+func issueIDsAffirmativelyMentionedInOnboardingSummary(summary, locale string) map[string]struct{} {
+	out := make(map[string]struct{})
+	for _, sent := range splitOnboardingSummarySentences(summary) {
+		for id := range issueIDsAffirmativelyMentionedInSummary(sent, locale) {
+			out[id] = struct{}{}
+		}
+	}
+	if len(out) == 0 && strings.TrimSpace(summary) != "" {
+		return issueIDsAffirmativelyMentionedInSummary(summary, locale)
+	}
+	return out
+}
+
+func issueIDsAffirmativelyMentionedInSummary(sentence, locale string) map[string]struct{} {
+	out := make(map[string]struct{})
+	clauses := splitOnboardingSummaryClauses(sentence, locale)
+	if len(clauses) == 0 {
+		clauses = []string{sentence}
+	}
+	for _, clause := range clauses {
+		_, aff := issueMentionPolarityInClause(clause, locale)
+		for id := range aff {
+			out[id] = struct{}{}
+		}
+	}
+	return out
+}
+
+func onboardingTileIssueIDSet(issues []dto.OnboardingSkinIssue) map[string]struct{} {
+	out := make(map[string]struct{}, len(issues))
+	for _, iss := range issues {
+		out[iss.ID] = struct{}{}
+	}
+	return out
+}
+
+type summaryIssueMention struct {
+	start, width int
+	id           string
+}
+
+func issueMentionSpansInTokens(tokens []string, locale string) []summaryIssueMention {
+	if len(tokens) == 0 {
+		return nil
+	}
+	var spans []summaryIssueMention
+	for _, rule := range issuePhraseRules(locale) {
+		if start, width, ok := phraseTokenSpanMatch(tokens, rule.phrase, locale); ok {
+			spans = append(spans, summaryIssueMention{start: start, width: width, id: rule.id})
+		}
+	}
+	sort.Slice(spans, func(i, j int) bool {
+		if spans[i].width != spans[j].width {
+			return spans[i].width > spans[j].width
+		}
+		return spans[i].start < spans[j].start
+	})
+	used := make([]bool, len(tokens))
+	var mentions []summaryIssueMention
+	for _, sp := range spans {
+		if spanOverlapsUsed(used, sp.start, sp.width) {
+			continue
+		}
+		for k := sp.start; k < sp.start+sp.width; k++ {
+			used[k] = true
+		}
+		mentions = append(mentions, sp)
+	}
+	for i, tok := range tokens {
+		if used[i] {
+			continue
+		}
+		for id, keywords := range singleTokenIssueKeywords(locale) {
+			if !summaryTokenMatchesKeywords(tok, keywords, locale) {
+				continue
+			}
+			if id == "acne" && summaryTokenIsDarkSpotMarker(tokens, i) {
+				continue
+			}
+			if id == "fine_lines" && tok == "outline" {
+				continue
+			}
+			mentions = append(mentions, summaryIssueMention{start: i, width: 1, id: id})
+			used[i] = true
+			break
+		}
+	}
+	return mentions
+}
+
+func issueNamePhraseTokenMask(tokens []string, locale string) []bool {
+	mask := make([]bool, len(tokens))
+	if strings.EqualFold(locale, "en") {
+		return mask
+	}
+	for _, phrase := range onboardingVIIssuePhrasesThatAreNamesNotNegation {
+		pt := tokenizeForSummaryMatch(phrase)
+		if len(pt) == 0 {
+			continue
+		}
+	outer:
+		for i := 0; i <= len(tokens)-len(pt); i++ {
+			for j := range pt {
+				if tokens[i+j] != pt[j] {
+					continue outer
+				}
+			}
+			for k := i; k < i+len(pt); k++ {
+				mask[k] = true
+			}
+		}
+	}
+	return mask
+}
+
+var onboardingVIIssuePhrasesThatAreNamesNotNegation = []string{
+	"không mịn màng",
+	"không mịn đều",
+	"không đều màu",
+	"không mịn",
+	"chưa mịn",
 }
 
 func onboardingIssuesForSummaryAlignment(issues []dto.OnboardingSkinIssue) []dto.OnboardingSkinIssue {
@@ -810,41 +1407,6 @@ func onboardingIssuesForSummaryAlignment(issues []dto.OnboardingSkinIssue) []dto
 		return out
 	}
 	return issues
-}
-
-func onboardingAISummaryContainsNegation(summary, locale string) bool {
-	tokens := tokenizeForSummaryMatch(summary)
-	if len(tokens) == 0 {
-		return false
-	}
-	if strings.EqualFold(locale, "en") {
-		for i, tok := range tokens {
-			switch tok {
-			case "no", "not", "none", "never", "without":
-				return true
-			}
-			if strings.HasSuffix(tok, "n't") || strings.HasSuffix(tok, "-free") {
-				return true
-			}
-			if tok == "free" && i+1 < len(tokens) && tokens[i+1] == "of" {
-				return true
-			}
-			if tok == "clear" && i+1 < len(tokens) && tokens[i+1] == "of" {
-				return true
-			}
-		}
-		return false
-	}
-	viNeg := map[string]struct{}{
-		"không": {}, "chẳng": {}, "chưa": {}, "chả": {}, "hề": {},
-		"đâu": {}, "ko": {}, "k": {}, "hổng": {}, "hông": {}, "hết": {}, "sạch": {},
-	}
-	for _, tok := range tokens {
-		if _, ok := viNeg[tok]; ok {
-			return true
-		}
-	}
-	return false
 }
 
 func neutralEmptyOnboardingSummary(locale string) string {
@@ -947,21 +1509,16 @@ func scrubInsufficientOnboardingAnalyzeResponse(out *dto.OnboardingSkinAnalyzeRe
 	out.CoachingNotes = insufficientPhotoOnboardingCoachingNotes(locale, out.PhotoQuality.Tips)
 }
 
-func onboardingSummaryMatchesIssues(summary string, issues []dto.OnboardingSkinIssue, locale string) bool {
-	if summary == "" || len(issues) == 0 {
+func onboardingSummaryMatchesIssues(summary string, allIssues, alignIssues []dto.OnboardingSkinIssue, locale string) bool {
+	if summary == "" || len(allIssues) == 0 || len(alignIssues) == 0 {
 		return false
 	}
-	mentioned := issueIDsMentionedInSummary(summary, locale)
-	mentioned = reconcileMentionedWithIssueList(mentioned, issues, summary, locale)
-	for id := range mentioned {
-		if !issueListContainsID(issues, id) {
-			return false
-		}
-	}
-	if _, ok := mentioned[issues[0].ID]; !ok {
+	mentioned := issueIDsAffirmativelyMentionedInOnboardingSummary(summary, locale)
+	mentioned = reconcileMentionedWithIssueList(mentioned, allIssues, summary, locale)
+	if _, ok := mentioned[alignIssues[0].ID]; !ok {
 		return false
 	}
-	return issueMentionOrderMatchesIssues(summary, issues, locale)
+	return issueMentionOrderMatchesIssues(summary, alignIssues, locale)
 }
 
 func issueMentionOrderMatchesIssues(summary string, issues []dto.OnboardingSkinIssue, locale string) bool {
@@ -1263,6 +1820,9 @@ var issuePhraseRulesVI = []issuePhraseRule{
 	{id: "redness", phrase: "ửng đỏ"},
 	{id: "redness", phrase: "kích ứng"},
 	{id: "redness", phrase: "đỏ nhẹ"},
+	{id: "texture", phrase: "không mịn màng"},
+	{id: "texture", phrase: "chưa mịn"},
+	{id: "texture", phrase: "không mịn đều"},
 	{id: "texture", phrase: "không mịn"},
 	{id: "fine_lines", phrase: "nếp nhăn"},
 	{id: "acne", phrase: "mụn"},
@@ -1355,23 +1915,178 @@ func deterministicOnboardingSummaryFromIssues(issues []dto.OnboardingSkinIssue, 
 		return ""
 	}
 	en := strings.EqualFold(locale, "en")
-	labels := make([]string, 0, 2)
-	for i := range issues {
-		if i >= 2 {
+	label1 := onboardingIssueSummaryLabel(issues[0], locale)
+	zones1 := onboardingZonesPlainPhrase(issues[0].Zones, locale)
+	if len(issues) == 1 {
+		if en {
+			if zones1 != "" {
+				return "On the photo, the main thing Bé Da sees is " + label1 + " " + zones1 + "."
+			}
+			return "On the photo, the main thing Bé Da sees is " + label1 + "."
+		}
+		if zones1 != "" {
+			return "Trên ảnh, Bé Da thấy rõ nhất là " + label1 + " ở " + zones1 + "."
+		}
+		return "Trên ảnh, Bé Da thấy rõ nhất là " + label1 + "."
+	}
+	label2 := onboardingIssueSummaryLabel(issues[1], locale)
+	if en {
+		var b strings.Builder
+		b.WriteString("On the photo, the main thing Bé Da sees is ")
+		b.WriteString(label1)
+		if zones1 != "" {
+			b.WriteString(" ")
+			b.WriteString(zones1)
+		}
+		b.WriteString(", with ")
+		b.WriteString(label2)
+		b.WriteString(".")
+		return b.String()
+	}
+	if zones1 != "" {
+		return "Trên ảnh, Bé Da thấy rõ nhất là " + label1 + " ở " + zones1 + ", kèm " + label2 + "."
+	}
+	return "Trên ảnh, Bé Da thấy rõ nhất là " + label1 + ", kèm " + label2 + "."
+}
+
+func onboardingZonesPlainPhrase(zones []string, locale string) string {
+	zones = onboardingZonesCollapseTZone(zones)
+	if len(zones) == 0 {
+		return ""
+	}
+	if strings.EqualFold(locale, "en") {
+		phrases := make([]string, 0, 2)
+		for _, z := range zones {
+			if len(phrases) >= 2 {
+				break
+			}
+			if _, ok := allowedOnboardingIssueZones[z]; !ok {
+				continue
+			}
+			p := onboardingZoneEnglishPhrase(z)
+			if p == "" {
+				continue
+			}
+			dup := false
+			for _, existing := range phrases {
+				if existing == p {
+					dup = true
+					break
+				}
+			}
+			if !dup {
+				phrases = append(phrases, p)
+			}
+		}
+		if len(phrases) == 0 {
+			return ""
+		}
+		if len(phrases) == 1 {
+			return phrases[0]
+		}
+		return phrases[0] + " and " + phrases[1]
+	}
+	names := make([]string, 0, 2)
+	seenName := map[string]struct{}{}
+	for _, z := range zones {
+		if len(names) >= 2 {
 			break
 		}
-		labels = append(labels, onboardingIssueSummaryLabel(issues[i], locale))
-	}
-	if en {
-		if len(labels) == 1 {
-			return "On the photo, the main focus is " + labels[0] + "."
+		if _, ok := allowedOnboardingIssueZones[z]; !ok {
+			continue
 		}
-		return "On the photo, the main concerns are " + strings.Join(labels, " and ") + "."
+		n := onboardingZoneDisplayName(z, locale)
+		if n == "" {
+			continue
+		}
+		if _, ok := seenName[n]; ok {
+			continue
+		}
+		seenName[n] = struct{}{}
+		names = append(names, n)
 	}
-	if len(labels) == 1 {
-		return "Trên ảnh, vấn đề nổi bật nhất là " + labels[0] + "."
+	if len(names) == 0 {
+		return ""
 	}
-	return "Trên ảnh, vấn đề nổi bật nhất là " + labels[0] + " và " + labels[1] + "."
+	if len(names) == 1 {
+		return names[0]
+	}
+	return names[0] + " và " + names[1]
+}
+
+func onboardingZonesCollapseTZone(zones []string) []string {
+	if len(zones) == 0 {
+		return zones
+	}
+	hasTZone := false
+	for _, z := range zones {
+		if z == "t_zone" {
+			hasTZone = true
+			break
+		}
+	}
+	if !hasTZone {
+		return zones
+	}
+	out := make([]string, 0, len(zones))
+	seen := map[string]struct{}{}
+	for _, z := range zones {
+		if z == "forehead" || z == "nose" || z == "chin" {
+			continue
+		}
+		if _, ok := seen[z]; ok {
+			continue
+		}
+		seen[z] = struct{}{}
+		out = append(out, z)
+	}
+	return out
+}
+
+func onboardingZoneEnglishPhrase(zoneID string) string {
+	switch zoneID {
+	case "perioral":
+		return "around the mouth"
+	case "forehead":
+		return "on the forehead"
+	case "nose":
+		return "on the nose"
+	case "cheeks":
+		return "on the cheeks"
+	case "chin":
+		return "on the chin"
+	case "jaw":
+		return "on the jawline"
+	case "temples":
+		return "on the temples"
+	case "t_zone":
+		return "on the T-zone"
+	default:
+		return ""
+	}
+}
+
+func onboardingZoneDisplayName(zoneID, locale string) string {
+	switch zoneID {
+	case "forehead":
+		return ternaryLocale(locale, "forehead", "trán")
+	case "nose":
+		return ternaryLocale(locale, "nose", "mũi")
+	case "cheeks":
+		return ternaryLocale(locale, "cheeks", "hai má")
+	case "chin":
+		return ternaryLocale(locale, "chin", "cằm")
+	case "jaw":
+		return ternaryLocale(locale, "jawline", "quai hàm")
+	case "perioral":
+		return ternaryLocale(locale, "around the mouth", "quanh miệng")
+	case "temples":
+		return ternaryLocale(locale, "temples", "thái dương")
+	case "t_zone":
+		return ternaryLocale(locale, "T-zone", "vùng chữ T")
+	default:
+		return ""
+	}
 }
 
 func onboardingIssueSummaryLabel(iss dto.OnboardingSkinIssue, locale string) string {
@@ -1389,19 +2104,19 @@ func friendlyOnboardingIssueLabel(id, locale string) string {
 	case "acne":
 		return ternaryLocale(locale, "breakouts", "mụn")
 	case "dark_spots":
-		return ternaryLocale(locale, "dark spots", "thâm")
+		return ternaryLocale(locale, "dark spots", "vết thâm")
 	case "large_pores":
 		return ternaryLocale(locale, "visible pores", "lỗ chân lông to")
 	case "dryness":
 		return ternaryLocale(locale, "dryness", "da khô")
 	case "redness":
-		return ternaryLocale(locale, "redness / irritation", "da đỏ / dễ kích ứng")
+		return ternaryLocale(locale, "redness and sensitivity", "da ửng đỏ, dễ kích ứng")
 	case "oily":
-		return ternaryLocale(locale, "oily shine", "da dầu / bóng dầu")
+		return ternaryLocale(locale, "oily shine", "da bóng dầu")
 	case "uneven_tone":
 		return ternaryLocale(locale, "uneven tone", "da không đều màu")
 	case "texture":
-		return ternaryLocale(locale, "uneven texture", "da sần / không mịn")
+		return ternaryLocale(locale, "uneven texture", "bề mặt da hơi sần")
 	case "fine_lines":
 		return ternaryLocale(locale, "fine lines", "nếp nhăn nhẹ")
 	default:

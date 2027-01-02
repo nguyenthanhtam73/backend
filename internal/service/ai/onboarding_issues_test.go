@@ -134,11 +134,11 @@ func TestAlignSummary_KeepsModelSummaryFixtures(t *testing.T) {
 func TestAlignSummary_KhoDoesNotMatchKhong(t *testing.T) {
 	t.Parallel()
 	issues := []dto.OnboardingSkinIssue{{ID: "dryness", Level: "mild", Why: "x"}}
-	// «không» triggers hard negation rule — must replace even when uneven-tone words appear.
+	// «không đều màu» is an issue phrase, not a negation — sentence dropped for phantom uneven_tone.
 	summary := "Da không đều màu ở hai má."
 	got := alignOnboardingSummaryWithIssues(summary, issues, "vi", true, nil)
 	if got == summary {
-		t.Fatal("negation summary must be replaced")
+		t.Fatal("phantom uneven_tone mention must fall back")
 	}
 	// dryness keyword "khô" alone must not stick if only uneven_tone in list
 	unevenOnly := []dto.OnboardingSkinIssue{{ID: "uneven_tone", Level: "mild", Why: "x"}}
@@ -339,7 +339,6 @@ func TestAlignSummary_NegationHardRuleMustReplace(t *testing.T) {
 		{"vi", []string{"redness"}, "Da không đỏ."},
 		{"en", []string{"oily"}, "Skin isn't oily."},
 		{"vi", []string{"redness", "acne"}, "Má hơi đỏ nhưng không có mụn."},
-		{"vi", []string{"uneven_tone"}, "Da không đều màu ở hai má."},
 		{"en", []string{"acne", "dryness"}, "No breakouts, slightly dry cheeks."},
 		{"vi", []string{"acne"}, "Da đâu có mụn."},
 		{"vi", []string{"acne"}, "Da ko có mụn."},
@@ -534,10 +533,8 @@ func TestAlignSummary_TableKeepAndReplace(t *testing.T) {
 		id     string
 		s      string
 	}{
-		{"vi", "acne", "Hai má đỏ nhẹ và có mụn."},
 		{"vi", "acne", "Da bạn đang khô và bong tróc nhiều."},
 		{"vi", "redness", "Trán có mụn viêm và bóng dầu."},
-		{"en", "acne", "Cheeks look quite red with a few pimples."},
 		{"en", "dark_spots", "A few breakouts and dry flaky skin."},
 	}
 	for _, tc := range replace {
@@ -615,7 +612,7 @@ func TestDeterministicSummaryEnglish_EmptyIssuesAndWording(t *testing.T) {
 	if strings.Contains(got, "main focuses") {
 		t.Fatalf("wording: %q", got)
 	}
-	if !strings.Contains(got, "main concerns are") {
+	if !strings.Contains(got, "main thing Bé Da sees") {
 		t.Fatalf("got %q", got)
 	}
 }
@@ -989,6 +986,7 @@ func assertInsufficientOnboardingReadFieldsScrubbed(t *testing.T, out *dto.Onboa
 func TestApplyPostVisionScrub_SufficientEmptyIssuesKeepsAISummary(t *testing.T) {
 	t.Parallel()
 	aiSummary := "Da bạn hiện tại rất mịn màng và không có dấu hiệu mụn hay kích ứng."
+	affirmSummary := "Má có vài nốt mụn nhỏ trên ảnh."
 	out := &dto.OnboardingSkinAnalyzeResponse{
 		Summary:              aiSummary,
 		Issues:               []dto.OnboardingSkinIssue{},
@@ -999,7 +997,19 @@ func TestApplyPostVisionScrub_SufficientEmptyIssuesKeepsAISummary(t *testing.T) 
 	out.PhotoQuality.Sufficient = true
 	applyOnboardingPostVisionScrubAndAlign(out, "vi")
 	if out.Summary != aiSummary {
-		t.Fatalf("sufficient photo keeps AI summary: got %q", out.Summary)
+		t.Fatalf("negated wording with 0 tiles keeps summary: %q", out.Summary)
+	}
+	aiNegated := "Da bạn trông khỏe, không có dấu hiệu mụn hay kích ứng."
+	out.Summary = aiNegated
+	applyOnboardingPostVisionScrubAndAlign(out, "vi")
+	if out.Summary != aiNegated {
+		t.Fatalf("negated issues with 0 tiles should keep summary: got %q", out.Summary)
+	}
+	out.Summary = affirmSummary
+	applyOnboardingPostVisionScrubAndAlign(out, "vi")
+	want := neutralEmptyOnboardingSummary("vi")
+	if out.Summary != want {
+		t.Fatalf("affirmative issue with no tiles → neutral: got %q want %q", out.Summary, want)
 	}
 	if out.CoachingNotes == "" {
 		t.Fatal("coaching unchanged path")

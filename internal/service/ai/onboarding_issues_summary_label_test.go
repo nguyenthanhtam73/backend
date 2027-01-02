@@ -45,7 +45,7 @@ func TestDeterministicSummary_UsesDarkSpotsLabel(t *testing.T) {
 func TestSummaryMatch_NamDoesNotMatchDarkSpots(t *testing.T) {
 	t.Parallel()
 	issues := []dto.OnboardingSkinIssue{{ID: "dark_spots", Level: "mild", Why: "x"}}
-	if onboardingSummaryMatchesIssues("Nam giới có mụn.", issues, "vi") {
+	if onboardingSummaryMatchesIssues("Nam giới có mụn.", issues, issues, "vi") {
 		t.Fatal("nam must not match dark_spots")
 	}
 }
