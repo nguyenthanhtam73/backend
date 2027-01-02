@@ -46,9 +46,11 @@ func applyOnboardingMissedIssuesFromVisionProse(
 		added = append(added, id)
 	}
 	if len(added) == 0 {
+		onboardingDropAcneIfBlackheadsOnlyProse(issues, blob)
 		return nil
 	}
 	sortAutofillOnboardingIssues(issues, userConcerns, modelOrder)
+	onboardingDropAcneIfBlackheadsOnlyProse(issues, blob)
 	*issues = capOnboardingIssuesAfterMissedProse(*issues, added, rawConcernTypes, rawMainConcerns)
 	return added
 }
@@ -64,7 +66,92 @@ func joinOnboardingVisionProseForMissedIssues(detailed string, visual []string) 
 }
 
 func onboardingMissedIssueClauses(blob string) []string {
-	return splitAutofillMainConcernClauses(blob)
+	blob = strings.TrimSpace(blob)
+	if blob == "" {
+		return nil
+	}
+	var out []string
+	for _, sent := range splitOnboardingMissedIssueSentences(blob) {
+		for _, part := range splitOnboardingMissedIssueOnComma(sent) {
+			out = append(out, splitOnboardingMissedIssueOnConnectors(part)...)
+		}
+	}
+	return out
+}
+
+func splitOnboardingMissedIssueOnComma(s string) []string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return nil
+	}
+	var parts []string
+	var b strings.Builder
+	flush := func() {
+		if b.Len() == 0 {
+			return
+		}
+		parts = append(parts, strings.TrimSpace(b.String()))
+		b.Reset()
+	}
+	for _, r := range s {
+		if r == ',' {
+			flush()
+			continue
+		}
+		b.WriteRune(r)
+	}
+	flush()
+	if len(parts) == 0 {
+		return []string{s}
+	}
+	return parts
+}
+
+var onboardingMissedIssueClauseConnectors = map[string]struct{}{
+	"và": {}, "còn": {}, "nhưng": {}, "and": {}, "but": {}, "while": {},
+}
+
+func splitOnboardingMissedIssueOnConnectors(part string) []string {
+	part = strings.TrimSpace(part)
+	if part == "" {
+		return nil
+	}
+	tokens := tokenizeAutofillMainConcernLabel(part)
+	if len(tokens) == 0 {
+		return []string{part}
+	}
+	var segments [][]string
+	var cur []string
+	for i := 0; i < len(tokens); i++ {
+		t := tokens[i]
+		if i+1 < len(tokens) && t == "trong" && tokens[i+1] == "khi" {
+			if len(cur) > 0 {
+				segments = append(segments, cur)
+				cur = nil
+			}
+			i++
+			continue
+		}
+		if _, ok := onboardingMissedIssueClauseConnectors[t]; ok {
+			if len(cur) > 0 {
+				segments = append(segments, cur)
+				cur = nil
+			}
+			continue
+		}
+		cur = append(cur, t)
+	}
+	if len(cur) > 0 {
+		segments = append(segments, cur)
+	}
+	if len(segments) == 0 {
+		return []string{part}
+	}
+	out := make([]string, 0, len(segments))
+	for _, seg := range segments {
+		out = append(out, strings.Join(seg, " "))
+	}
+	return out
 }
 
 func splitOnboardingMissedIssueSentences(blob string) []string {
@@ -109,9 +196,35 @@ func onboardingMissedIssueSentenceContaining(blob, clause string) string {
 	return clause
 }
 
-func zonesForMissedIssueFromClause(blob, clause, locale string) []string {
+func zonesForMissedIssueFromClause(clauses []string, clauseIdx int, blob, clause, locale string) []string {
 	sent := onboardingMissedIssueSentenceContaining(blob, clause)
-	z := zonesFromOnboardingProseClause(sent, locale)
+	z := zonesFromOnboardingProseClause(clause, locale)
+	if clauseIdx > 0 && onboardingMissedIssueSentenceContaining(blob, clauses[clauseIdx-1]) == sent {
+		if onboardingClauseIsZoneOnlyFragment(clauses[clauseIdx-1]) {
+			if prev := zonesFromOnboardingProseClause(clauses[clauseIdx-1], locale); len(prev) > 0 {
+				z = append(z, prev...)
+			}
+		}
+	}
+	z = normalizeOnboardingIssueZones(z)
+	if len(z) > 0 {
+		return z
+	}
+	if clauseIdx > 0 {
+		z = zonesFromOnboardingProseClause(clauses[clauseIdx-1], locale)
+		if len(z) > 0 {
+			return z
+		}
+	}
+	for j := clauseIdx + 1; j < len(clauses); j++ {
+		if onboardingMissedIssueSentenceContaining(blob, clauses[j]) != sent {
+			break
+		}
+		if zz := zonesFromOnboardingProseClause(clauses[j], locale); len(zz) > 0 {
+			z = append(z, zz...)
+		}
+	}
+	z = normalizeOnboardingIssueZones(z)
 	if len(z) > 0 {
 		return z
 	}
@@ -126,6 +239,22 @@ func zonesForMissedIssueFromClause(blob, clause, locale string) []string {
 		return zonesFromOnboardingProseClause(sentences[i-1], locale)
 	}
 	return nil
+}
+
+func onboardingClauseIsZoneOnlyFragment(clause string) bool {
+	if strings.TrimSpace(clause) == "" {
+		return false
+	}
+	if len(zonesFromOnboardingProseClause(clause, "vi")) == 0 && len(zonesFromOnboardingProseClause(clause, "en")) == 0 {
+		return false
+	}
+	low := autofillLowerNFC(clause)
+	for _, skip := range []string{"khô", "bóng", "dầu", "mụn", "đỏ", "viêm", "thâm", "sần"} {
+		if strings.Contains(low, skip) {
+			return false
+		}
+	}
+	return true
 }
 
 func onboardingClauseUsesDeicticZoneReference(clause string) bool {
@@ -218,7 +347,7 @@ func onboardingClauseAffirmsOilSignal(clause string) (level string, ok bool) {
 		return "", false
 	}
 	tokens := tokenizeAutofillMainConcernLabel(clause)
-	if autofillClauseIsNegated(clause, tokens) {
+	if autofillClauseIsNegated(clause, tokens) || onboardingClauseOilIsComparativeReduction(clause, tokens) {
 		return "", false
 	}
 	level = "mild"
@@ -256,6 +385,16 @@ func onboardingClauseSignalsUnconditionalOil(tokens []string) bool {
 		return true
 	}
 	return tokensContainSeq(tokens, "da", "bóng") && tokensContainWord(tokens, "dầu")
+}
+
+func onboardingClauseOilIsComparativeReduction(clause string, tokens []string) bool {
+	low := autofillLowerNFC(clause)
+	for _, p := range []string{"ít bóng dầu hơn", "bớt bóng dầu", "less oily"} {
+		if strings.Contains(low, p) {
+			return true
+		}
+	}
+	return tokensContainSeq(tokens, "less", "oily")
 }
 
 func onboardingClauseSignalsMildOilWithZone(clause string, tokens []string) bool {
@@ -324,12 +463,12 @@ func onboardingMissedIssueAddOily(issues *[]dto.OnboardingSkinIssue, blob string
 	clauses := onboardingMissedIssueClauses(blob)
 	level := ""
 	var zones []string
-	for _, clause := range clauses {
+	for i, clause := range clauses {
 		lvl, ok := onboardingClauseAffirmsOilSignal(clause)
 		if !ok {
 			continue
 		}
-		clauseZones := zonesForMissedIssueFromClause(blob, clause, locale)
+		clauseZones := zonesForMissedIssueFromClause(clauses, i, blob, clause, locale)
 		if onboardingIssueLevelRank(lvl) > onboardingIssueLevelRank(level) {
 			level = lvl
 			zones = clauseZones
@@ -372,14 +511,14 @@ func onboardingMissedIssueAddBlackheads(issues *[]dto.OnboardingSkinIssue, blob,
 	clauses := onboardingMissedIssueClauses(blob)
 	var zones []string
 	affirmed := false
-	for _, clause := range clauses {
+	for i, clause := range clauses {
 		tokens := tokenizeAutofillMainConcernLabel(clause)
 		if autofillClauseIsNegated(clause, tokens) {
 			continue
 		}
 		if autofillClauseSignalsBlackheads(tokens) {
 			affirmed = true
-			zones = append(zones, zonesForMissedIssueFromClause(blob, clause, locale)...)
+			zones = append(zones, zonesForMissedIssueFromClause(clauses, i, blob, clause, locale)...)
 		}
 	}
 	if !affirmed {
@@ -462,7 +601,7 @@ func onboardingClauseNamesMiliaOrHatKe(clause string, tokens []string) bool {
 func onboardingClauseMiliaIsOrAlternative(clause string) bool {
 	low := autofillLowerNFC(clause)
 	patterns := []string{
-		"hoặc milia", "or milia",
+		"hoặc milia", "or milia", "milia or",
 		"hoặc hạt kê", "or milia bumps",
 		"mụn ẩn hoặc milia", "mụn ẩn hoặc hạt kê",
 		"comedones or milia", "closed comedones or milia",
@@ -488,13 +627,13 @@ func onboardingMissedIssueAddMiliaTexture(issues *[]dto.OnboardingSkinIssue, blo
 	clauses := onboardingMissedIssueClauses(blob)
 	affirmed := false
 	var zones []string
-	for _, clause := range clauses {
+	for i, clause := range clauses {
 		tokens := tokenizeAutofillMainConcernLabel(clause)
 		if !onboardingClauseAffirmsMilia(clause, tokens) {
 			continue
 		}
 		affirmed = true
-		zones = append(zones, zonesForMissedIssueFromClause(blob, clause, locale)...)
+		zones = append(zones, zonesForMissedIssueFromClause(clauses, i, blob, clause, locale)...)
 	}
 	if !affirmed {
 		return "", false
@@ -560,10 +699,23 @@ func onboardingClauseAffirmsFineLines(clause string, tokens []string) bool {
 		strings.Contains(low, "vết chân chim") {
 		return true
 	}
-	if tokensContainSeq(tokens, "fine", "line") || tokensContainWord(tokens, "wrinkles") || tokensContainWord(tokens, "wrinkle") {
+	if tokensContainSeq(tokens, "fine", "line") || tokensContainSeq(tokens, "fine", "lines") ||
+		tokensContainWord(tokens, "wrinkles") || tokensContainWord(tokens, "wrinkle") {
 		return true
 	}
-	return tokensContainWord(tokens, "nhăn")
+	if !tokensContainWord(tokens, "nhăn") || tokensContainSeq(tokens, "nếp", "nhăn") {
+		return false
+	}
+	return onboardingClauseBareNhanFineLineContext(clause, tokens, low)
+}
+
+func onboardingClauseBareNhanFineLineContext(clause string, tokens []string, low string) bool {
+	for _, w := range []string{"da", "mắt", "trán"} {
+		if tokensContainWord(tokens, w) {
+			return true
+		}
+	}
+	return strings.Contains(low, "đuôi mắt") || strings.Contains(low, "khóe mắt")
 }
 
 func onboardingMissedIssueAddFineLines(issues *[]dto.OnboardingSkinIssue, blob, locale string) (string, bool) {
@@ -573,13 +725,13 @@ func onboardingMissedIssueAddFineLines(issues *[]dto.OnboardingSkinIssue, blob, 
 	clauses := onboardingMissedIssueClauses(blob)
 	affirmed := false
 	var zones []string
-	for _, clause := range clauses {
+	for i, clause := range clauses {
 		tokens := tokenizeAutofillMainConcernLabel(clause)
 		if !onboardingClauseAffirmsFineLines(clause, tokens) {
 			continue
 		}
 		affirmed = true
-		zones = append(zones, zonesForMissedIssueFromClause(blob, clause, locale)...)
+		zones = append(zones, zonesForMissedIssueFromClause(clauses, i, blob, clause, locale)...)
 	}
 	if !affirmed {
 		return "", false
@@ -591,4 +743,50 @@ func onboardingMissedIssueAddFineLines(issues *[]dto.OnboardingSkinIssue, blob, 
 	}
 	*issues = append(*issues, *tile)
 	return "fine_lines", true
+}
+
+func onboardingProseDescribesAcneBeyondBlackheads(blob string) bool {
+	for _, clause := range onboardingMissedIssueClauses(blob) {
+		tokens := tokenizeAutofillMainConcernLabel(clause)
+		if autofillClauseIsNegated(clause, tokens) {
+			continue
+		}
+		low := autofillLowerNFC(clause)
+		if tokensContainSeq(tokens, "mụn", "viêm") || strings.Contains(low, "mụn viêm") ||
+			tokensContainSeq(tokens, "mụn", "có", "mủ") || tokensContainSeq(tokens, "mụn", "ẩn") ||
+			strings.Contains(low, "mụn ẩn") || tokensContainWord(tokens, "inflammatory") {
+			return true
+		}
+		if tokensContainWord(tokens, "acne") && !autofillClauseSignalsBlackheads(tokens) {
+			return true
+		}
+	}
+	return false
+}
+
+func onboardingProseAffirmsBlackheads(blob string) bool {
+	for _, clause := range onboardingMissedIssueClauses(blob) {
+		tokens := tokenizeAutofillMainConcernLabel(clause)
+		if autofillClauseIsNegated(clause, tokens) {
+			continue
+		}
+		if autofillClauseSignalsBlackheads(tokens) {
+			return true
+		}
+	}
+	return false
+}
+
+func onboardingDropAcneIfBlackheadsOnlyProse(issues *[]dto.OnboardingSkinIssue, blob string) {
+	if issues == nil || !onboardingProseAffirmsBlackheads(blob) || onboardingProseDescribesAcneBeyondBlackheads(blob) {
+		return
+	}
+	out := (*issues)[:0]
+	for _, iss := range *issues {
+		if iss.ID == "acne" {
+			continue
+		}
+		out = append(out, iss)
+	}
+	*issues = out
 }

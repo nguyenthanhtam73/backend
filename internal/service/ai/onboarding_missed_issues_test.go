@@ -161,6 +161,82 @@ func TestMissedIssues_BlackheadsTile(t *testing.T) {
 	}
 }
 
+func TestMissedIssues_BlackheadsOnly_NoAcneTile(t *testing.T) {
+	t.Parallel()
+	text := "Mũi có mụn đầu đen, không thấy mụn viêm."
+	issues := []dto.OnboardingSkinIssue{{
+		ID: "acne", Level: "mild", Why: "Autofill", AutoFilled: true,
+		Use: []string{"a", "b"}, Avoid: []string{"c", "d"},
+	}}
+	applyMissedIssuesProseVI(&issues, text)
+	if onboardingIssuesHasID(issues, "acne") {
+		t.Fatalf("acne should be dropped: %+v", issues)
+	}
+	if !onboardingIssuesHasBlackheadsTile(issues) {
+		t.Fatalf("issues=%+v", issues)
+	}
+}
+
+func TestMissedIssues_OilyZonesPerClause_CheekDryForeheadOily(t *testing.T) {
+	t.Parallel()
+	text := "Má khô, trán bóng dầu."
+	issues := []dto.OnboardingSkinIssue{}
+	applyMissedIssuesProseVI(&issues, text)
+	assertOilyMildWithZones(t, issues, []string{"forehead"})
+}
+
+func TestMissedIssues_OilyComparative_NoTile(t *testing.T) {
+	t.Parallel()
+	for _, text := range []string{
+		"Da ít bóng dầu hơn hôm qua.",
+		"Trán bớt bóng dầu.",
+		"Forehead looks less oily today.",
+	} {
+		issues := []dto.OnboardingSkinIssue{}
+		applyMissedIssuesProseVI(&issues, text)
+		if onboardingIssuesHasID(issues, "oily") {
+			t.Fatalf("%q added oily: %v", text, issues)
+		}
+	}
+}
+
+func TestMissedIssues_MiliaENOrAlternative_NoHatKe(t *testing.T) {
+	t.Parallel()
+	for _, text := range []string{
+		"Looks like closed comedones or milia on the cheeks.",
+		"Milia or skin tags under the eye.",
+	} {
+		issues := []dto.OnboardingSkinIssue{}
+		applyOnboardingMissedIssuesFromVisionProse(&issues, text, nil, dto.OnboardingSkinObservations{}, "en", nil, nil, nil, nil)
+		if onboardingIssuesHasMiliaTextureTile(issues) {
+			t.Fatalf("%q added milia texture: %+v", text, issues)
+		}
+	}
+}
+
+func TestMissedIssues_FineLineSingular(t *testing.T) {
+	t.Parallel()
+	issues := []dto.OnboardingSkinIssue{}
+	applyOnboardingMissedIssuesFromVisionProse(&issues, "A fine line at the outer eye.", nil, dto.OnboardingSkinObservations{}, "en", nil, nil, nil, nil)
+	if !onboardingIssuesHasID(issues, "fine_lines") {
+		t.Fatalf("issues=%v", issues)
+	}
+}
+
+func TestMissedIssues_BareNhanNoFaceFineLines(t *testing.T) {
+	t.Parallel()
+	issues := []dto.OnboardingSkinIssue{}
+	applyMissedIssuesProseVI(&issues, "Nhăn mặt khi cười.")
+	if onboardingIssuesHasID(issues, "fine_lines") {
+		t.Fatalf("should not add fine_lines: %v", issues)
+	}
+	issues = []dto.OnboardingSkinIssue{}
+	applyMissedIssuesProseVI(&issues, "Khóe mắt hơi nhăn.")
+	if !onboardingIssuesHasID(issues, "fine_lines") {
+		t.Fatalf("wanted fine_lines: %v", issues)
+	}
+}
+
 func TestMissedIssues_FineLinesMild(t *testing.T) {
 	t.Parallel()
 	text := "Khóe mắt có vết chân chim nhẹ."
@@ -255,13 +331,13 @@ func TestMissedIssues_InsufficientPhoto_NoAutofillInMap(t *testing.T) {
 func TestOnboardingVisionPrompt_MissedIssueNaming_VIandEN(t *testing.T) {
 	t.Parallel()
 	vi := OnboardingSkinVisionPrompt()
-	for _, sub := range []string{"mụn đầu đen", "hạt kê", "Nếp nhăn nhỏ", "bóng dầu", "mịn màng"} {
+	for _, sub := range []string{"mụn đầu đen", "hạt kê", "không biểu cảm", "bóng dầu", "mịn màng"} {
 		if !strings.Contains(vi, sub) {
 			t.Fatalf("vi prompt missing %q", sub)
 		}
 	}
 	if !strings.Contains(onboardingSkinVisionIssueNamingEN, "blackheads") ||
-		!strings.Contains(onboardingSkinVisionIssueNamingEN, "fine lines") {
+		!strings.Contains(onboardingSkinVisionIssueNamingEN, "relaxed neutral face") {
 		t.Fatal("en naming block incomplete")
 	}
 }
