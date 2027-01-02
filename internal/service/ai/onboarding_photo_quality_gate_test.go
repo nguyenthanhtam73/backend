@@ -121,8 +121,22 @@ func TestGateOnboardingPhotoAssessment_Reasons(t *testing.T) {
 		{
 			name:           "filter_heavy",
 			assessment:     `{"face_count":1,"face_frontal_full":"yes","occlusion":"none","lighting":"ok","sharpness":"ok","compression":"ok","filter":"heavy","makeup_filter":"none"}`,
-			wantReason:     PhotoLimitedReasonMakeupFilter,
+			wantReason:     PhotoLimitedReasonBeautyFilter,
+			wantTipSub:     "filter",
 			wantSufficient: false,
+		},
+		{
+			name:           "filter_light",
+			assessment:     `{"face_count":1,"face_frontal_full":"yes","occlusion":"none","lighting":"ok","sharpness":"ok","compression":"ok","filter":"light","makeup_filter":"none"}`,
+			wantReason:     PhotoLimitedReasonBeautyFilter,
+			wantTipSub:     "filter",
+			wantSufficient: false,
+		},
+		{
+			name:           "makeup_light_or_unsure",
+			assessment:     `{"face_count":1,"face_frontal_full":"yes","occlusion":"none","lighting":"ok","sharpness":"ok","compression":"ok","filter":"none","makeup_filter":"light_or_unsure"}`,
+			wantSufficient: true,
+			wantTipSub:     "Nếu được",
 		},
 	}
 	for _, tc := range cases {
@@ -140,11 +154,42 @@ func TestGateOnboardingPhotoAssessment_Reasons(t *testing.T) {
 				if out.PhotoQuality.LimitedReason != tc.wantReason {
 					t.Fatalf("reason=%q want %q", out.PhotoQuality.LimitedReason, tc.wantReason)
 				}
-				if tc.wantTipSub != "" && (len(out.PhotoQuality.Tips) == 0 || !strings.Contains(out.PhotoQuality.Tips[0], tc.wantTipSub)) {
+			}
+			if tc.wantTipSub != "" {
+				found := false
+				for _, tip := range out.PhotoQuality.Tips {
+					if strings.Contains(tip, tc.wantTipSub) {
+						found = true
+						break
+					}
+				}
+				if !found {
 					t.Fatalf("tips=%v want substring %q", out.PhotoQuality.Tips, tc.wantTipSub)
 				}
 			}
 		})
+	}
+}
+
+func TestOnboardingPhotoGateTip_EndsWithPeriod(t *testing.T) {
+	t.Parallel()
+	keys := []string{
+		"face_count_zero", "occlusion_glasses_glare", "face_count_multi", "occlusion",
+		"framing_crop", "framing", "filter_heavy", "filter_beauty", "makeup_retake",
+		"pixel_overexposed", "pixel_color_cast", "pixel_blocky", "makeup_soft",
+		"lighting_backlit", "lighting_overexposed", "lighting_dim",
+		"sharpness", "compression",
+	}
+	for _, locale := range []string{"vi", "en"} {
+		for _, key := range keys {
+			tip := onboardingPhotoGateTip(locale, key)
+			if tip == "" {
+				t.Fatalf("empty tip locale=%s key=%s", locale, key)
+			}
+			if !strings.HasSuffix(tip, ".") {
+				t.Fatalf("tip %q locale=%s key=%s must end with period", tip, locale, key)
+			}
+		}
 	}
 }
 
@@ -170,7 +215,7 @@ func TestGateOnboardingPhotoAssessment_MissingFaceInFrameNoReject(t *testing.T) 
 
 func TestGateOnboardingPhotoAssessment_MissingUnknownNoReject(t *testing.T) {
 	t.Parallel()
-	assessment := `{"makeup_filter":"none","face_frontal_full":"unknown","occlusion":"minor","lighting":"weird","sharpness":"soft","filter":"light"}`
+	assessment := `{"makeup_filter":"none","face_frontal_full":"unknown","occlusion":"minor","lighting":"weird","sharpness":"soft","filter":"none"}`
 	raw := onboardingVisionRawJSON(assessment, "good", "")
 	out := mapOnboardingVisionRaw(raw, "vi", OnboardingCoachUserAnswers{})
 	if !out.PhotoQuality.Sufficient {

@@ -891,6 +891,14 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
+// OnboardingPixelGateEnabled reports whether server-side onboarding pixel blocking
+// is active. DADIARY_ONBOARDING_PIXEL_GATE defaults to on; set 0/false/off to disable
+// blocking (metrics are still computed and logged). Read on each call so deploy env
+// changes take effect after process restart.
+func OnboardingPixelGateEnabled() bool {
+	return parseEnvBool(strings.TrimSpace(os.Getenv("DADIARY_ONBOARDING_PIXEL_GATE")), true)
+}
+
 func parseEnvBool(raw string, fallback bool) bool {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "1", "true", "yes", "on":

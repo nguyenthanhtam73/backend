@@ -70,6 +70,9 @@ func OnboardingSkinAnalyze(ctx context.Context, cfg *config.Config, httpClient *
 	if unreadable.active() {
 		slog.Warn("onboarding_vision_unreadable", "reason", unreadable.Reason, "finish_reason", unreadable.FinishReason)
 	}
+	if len(images) > 0 && parsed.PhotoQuality.Sufficient {
+		applyOnboardingPhotoPixelGate(parsed, images[0].Data, locale)
+	}
 	parsed.NonDiagnostic = normalizeOnboardingDisclaimer(parsed.NonDiagnostic, locale, imageCount)
 	if parsed.PhotoQuality.Sufficient {
 		coachNotes, coachMeta, coachErr := onboardingCoachPass(ctx, cfg, httpClient, parsed, locale, answers)

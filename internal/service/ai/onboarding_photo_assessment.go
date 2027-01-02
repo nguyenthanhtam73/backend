@@ -34,7 +34,7 @@ type onboardingPhotoAssessmentParsed struct {
 
 func (p onboardingPhotoAssessmentParsed) toDTO() *dto.OnboardingPhotoQualityChecks {
 	if p.faceCount == nil && p.faceFrontalFull == "" && p.faceInFrame == "" && p.occlusion == "" && p.occlusionCause == "" && p.lighting == "" &&
-		p.sharpness == "" && p.compression == "" && p.filter == "" {
+		p.sharpness == "" && p.compression == "" && p.filter == "" && p.makeupFilter == "" {
 		return nil
 	}
 	out := &dto.OnboardingPhotoQualityChecks{
@@ -46,6 +46,7 @@ func (p onboardingPhotoAssessmentParsed) toDTO() *dto.OnboardingPhotoQualityChec
 		Sharpness:       p.sharpness,
 		Compression:     p.compression,
 		Filter:          p.filter,
+		MakeupFilter:    p.makeupFilter,
 	}
 	if p.faceCount != nil {
 		out.FaceCount = new(int)
@@ -186,18 +187,6 @@ func gateOnboardingPhotoAssessment(parsed onboardingPhotoAssessmentParsed, local
 			},
 		},
 		{
-			reason: PhotoLimitedReasonMakeupFilter,
-			ok: func() bool {
-				return parsed.filter == "heavy" || parsed.makeupFilter == MakeupFilterClear
-			},
-			tip: func() string {
-				if line := ClarifyRetakeLine(PhotoLimitedReasonMakeupFilter, locale); line != "" {
-					return line
-				}
-				return onboardingPhotoGateTip(locale, "filter_heavy")
-			},
-		},
-		{
 			reason: PhotoLimitedReasonLighting,
 			ok: func() bool {
 				switch parsed.lighting {
@@ -226,6 +215,55 @@ func gateOnboardingPhotoAssessment(parsed onboardingPhotoAssessmentParsed, local
 		}
 	}
 	return onboardingPhotoGateDecision{}, false
+}
+
+func evaluateOnboardingPhotoAssessmentGate(parsed onboardingPhotoAssessmentParsed, locale string) (limitedReason string, insufficient bool, tips []string, softMakeupTip string) {
+	if dec, gated := gateOnboardingPhotoAssessment(parsed, locale); gated {
+		insufficient = true
+		limitedReason = dec.Reason
+		tips = appendOnboardingPhotoGateTips(tips, dec.Tip)
+	}
+	if photoAssessmentBeautyFilterActive(parsed.filter) {
+		insufficient = true
+		if limitedReason == "" {
+			limitedReason = PhotoLimitedReasonBeautyFilter
+		}
+		tips = appendOnboardingPhotoGateTips(tips, onboardingPhotoGateTip(locale, "filter_beauty"))
+		recordOnboardingPhotoGateBlock("filter_beauty")
+	}
+	if photoAssessmentMakeupBlocks(parsed.makeupFilter) {
+		insufficient = true
+		if limitedReason == "" {
+			limitedReason = PhotoLimitedReasonMakeupFilter
+		}
+		tips = appendOnboardingPhotoGateTips(tips, onboardingPhotoGateTip(locale, "makeup_retake"))
+		recordOnboardingPhotoGateBlock("makeup_clear")
+	}
+	if !insufficient && photoAssessmentMakeupSoftTip(parsed.makeupFilter) {
+		softMakeupTip = onboardingPhotoGateTip(locale, "makeup_soft")
+		recordOnboardingPhotoGateBlock("makeup_soft_tip")
+	}
+	return limitedReason, insufficient, tips, softMakeupTip
+}
+
+func photoAssessmentBeautyFilterActive(filter string) bool {
+	f := normLower(strings.TrimSpace(filter))
+	return f != "" && f != "none"
+}
+
+func photoAssessmentMakeupBlocks(makeup string) bool {
+	return normLower(strings.TrimSpace(makeup)) == MakeupFilterClear
+}
+
+func photoAssessmentMakeupSoftTip(makeup string) bool {
+	return normLower(strings.TrimSpace(makeup)) == MakeupFilterLightOrUnsure
+}
+
+func onboardingResponseHasLightMakeupUnsure(out *dto.OnboardingSkinAnalyzeResponse) bool {
+	if out == nil || out.PhotoQuality.Checks == nil {
+		return false
+	}
+	return normLower(strings.TrimSpace(out.PhotoQuality.Checks.MakeupFilter)) == MakeupFilterLightOrUnsure
 }
 
 func onboardingPhotoGateTip(locale, key string) string {
@@ -266,6 +304,36 @@ func onboardingPhotoGateTip(locale, key string) string {
 			return "Turn off beauty filters and retake a natural photo."
 		}
 		return "Tắt filter làm đẹp rồi chụp lại ảnh tự nhiên."
+	case "filter_beauty":
+		if en {
+			return "Turn off beauty filters and retake."
+		}
+		return "Tắt filter làm đẹp rồi chụp lại."
+	case "makeup_retake":
+		if en {
+			return "Remove makeup and retake so your skin shows clearly."
+		}
+		return "Tẩy trang rồi chụp lại để thấy rõ da."
+	case "makeup_soft":
+		if en {
+			return "If you can, remove makeup and retake so Bé Da can read your skin more clearly."
+		}
+		return "Nếu được, bạn tẩy trang rồi chụp lại để Bé Da đọc da rõ hơn."
+	case "pixel_overexposed":
+		if en {
+			return "Avoid harsh glare; use soft, even light."
+		}
+		return "Tránh chỗ quá chói, chụp nơi sáng dịu."
+	case "pixel_color_cast":
+		if en {
+			return "Turn off colored lights and use white light."
+		}
+		return "Tắt đèn màu, chụp dưới ánh sáng trắng."
+	case "pixel_blocky":
+		if en {
+			return "Retake with the camera; avoid compressed images or screenshots."
+		}
+		return "Chụp lại bằng camera, đừng gửi ảnh đã nén hay chụp màn hình."
 	case "lighting_backlit":
 		if en {
 			return "Avoid backlighting; turn your face toward the light."
@@ -304,8 +372,8 @@ func averageOnboardingNoIssuesSummary(locale string) string {
 }
 
 var onboardingPhotoPraiseSubstrings = []string{
-	"không tì vết", "mịn màng", "rất mịn", "khá mịn", "hoàn hảo", "rất khỏe",
-	"very smooth", "flawless", "perfect skin", "very healthy",
+	"không tì vết", "mịn màng", "rất mịn", "khá mịn", "đều màu", "hoàn hảo", "rất khỏe",
+	"very smooth", "flawless", "perfect skin", "very healthy", "even tone",
 }
 
 var onboardingPraiseNegationPhrases = []string{
@@ -601,10 +669,31 @@ func applyAveragePhotoQualityCautiousCopy(out *dto.OnboardingSkinAnalyzeResponse
 	if len(out.Issues) > 0 {
 		return
 	}
-	out.Summary = averageOnboardingNoIssuesSummary(locale)
+	applyOnboardingPraiseCautiousCopy(out, locale)
+	applyOnboardingAveragePhotoCoachSafetyNet(out, locale)
+}
+
+func applyOnboardingLightMakeupCautiousCopy(out *dto.OnboardingSkinAnalyzeResponse, locale string) {
+	if out == nil || !out.PhotoQuality.Sufficient || !onboardingResponseHasLightMakeupUnsure(out) {
+		return
+	}
+	applyOnboardingPraiseCautiousCopy(out, locale)
+	if strings.TrimSpace(out.CoachingNotes) != "" {
+		out.CoachingNotes = filterOnboardingPraiseCoachingNotes(out.CoachingNotes, locale)
+	}
+}
+
+func applyOnboardingPraiseCautiousCopy(out *dto.OnboardingSkinAnalyzeResponse, locale string) {
+	if out == nil {
+		return
+	}
+	if textHasUnnegatedOnboardingPraise(out.Summary) {
+		out.Summary = averageOnboardingNoIssuesSummary(locale)
+	} else if scrubbed := strings.TrimSpace(filterOnboardingPraiseProse(out.Summary)); scrubbed != "" && scrubbed != out.Summary {
+		out.Summary = scrubbed
+	}
 	out.VisualObservations = filterOnboardingPraiseVisualLines(out.VisualObservations)
 	if obs := strings.TrimSpace(out.DetailedObservations); obs != "" {
 		out.DetailedObservations = strings.TrimSpace(filterOnboardingPraiseProse(obs))
 	}
-	applyOnboardingAveragePhotoCoachSafetyNet(out, locale)
 }

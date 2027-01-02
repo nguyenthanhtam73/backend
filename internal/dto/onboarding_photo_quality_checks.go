@@ -11,4 +11,5 @@ type OnboardingPhotoQualityChecks struct {
 	Sharpness       string `json:"sharpness,omitempty"`
 	Compression     string `json:"compression,omitempty"`
 	Filter          string `json:"filter,omitempty"`
+	MakeupFilter    string `json:"makeup_filter,omitempty"`
 }

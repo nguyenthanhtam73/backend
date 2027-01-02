@@ -97,7 +97,7 @@ func TestMapOnboardingVision_MakeupFilterClear(t *testing.T) {
 	if out.PhotoQuality.LimitedReason != PhotoLimitedReasonMakeupFilter {
 		t.Fatalf("limited reason: %q", out.PhotoQuality.LimitedReason)
 	}
-	wantTip := ClarifyRetakeLine(PhotoLimitedReasonMakeupFilter, "vi")
+	wantTip := "Tẩy trang rồi chụp lại để thấy rõ da."
 	if len(out.PhotoQuality.Tips) != 1 || out.PhotoQuality.Tips[0] != wantTip {
 		t.Fatalf("photo_quality.tips: %v want %q", out.PhotoQuality.Tips, wantTip)
 	}
