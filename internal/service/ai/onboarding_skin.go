@@ -35,6 +35,23 @@ type ImageBytes struct {
 // pass 1 — GPT-4o vision (structured guesses + visual_observations);
 // pass 2 — Claude/text coach (coaching_notes from vision JSON).
 func OnboardingSkinAnalyze(ctx context.Context, cfg *config.Config, httpClient *http.Client, images []ImageBytes, localeRaw string, answers OnboardingCoachUserAnswers) (*dto.OnboardingSkinAnalyzeResponse, error) {
+	return onboardingSkinAnalyze(ctx, cfg, httpClient, images, localeRaw, answers, OnboardingSkinAnalyzeHooks{})
+}
+
+// OnboardingSkinAnalyzeWithHooks runs the same pipeline as OnboardingSkinAnalyze.
+func OnboardingSkinAnalyzeWithHooks(
+	ctx context.Context,
+	cfg *config.Config,
+	httpClient *http.Client,
+	images []ImageBytes,
+	localeRaw string,
+	answers OnboardingCoachUserAnswers,
+	hooks OnboardingSkinAnalyzeHooks,
+) (*dto.OnboardingSkinAnalyzeResponse, error) {
+	return onboardingSkinAnalyze(ctx, cfg, httpClient, images, localeRaw, answers, hooks)
+}
+
+func onboardingSkinAnalyze(ctx context.Context, cfg *config.Config, httpClient *http.Client, images []ImageBytes, localeRaw string, answers OnboardingCoachUserAnswers, hooks OnboardingSkinAnalyzeHooks) (*dto.OnboardingSkinAnalyzeResponse, error) {
 	if cfg == nil || strings.TrimSpace(cfg.OpenAI.APIKey) == "" {
 		return nil, fmt.Errorf("onboarding skin: openai api key required")
 	}
@@ -63,7 +80,7 @@ func OnboardingSkinAnalyze(ctx context.Context, cfg *config.Config, httpClient *
 	}
 
 	imageCount := len(images)
-	parsed, unreadable, err := onboardingVisionPass(ctx, cfg, httpClient, images, locale, model, answers)
+	parsed, unreadable, err := onboardingVisionPass(ctx, cfg, httpClient, images, locale, model, answers, hooks)
 	if err != nil {
 		return nil, err
 	}
@@ -102,6 +119,7 @@ func onboardingVisionPass(
 	images []ImageBytes,
 	locale, model string,
 	answers OnboardingCoachUserAnswers,
+	hooks OnboardingSkinAnalyzeHooks,
 ) (*dto.OnboardingSkinAnalyzeResponse, onboardingVisionUnreadableMeta, error) {
 	langHead := "**Output locale: Vietnamese (vi).** Write detailed_observations and main_concerns only in plain everyday Vietnamese — no barrier/erythema/sebum/papules/hyperpigmentation/texture/T-zone jargon. Tiny under-skin bumps with little/no red → **mụn ẩn**; tiny bumps + clear pink redness → mụn ẩn + kích ứng/viêm nhẹ (BAN “chỉ mụn ẩn” / “không viêm”); include comedones (+ redness_irritation when red); BAN denying mụn ẩn when bumps are clear."
 	if locale == "en" {
@@ -197,6 +215,7 @@ func onboardingVisionPass(
 		out := buildOnboardingUnreadableVisionResponse(locale)
 		return out, onboardingVisionUnreadableMeta{Reason: "parse", FinishReason: finishReason}, nil
 	}
+	onboardingCaptureVisionModelJSON(hooks, raw)
 	var visionRaw onboardingVisionRaw
 	if err := json.Unmarshal(raw, &visionRaw); err != nil {
 		out := buildOnboardingUnreadableVisionResponse(locale)

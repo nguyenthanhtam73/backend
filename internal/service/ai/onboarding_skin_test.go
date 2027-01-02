@@ -202,7 +202,7 @@ func TestOnboardingVisionPass_AcceptsSingleImage(t *testing.T) {
 
 	cfg := &config.Config{OpenAI: config.OpenAIConfig{APIKey: "sk-test", VisionModel: "gpt-4o"}}
 	imgs := []ImageBytes{{Data: onboardingTestJPEG(1024)}}
-	out, unreadable, err := onboardingVisionPass(context.Background(), cfg, srv.Client(), imgs, "vi", "gpt-4o", OnboardingCoachUserAnswers{})
+	out, unreadable, err := onboardingVisionPass(context.Background(), cfg, srv.Client(), imgs, "vi", "gpt-4o", OnboardingCoachUserAnswers{}, OnboardingSkinAnalyzeHooks{})
 	if err != nil || unreadable.active() {
 		t.Fatalf("vision: err=%v unreadable=%+v", err, unreadable)
 	}
