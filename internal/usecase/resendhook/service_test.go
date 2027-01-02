@@ -106,7 +106,7 @@ func TestResendHook_BounceViaReceiptEmailIDSuppressesUser(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := db.Create(&domain.EmailSendReceipt{
-		UserID: u.ID, Kind: "winback_d1", ResendEmailID: "re_rcpt_99", CreatedAt: time.Now().UTC(),
+		UserID: u.ID, Kind: "wb_d1", ResendEmailID: "re_rcpt_99", CreatedAt: time.Now().UTC(),
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -227,6 +227,34 @@ func TestResendHook_UnknownRecipientNoErrorNoSuppress(t *testing.T) {
 	db.Model(&domain.User{}).Where("email_reminder_suppressed_at IS NOT NULL").Count(&n)
 	if n != 0 {
 		t.Fatalf("unexpected suppressions=%d", n)
+	}
+}
+
+func TestResendHook_WinbackOpenStoresShortKind(t *testing.T) {
+	svc, db := setupResendHook(t, "whsec_ERERERERERERERERERERERERERERERER")
+	ctx := context.Background()
+	users := repository.NewUserRepository(db)
+	u := &domain.User{Email: "open@test.com", Username: "open", IsActive: true}
+	if err := users.Create(context.Background(), u); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&domain.EmailSendReceipt{
+		UserID: u.ID, Kind: "wb_d1", ResendEmailID: "re_wb_open", CreatedAt: time.Now().UTC(),
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	body := []byte(`{"type":"email.opened","created_at":"2023-11-14T22:13:20Z","data":{"email_id":"re_wb_open","to":"open@test.com"}}`)
+	sig := signTestResendBody(t, "msg_wb_open", "1700000000", body)
+	out, err := svc.Handle(ctx, "msg_wb_open", "1700000000", sig, body)
+	if err != nil || !out.Stored {
+		t.Fatalf("out=%+v err=%v", out, err)
+	}
+	var ev domain.EmailEngagementEvent
+	if err := db.Where("resend_event_id = ?", "msg_wb_open").First(&ev).Error; err != nil {
+		t.Fatal(err)
+	}
+	if ev.Kind != "wb_d1" || len(ev.Kind) > 8 {
+		t.Fatalf("kind=%q len=%d", ev.Kind, len(ev.Kind))
 	}
 }
 

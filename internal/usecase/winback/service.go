@@ -7,7 +7,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -395,7 +394,7 @@ func (s *Service) deliverOne(ctx context.Context, u *domain.User, step Step, sin
 		return false, ErrStopWinbackRun
 	}
 	if s.receipts != nil {
-		kind := winbackReceiptKind(step)
+		kind := ReceiptKind(step)
 		if _, claimErr := s.receipts.TryClaim(ctx, u.ID, kind); claimErr != nil {
 			slog.Error("winback_email_job: receipt claim failed",
 				"user_id", u.ID.String(),
@@ -440,19 +439,6 @@ func (s *Service) clock() time.Time {
 		return s.now()
 	}
 	return time.Now()
-}
-
-func winbackReceiptKind(step Step) string {
-	switch step {
-	case StepD1:
-		return "winback_d1"
-	case StepD3:
-		return "winback_d3"
-	case StepD7:
-		return "winback_d7"
-	default:
-		return "winback_d" + strconv.Itoa(int(step))
-	}
 }
 
 func maskEmailHash(addr string) string {

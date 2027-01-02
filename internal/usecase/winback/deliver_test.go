@@ -230,7 +230,7 @@ func TestDeliverWinback_D1AfterSignupNoCheckIn(t *testing.T) {
 		t.Fatalf("sent=%d mails=%d", res.EmailSent, len(mailer.sent))
 	}
 	var rec domain.EmailSendReceipt
-	if err := db.Where("user_id = ? AND kind = ?", u.ID, "winback_d1").First(&rec).Error; err != nil {
+	if err := db.Where("user_id = ? AND kind = ?", u.ID, ReceiptKindD1).First(&rec).Error; err != nil {
 		t.Fatalf("winback receipt: %v", err)
 	}
 	if rec.ResendEmailID != "re_stub" {

@@ -168,7 +168,7 @@ func (r *GormUserRepository) SaveReminderEmailState(
 }
 
 // SuppressReminderEmail records webhook bounce/complaint suppression for address
-// (hash + timestamp). Idempotent while already suppressed.
+// (hash + timestamp). Idempotent for the same address; updates when the hash changes.
 func (r *GormUserRepository) SuppressReminderEmail(
 	ctx context.Context,
 	userID uuid.UUID,
@@ -191,8 +191,9 @@ func (r *GormUserRepository) SuppressReminderEmail(
 		 SET email_reminder_suppressed_at = ?,
 		     email_reminder_hash = ?,
 		     email_reminder_fail_count = ?
-		 WHERE id = ? AND deleted_at IS NULL AND email_reminder_suppressed_at IS NULL`,
-		at, hash, domain.ReminderSuppressAfterRejections, userID,
+		 WHERE id = ? AND deleted_at IS NULL
+		   AND (email_reminder_suppressed_at IS NULL OR email_reminder_hash <> ?)`,
+		at, hash, domain.ReminderSuppressAfterRejections, userID, hash,
 	).Error
 }
 
