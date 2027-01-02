@@ -66,7 +66,7 @@ func autofillOnboardingIssues(p autofillOnboardingIssuesParams) ([]dto.Onboardin
 
 	sortAutofillOnboardingIssues(&out, p.UserConcerns, p.ModelOrder)
 	out = capOnboardingIssuesPreservingAI(out)
-	dedupeOnboardingIssueListItemsAcrossTiles(out)
+	polishOnboardingIssuesUseAvoidLists(&out, p.Locale)
 	sort.Strings(added)
 	return out, added, oilyRaised
 }
@@ -278,16 +278,11 @@ func capOnboardingIssuesPreservingAI(issues []dto.OnboardingSkinIssue) []dto.Onb
 	return issues
 }
 
-func dedupeOnboardingIssueListItemsAcrossTiles(issues []dto.OnboardingSkinIssue) {
+func dedupeOnboardingIssueListItemsAcrossTiles(issues []dto.OnboardingSkinIssue, locale string) {
 	var seenUse, seenAvoid []string
 	for i := range issues {
-		if issues[i].AutoFilled {
-			issues[i].Use, seenUse = dedupeOnboardingIssueItemsAgainstSeen(issues[i].Use, seenUse)
-			issues[i].Avoid, seenAvoid = dedupeOnboardingIssueItemsAgainstSeen(issues[i].Avoid, seenAvoid)
-		} else {
-			seenUse = appendUniqueOnboardingIssueItems(seenUse, issues[i].Use)
-			seenAvoid = appendUniqueOnboardingIssueItems(seenAvoid, issues[i].Avoid)
-		}
+		issues[i].Use, seenUse = dedupeOnboardingListForTile(issues[i].ID, issues[i].Use, seenUse, true, locale)
+		issues[i].Avoid, seenAvoid = dedupeOnboardingListForTile(issues[i].ID, issues[i].Avoid, seenAvoid, false, locale)
 		if issues[i].Use == nil {
 			issues[i].Use = []string{}
 		}
@@ -295,6 +290,27 @@ func dedupeOnboardingIssueListItemsAcrossTiles(issues []dto.OnboardingSkinIssue)
 			issues[i].Avoid = []string{}
 		}
 	}
+}
+
+func dedupeOnboardingListForTile(issueID string, items, seen []string, isUse bool, locale string) ([]string, []string) {
+	out := make([]string, 0, len(items))
+	for _, item := range items {
+		item = strings.TrimSpace(item)
+		if item == "" {
+			continue
+		}
+		if itemSeenOrDuplicate(item, seen) {
+			continue
+		}
+		out = append(out, item)
+	}
+	out = topUpOnboardingIssueList(issueID, out, isUse, locale, seen)
+	for _, item := range out {
+		if !itemSeenOrDuplicate(item, seen) {
+			seen = append(seen, item)
+		}
+	}
+	return out, seen
 }
 
 func appendUniqueOnboardingIssueItems(seen, items []string) []string {
@@ -348,8 +364,13 @@ func normalizeOnboardingIssueListItem(s string) string {
 }
 
 func onboardingIssueListItemsSemanticallyDuplicate(a, b string) bool {
-	na := normalizeOnboardingIssueListItem(a)
-	nb := normalizeOnboardingIssueListItem(b)
+	ka := onboardingIssueListItemDedupeKey(a)
+	kb := onboardingIssueListItemDedupeKey(b)
+	if ka != "" && kb != "" && ka == kb {
+		return true
+	}
+	na := normalizeOnboardingIssueListItemNFC(a)
+	nb := normalizeOnboardingIssueListItemNFC(b)
 	if na == "" || nb == "" {
 		return false
 	}

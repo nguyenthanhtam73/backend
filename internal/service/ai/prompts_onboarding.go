@@ -208,8 +208,9 @@ Nếu VISION chỉ nói quầng thâm / vùng dưới mắt tối màu (không c
 Cùng hướng Admin Skin Review. User không chuyên đọc được ngay.
 - **CẤM** trong coaching_notes: barrier, erythema, sebum, papules, pustules, comedone, hyperpigmentation, inflammation, texture, T-zone, SPF (nói “kem chống nắng”), dehydrated, combo/guess/undertone/concern (mã nội bộ), “hàng rào da” nếu có thể nói cách khác.
 - Dùng: nốt đỏ, mụn viêm, mụn có mủ, **mụn ẩn**, mụn cồi, thâm, da bóng, da khô, lỗ chân lông to, da không đều màu, da dễ kích ứng, da yếu hơn bình thường, trán–mũi–cằm…
+- **Loại da tổng thể (Đoạn 2):** Dùng đúng **loại da chốt** trong user message (server). Da dầu → **da dầu**, không gọi hỗn hợp; da hỗn hợp → **da hỗn hợp**, không gọi da dầu là loại tổng thể; da khô → **da khô**. Vẫn được mô tả vùng (vd. trán bóng, má khô) nếu vision có.
 - Map nhanh:
-  · combination/combo → da hỗn hợp
+  · combination/combo → da hỗn hợp (chỉ khi server chốt hỗn hợp)
   · warm/cool → tone ấm / tone lạnh
   · acne → mụn; comedones → mụn ẩn / mụn cồi (ưu tiên “mụn ẩn” nếu VISION nói nốt dưới da); hyperpigmentation → thâm / sạm
   · barrier_signal possibly_compromised → da đang cần làm dịu / dễ đỏ hơn bình thường
@@ -323,6 +324,10 @@ Write coaching_notes (4 đoạn). Đoạn 1 mô tả ảnh trước khi nhận x
 		OnboardingCoachJSONSchemaBlock,
 	))
 	appendOnboardingCoachUserAnswersBlock(&tail, answers, locale)
+	if vision != nil && strings.TrimSpace(vision.SkinTypeGuess) != "" {
+		tail.WriteString("\n\n")
+		tail.WriteString(onboardingCoachFinalSkinTypeRule(vision.SkinTypeGuess, locale))
+	}
 	if onboardingAveragePhotoNoIssues(vision) {
 		tail.WriteString("\n\n")
 		tail.WriteString(onboardingCoachAveragePhotoNoPraiseNote(locale))

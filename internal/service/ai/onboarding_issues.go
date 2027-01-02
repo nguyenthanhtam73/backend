@@ -12,7 +12,10 @@ import (
 )
 
 const maxOnboardingIssues = 4
-const maxOnboardingIssueListItems = 2
+const (
+	minOnboardingIssueListItems = 2
+	maxOnboardingIssueListItems = 3
+)
 const maxOnboardingIssueWhyRunes = 200
 const maxOnboardingIssueItemRunes = 80
 
@@ -2164,6 +2167,7 @@ func applyOnboardingPostVisionScrubAndAlign(out *dto.OnboardingSkinAnalyzeRespon
 	} else {
 		applyAveragePhotoQualityCautiousCopy(out, locale)
 	}
+	polishOnboardingIssuesUseAvoidLists(&out.Issues, locale)
 	postProcessOnboardingIssues(&out.Issues, &out.Summary, locale)
 	out.Summary = alignOnboardingSummaryWithIssues(out.Summary, out.Issues, locale, out.PhotoQuality.Sufficient, out.PhotoQuality.Tips)
 	EnsureOnboardingSkinAnalyzeSlices(out)
@@ -2176,7 +2180,11 @@ func scrubOnboardingResponseVoice(out *dto.OnboardingSkinAnalyzeResponse, locale
 	out.NonDiagnostic = scrubOnboardingUserText(out.NonDiagnostic, locale)
 	out.Summary = scrubOnboardingUserText(out.Summary, locale)
 	out.DetailedObservations = scrubOnboardingUserText(out.DetailedObservations, locale)
-	out.CoachingNotes = scrubOnboardingUserText(out.CoachingNotes, locale)
+	out.CoachingNotes = scrubOnboardingCoachingNotesSkinType(
+		scrubOnboardingUserText(out.CoachingNotes, locale),
+		out.SkinTypeGuess,
+		locale,
+	)
 	for i := range out.VisualObservations {
 		out.VisualObservations[i] = scrubOnboardingUserText(out.VisualObservations[i], locale)
 	}
