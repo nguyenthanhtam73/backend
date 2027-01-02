@@ -10,9 +10,11 @@ import (
 var (
 	onboardingSkinTypeVIBlockTail = []string{
 		"không phải", "không hẳn", "chẳng phải", "trông như", "giống", "như", "tưởng là",
+		"nghĩ là", "cho là", "có người nghĩ", "tưởng",
 	}
 	onboardingSkinTypeENBlockTail = []string{
 		"not", "isn't", "is not", "looks like", "like", "seems", "seem like",
+		"do not have", "don't have", "doesn't have", "does not have",
 	}
 	onboardingSkinTypeBlockOptionalBeforeMatch = []string{
 		"", "là", "da", "là da", "a", "an", "the",
@@ -156,21 +158,30 @@ func onboardingSkinTypeReplaceRegexGuarded(s, pattern, repl string, blockTails [
 }
 
 func onboardingSkinTypeReplaceBlocked(s string, matchStart int, blockTails []string) bool {
-	ctx := strings.ToLower(onboardingSkinTypeLocalContextBefore(s, matchStart))
-	if ctx == "" {
+	clauseStart := onboardingSkinTypeClauseStartIndex(s, matchStart)
+	immediate := strings.ToLower(strings.TrimSpace(s[clauseStart:matchStart]))
+	rest := strings.ToLower(s[matchStart:])
+	if immediate == "" {
 		return false
 	}
 	for _, tail := range blockTails {
-		if onboardingSkinTypeImmediateBlockedByTail(ctx, strings.ToLower(strings.TrimSpace(tail))) {
+		tail = strings.ToLower(strings.TrimSpace(tail))
+		if onboardingSkinTypeImmediateBlockedByTail(immediate, tail) {
 			return true
+		}
+		if strings.HasSuffix(tail, " là") {
+			stem := strings.TrimSuffix(tail, " là")
+			if stem != "" && strings.HasSuffix(immediate, stem) && strings.HasPrefix(rest, "là") {
+				return true
+			}
 		}
 	}
 	return false
 }
 
-func onboardingSkinTypeLocalContextBefore(s string, matchStart int) string {
+func onboardingSkinTypeClauseStartIndex(s string, matchStart int) int {
 	if matchStart <= 0 {
-		return ""
+		return 0
 	}
 	segment := s[:matchStart]
 	lowSeg := strings.ToLower(segment)
@@ -184,35 +195,35 @@ func onboardingSkinTypeLocalContextBefore(s string, matchStart int) string {
 			cut = i + 1
 		}
 	}
-	return strings.TrimSpace(segment[cut:])
+	return cut
+}
+
+func onboardingSkinTypeLocalContextBefore(s string, matchStart int) string {
+	if matchStart <= 0 {
+		return ""
+	}
+	return strings.TrimSpace(s[onboardingSkinTypeClauseStartIndex(s, matchStart):matchStart])
 }
 
 func onboardingSkinTypeImmediateBlockedByTail(ctx, tail string) bool {
-	ctx = strings.TrimSpace(ctx)
+	ctx = strings.TrimSpace(strings.ToLower(ctx))
+	tail = strings.TrimSpace(strings.ToLower(tail))
 	if tail == "" || ctx == "" {
 		return false
 	}
-	if ctx == tail {
-		return true
-	}
-	if !strings.HasSuffix(ctx, tail) {
-		return false
-	}
-	if len(ctx) > len(tail) && ctx[len(ctx)-len(tail)-1] != ' ' {
-		return false
-	}
-	for _, opt := range onboardingSkinTypeBlockOptionalBeforeMatch {
-		if opt == "" {
-			return true
+	fillers := append([]string{""}, onboardingSkinTypeBlockOptionalBeforeMatch...)
+	for _, f := range fillers {
+		if f == "" {
+			if ctx == tail || strings.HasSuffix(ctx, " "+tail) {
+				return true
+			}
+			continue
 		}
-		if ctx == tail+" "+opt {
-			return true
-		}
-		if strings.HasSuffix(ctx, " "+tail+" "+opt) {
+		if ctx == tail+" "+f || strings.HasSuffix(ctx, " "+tail+" "+f) {
 			return true
 		}
 	}
-	return true
+	return false
 }
 
 func onboardingSkinTypeSkipThienSuffixVI(s string, pos int) int {
@@ -220,7 +231,11 @@ func onboardingSkinTypeSkipThienSuffixVI(s string, pos int) int {
 		return pos
 	}
 	rest := s[pos:]
-	prefixes := []string{" thiên dầu", " thiên khô", " (thiên dầu)", " (thiên khô)"}
+	prefixes := []string{
+		", thiên dầu", ", thiên khô", " thiên dầu", " thiên khô",
+		" (thiên dầu)", " (thiên khô)", " thiên về dầu", " thiên về khô",
+		", thiên về dầu", ", thiên về khô",
+	}
 	for _, p := range prefixes {
 		if len(rest) >= len(p) && strings.EqualFold(rest[:len(p)], p) {
 			end := pos + len(p)

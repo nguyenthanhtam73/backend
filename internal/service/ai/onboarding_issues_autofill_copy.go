@@ -15,16 +15,20 @@ func onboardingAutofillCopyTable() map[string]onboardingAutofillCopy {
 		"acne": {
 			whyVI: "Trên ảnh bạn có nốt mụn hoặc điểm viêm nhỏ nổi bật.",
 			whyEN: "The photo shows blemishes or small inflamed spots.",
-			useVI: append([]string{
-				"Gel rửa mặt có BHA (giúp thông thoáng lỗ chân lông)",
+			useVI: []string{
+				"BHA nồng độ thấp (0,5–2%)",
+				"Benzoyl peroxide 2,5% chấm mụn",
+				"Gel azelaic acid nhẹ (giảm mụn và đỏ)",
 				"Gel rửa mặt dịu nhẹ",
-				"Gel chấm mụn có BHA nồng độ thấp (giảm sưng mụn)",
-			}, "Sữa rửa mặt dịu nhẹ không hương liệu"),
-			useEN: append([]string{
-				"Gel cleanser with BHA (helps keep pores clear)",
+				"Sữa rửa mặt dịu nhẹ không hương liệu",
+			},
+			useEN: []string{
+				"Low-strength BHA (0.5–2%)",
+				"Benzoyl peroxide 2.5% spot gel",
+				"Gentle azelaic acid gel (calms spots and redness)",
 				"Gentle low-foam gel cleanser",
-				"Spot gel with low-strength BHA (helps calm bumps)",
-			}, "Fragrance-free gentle cleanser"),
+				"Fragrance-free gentle cleanser",
+			},
 			avoidVI: []string{"Chạm tay lên mặt", "Chà xát mạnh khi rửa mặt", "Nặn mụn khi nốt còn đỏ", "Đắp mặt nạ nhiều ngày liên tiếp"},
 			avoidEN: []string{"Touching your face often", "Scrubbing harshly when cleansing", "Squeezing spots while they are red", "Sheet masks every day back-to-back"},
 		},
@@ -100,13 +104,13 @@ func onboardingAutofillCopyTable() map[string]onboardingAutofillCopy {
 			whyVI: "Trên ảnh có vài nếp nhăn mảnh.",
 			whyEN: "A few fine lines show in the photo.",
 			useVI: []string{
-				"Kem dưỡng có retinol nhẹ, dùng buổi tối (giúp mờ nếp nhăn)",
+				"Kem retinol nhẹ buổi tối (2–3 tối mỗi tuần, không dùng khi mang thai)",
 				"Kem mắt dưỡng ẩm ban ngày",
 				"Kem chống nắng chống lão hóa buổi sáng",
 				"Tinh chất phục hồi da nhẹ buổi tối",
 			},
 			useEN: []string{
-				"Light retinol night cream (helps soften fine lines)",
+				"Gentle night retinol cream (2–3 nights/week, not in pregnancy)",
 				"Hydrating daytime eye cream",
 				"Anti-aging morning sunscreen",
 				"Light peptide serum at night",

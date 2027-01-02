@@ -2,6 +2,7 @@ package ai
 
 import (
 	"strings"
+	"unicode/utf8"
 )
 
 var onboardingSensitiveGentleUseVI = []string{
@@ -96,21 +97,51 @@ func onboardingSensitiveReplacementUse(locale string, already []string) string {
 	return ""
 }
 
+func onboardingListItemHasRetinolCaveat(item string) bool {
+	low := strings.ToLower(item)
+	return strings.Contains(low, "mang thai") || strings.Contains(low, "pregnan") ||
+		strings.Contains(low, "2-3") || strings.Contains(low, "2–3") ||
+		strings.Contains(low, "tối mỗi tuần") || strings.Contains(low, "mỗi tuần") ||
+		strings.Contains(low, "nights/week") || strings.Contains(low, "nights per week")
+}
+
+func onboardingRetinolCaveatSuffix(locale string) string {
+	if stringsEqualFoldLocale(locale, "en") {
+		return " (2–3 nights/week, not in pregnancy)"
+	}
+	return " (2–3 tối mỗi tuần, không dùng khi mang thai)"
+}
+
 func onboardingEnsureRetinolPregnancyNote(item, locale string) string {
 	key := onboardingIssueListMatchKey(item)
 	if !strings.Contains(key, "retinol") {
 		return item
 	}
-	if stringsEqualFoldLocale(locale, "en") {
-		if strings.Contains(strings.ToLower(item), "pregnancy") {
-			return item
-		}
-		return strings.TrimRight(item, ".") + " (start 2–3 nights/week, avoid during pregnancy)"
+	if onboardingListItemHasRetinolCaveat(item) {
+		return onboardingClampOnboardingListItemLength(item)
 	}
-	if strings.Contains(strings.ToLower(item), "mang thai") {
+	caveat := onboardingRetinolCaveatSuffix(locale)
+	head := strings.TrimSpace(strings.TrimRight(item, "."))
+	maxHead := maxOnboardingIssueItemRunes - utf8.RuneCountInString(caveat)
+	if maxHead < 8 {
+		maxHead = 8
+	}
+	if utf8.RuneCountInString(head) > maxHead {
+		head = trimRunes(head, maxHead)
+		head = strings.TrimRight(strings.TrimSpace(head), ",;:")
+	}
+	out := head + caveat
+	return onboardingClampOnboardingListItemLength(out)
+}
+
+func onboardingClampOnboardingListItemLength(item string) string {
+	if onboardingListItemHasRetinolCaveat(item) {
 		return item
 	}
-	return strings.TrimRight(item, ".") + " (bắt đầu 2–3 tối/tuần, không dùng khi mang thai)"
+	if utf8.RuneCountInString(item) <= maxOnboardingIssueItemRunes {
+		return item
+	}
+	return trimRunes(item, maxOnboardingIssueItemRunes)
 }
 
 func onboardingIssueListItemIsRetinol(item string) bool {

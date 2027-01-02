@@ -382,7 +382,7 @@ func scrubOnboardingIssueItems(items []string, locale string) []string {
 		if s == "" {
 			continue
 		}
-		if utf8.RuneCountInString(s) > maxOnboardingIssueItemRunes {
+		if !onboardingListItemHasRetinolCaveat(s) && utf8.RuneCountInString(s) > maxOnboardingIssueItemRunes {
 			s = trimRunes(s, maxOnboardingIssueItemRunes)
 		}
 		out = append(out, s)
